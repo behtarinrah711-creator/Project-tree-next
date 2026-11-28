@@ -160,6 +160,14 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
   const label=statementType==='advance'?(onAccount?'درخواست پرداخت علی‌الحساب':'پرداخت پیش‌پرداخت'):statementType==='retention-release'?'آزاد کردن حسن انجام کار'
     :(record?'اصلاح':'ایجاد')+' صورت‌وضعیت '+statementTypes.find(([value])=>value===statementType)[1];
   let date=record?.date||todayJalaliStr();
+  let initialFinancialInput,saveError;
+  const financialInput=()=>JSON.stringify([workEntries(),legacyCorrectionAmount,deductionPercent,onAccountDeduction]);
+  const showSaveError=message=>{
+    saveError.textContent=message;
+    saveError.hidden=false;
+    saveError.focus();
+    return false;
+  };
   const sheet=openWbsSheet({
     title:correction?'اصلاح صورت‌وضعیت':label,historyKey:'statement-form:'+contract.id,autoFocus:statementType!=='advance',
     body(root){
@@ -340,42 +348,45 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       target.value=addendumId;
       target.disabled=!!record;
       target.onchange=()=>{addendumId=target.value;selectAccount();refresh();};
+      saveError=element('p','contract-rejection-reason');
+      saveError.setAttribute('role','alert');saveError.tabIndex=-1;saveError.hidden=true;
+      root.append(saveError);
       if(correction){
         const reason=element('textarea','wbs-input');reason.name='reason';reason.maxLength=2000;
         root.append(fieldRow('دلیل اصلاح (الزامی)',reason));
       }
       root.append(identity,...(statementType==='advance'?[]:[fieldRow('مربوط به',target)]),dateField,fields,fieldRow('توضیحات اختیاری',note),calculation);
       refresh();
+      initialFinancialInput=financialInput();
     },
     onSave(root){
       if(saving)return false;
       const value=name=>root.querySelector('[name="'+name+'"]').value.trim();
+      saveError.hidden=true;
       const type=statementType;
-      if(type==='final' && !final.ready){toast('شرایط صدور صورت‌وضعیت قطعی تکمیل نشده است');return false;}
-      if(type==='interim'){
+      const metadataOnly=correction && financialInput()===initialFinancialInput;
+      if(type==='final' && !final.ready){return showSaveError('شرایط صدور صورت‌وضعیت قطعی تکمیل نشده است');}
+      if(type==='interim' && !metadataOnly){
         const resolved=resolveStatementWork(workRows,workEntries());
         const gross=correction && !workRows.length?numericValue(legacyCorrectionAmount):resolved?.reduce((sum,row)=>sum+rowAmount(row),0);
-        if(!Number.isSafeInteger(gross) || gross<=0){toast('کارکرد عملیات قرارداد را معتبر وارد کنید');return false;}
+        if(!Number.isSafeInteger(gross) || gross<=0){return showSaveError('کارکرد عملیات قرارداد را معتبر وارد کنید');}
         const net=statementAmounts(totals,account,gross,'interim').netAmount;
         const deduction=deductionAmount();
         if(deduction===null || deduction>availableAdvance || !Number.isSafeInteger(onAccountDeduction) || onAccountDeduction<0 || onAccountDeduction>availableOnAccount || deduction+onAccountDeduction>net){
-          toast('مبلغ کسورات را در محدوده مانده و مبلغ قابل پرداخت وارد کنید');
-          return false;
+          return showSaveError('مبلغ کسورات را در محدوده مانده و مبلغ قابل پرداخت وارد کنید');
         }
       }
-      if(type==='retention-release' && (!operations.length || operations.some(row=>!row.description.trim() || !rowAmount(row) || (row.pricingMode==='quantity' && !row.unit)))){toast('شرح و مبلغ عملیات را کامل کنید');return false;}
+      if(type==='retention-release' && (!operations.length || operations.some(row=>!row.description.trim() || !rowAmount(row) || (row.pricingMode==='quantity' && !row.unit)))){return showSaveError('شرح و مبلغ عملیات را کامل کنید');}
       const requestedAmount=numericValue(advanceAmount);
       if(type==='advance' && (!Number.isSafeInteger(requestedAmount) || requestedAmount<=0 || (!onAccount && (!advanceRow || requestedAmount>advanceRow.balance)))){
-        toast(onAccount?'مبلغ درخواست را معتبر وارد کنید':'ردیف پیش‌پرداخت را انتخاب کنید و مبلغ را در محدوده مانده آن وارد کنید');
-        return false;
+        return showSaveError(onAccount?'مبلغ درخواست را معتبر وارد کنید':'ردیف پیش‌پرداخت را انتخاب کنید و مبلغ را در محدوده مانده آن وارد کنید');
       }
       const reason=correction?value('reason'):undefined;
-      if(correction && reason.length<5){toast('دلیل اصلاح را وارد کنید');return false;}
+      if(correction && reason.length<5){return showSaveError('دلیل اصلاح را وارد کنید');}
       saving=true;
-      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{operations}),note:value('note'),reason})
-        .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();})
-        .catch(error=>toast(error.message)).finally(()=>{saving=false;});
-      return false;
+      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{operations}),note:value('note'),reason,metadataOnly:metadataOnly||undefined})
+        .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();if(correction)toast('درخواست اصلاح برای تأیید مالی ثبت شد');})
+        .catch(error=>{if(root.isConnected)showSaveError(error.message);}).finally(()=>{saving=false;});
     },
   });
   sheet.classList.add('contract-addendum-form');

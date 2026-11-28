@@ -135,22 +135,30 @@ export function changePaidStatement(project,parent,statement,body,actor,at){
   }
   const approving=action==='approve_statement_correction';
   if(approving!==!!pending)return fail(approving?'درخواست اصلاح پیدا نشد':'ابتدا درخواست اصلاح قبلی را تعیین تکلیف کنید');
+  const metadataOnly=approving?pending.metadataOnly===true:body.metadataOnly===true;
   const records=statementsFor(project,parent.id);
-  if(records.some(item=>item.id!==statement.id && item.statementType!=='advance' &&
+  if(!metadataOnly && records.some(item=>item.id!==statement.id && item.statementType!=='advance' &&
     ((item.addendumId||null)===(statement.addendumId||null) && (item.statementType!=='interim' || !(Number(item.sequence)<Number(statement.sequence))) ||
       (!statement.addendumId && item.addendumId && item.paidAmount>0))))
     return fail('به دلیل وجود سند وابسته، فقط آخرین صورت‌وضعیت موقت قابل اصلاح است');
   const source=approving?pending.proposed:body;
-  const draft={...statement,status:'draft',approvalStatus:null};
-  const revised=saveStatement(project,parent,draft,statement.id,{date:source.date,note:source.note,
-    workEntries:source.workEntries,statementType:'interim',amount:source.statementAmount,
-    advanceDeduction:source.advanceDeduction,advanceDeductionPercent:source.advanceDeductionPercent,
-    onAccountDeduction:source.onAccountDeduction},actor,at);
-  if(!revised.ok)return revised;
-  const proposed=statementRevision(revised.contract);
+  let proposed;
+  if(metadataOnly){
+    if(typeof source.date!=='string' || !/^\d{4}\/(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])$/.test(source.date))
+      return fail('تاریخ صورت‌وضعیت معتبر نیست');
+    proposed=statementRevision({...statement,date:source.date,note:String(source.note||'').trim().slice(0,2000)});
+  }else{
+    const draft={...statement,status:'draft',approvalStatus:null};
+    const revised=saveStatement(project,parent,draft,statement.id,{date:source.date,note:source.note,
+      workEntries:source.workEntries,statementType:'interim',amount:source.statementAmount,
+      advanceDeduction:source.advanceDeduction,advanceDeductionPercent:source.advanceDeductionPercent,
+      onAccountDeduction:source.onAccountDeduction},actor,at);
+    if(!revised.ok)return revised;
+    proposed=statementRevision(revised.contract);
+  }
   if(!approving){
     event.proposed=proposed;
-    return save({pendingStatementCorrection:{proposed,reason,at,actor}});
+    return save({pendingStatementCorrection:{proposed,reason,at,actor,metadataOnly}});
   }
   if(JSON.stringify(proposed)!==JSON.stringify(pending.proposed))return fail('مبنای محاسبه تغییر کرده است؛ درخواست را دوباره ثبت کنید');
   event.previous=statementRevision(statement);

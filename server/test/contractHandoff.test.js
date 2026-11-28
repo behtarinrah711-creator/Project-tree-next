@@ -647,7 +647,19 @@ test('finance reviews a paid interim correction without losing the payment and c
   assert.equal((await act('request_statement_correction',change)).status,403);
   assert.equal((await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'})).status,403);
   f.setPermissions({modules:{'accounting-contracts':'full'}});
-  let result=await act('request_statement_correction',change);
+  f.payload.contractStatusReports.push({id:'later',contractId:'c',statementType:'interim',sequence:2,
+    status:'final',accountingStatus:'accepted',stageAmount:10});
+  assert.equal((await act('request_statement_correction',change)).status,400);
+  let result=await act('request_statement_correction',{...change,metadataOnly:true});
+  assert.equal(result.status,200,result.result.message);
+  result=await act('approve_statement_correction');
+  assert.equal(result.status,200,result.result.message);
+  assert.equal(result.result.contract.date,change.date);
+  assert.equal(result.result.contract.netAmount,100);
+  assert.equal(result.result.contract.paidAmount,100);
+  f.payload.contractStatusReports.pop();
+
+  result=await act('request_statement_correction',change);
   assert.equal(result.status,200,result.result.message);
   assert.equal(result.result.contract.netAmount,100);
   assert.equal(result.result.contract.pendingStatementCorrection.proposed.netAmount,90);
