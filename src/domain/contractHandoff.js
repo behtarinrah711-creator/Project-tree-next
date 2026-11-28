@@ -3,6 +3,7 @@ import {canEditAdvanceRequest,contractRevisionContent,hasAdvanceSubmission} from
 
 export const HANDOFF_FIELDS=['signedFiles','signedFilesUpdatedAt','signedAt','signedBy','handoffVersion','accountingStatus','sentToAccountingAt','sentToAccountingBy','accountingPackage','accountingWithdrawal','accountingDecision','financeRejection','financeHistory'];
 export const FINANCE_REASON_MIN_LENGTH=5;
+export const requiresSignedContractUpload=c=>!!c && !c.parentContractId && !c.statementType;
 export const isContractSigned=c=>!!c?.signedAt && Array.isArray(c.signedFiles) && c.signedFiles.length>0;
 export const isContractInFinance=c=>['sent','accepted'].includes(c?.accountingStatus) && !!c.sentToAccountingAt && !!c.accountingPackage;
 export const canAttachSignedContract=c=>!c?.trashed && c?.status==='final' && !c.isDraft && c.approvalStatus==='approved';
@@ -61,6 +62,7 @@ export function canReopenSignedContract(contract){
 export function transitionContractHandoff(contract,action,actor,{files=[],reason='',at=Date.now(),projectName,activityName,allowFinanceReviewerReturn=false}={}){
   const fail=message=>({ok:false,message});
   if(!actor?.id || actor.id==='guest')return fail('ابتدا وارد حساب کاربری شوید');
+  if(action==='save_signed' && !requiresSignedContractUpload(contract))return fail('بارگذاری نسخه امضاشده فقط برای قرارداد اصلی است');
   if(!canAttachSignedContract(contract) && !(action==='save_signed' && canReviseReturnedSignedContract(contract)))return fail('ابتدا قرارداد باید تکمیل و تأیید شود');
   const next={...contract},events=[];
   if(action==='reopen_signed_contract'){
@@ -115,8 +117,9 @@ export function transitionContractHandoff(contract,action,actor,{files=[],reason
       if(changedVersion)for(const event of events){event.reason=reason.trim();event.previousSignedFiles=old.map(file=>({...file}));}
     }else if(action==='send_finance'){
       if(isContractInFinance(contract))return fail('سند قبلاً به مالی ارسال شده است');
-      if(contract.statementType!=='advance' && !isContractSigned(contract)){
-        if(!canReuseReturnedSignature(contract))return fail('ابتدا نسخه امضاشده قرارداد را ذخیره کنید');
+      const reuseSignature=!isContractSigned(contract) && canReuseReturnedSignature(contract);
+      if(requiresSignedContractUpload(contract) && !isContractSigned(contract) && !reuseSignature)return fail('ابتدا نسخه امضاشده قرارداد را ذخیره کنید');
+      if(reuseSignature){
         const previous=contract.accountingPackage.contract;
         next.signedAt=previous.signedAt;
         next.signedBy=previous.signedBy;
@@ -156,4 +159,3 @@ export function preserveContractHandoff(project,previous){
   for(const current of old.values())if((current.signedAt || isContractInFinance(current)) && !project.contracts.some(c=>String(c.id)===String(current.id)))project.contracts.push(JSON.parse(JSON.stringify(current)));
   return project;
 }
-
