@@ -2,10 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 
-const controls=Object.fromEntries(['confirmOverlay','confirmText','confirmOkBtn','confirmCancelBtn'].map(id=>
-  [id,{classList:new Set(['hidden'])}]));
-controls.confirmOverlay.classList.remove=controls.confirmOverlay.classList.delete;
-
 const workflow=card=>card.children.find(node=>node.className.split(' ').includes('contract-workflow-panel'));
 const stages=card=>workflow(card)?.children[0].children[0];
 const make=tag=>({tag,children:[],dataset:{},className:'',
@@ -170,6 +166,9 @@ test('finance approval shows a failed save on the card and rerenders an accepted
     KarhaSaosaWorkspaceAccess:permissions,
     dispatchEvent(){},
   };
+  const controls=Object.fromEntries(['confirmOverlay','confirmText','confirmOkBtn','confirmCancelBtn'].map(id=>
+    [id,{classList:new Set(['hidden'])}]));
+  controls.confirmOverlay.classList.remove=controls.confirmOverlay.classList.delete;
   globalThis.document={createElement:tag=>({...make(tag),remove(){
     if(this.parent)this.parent.children=this.parent.children.filter(node=>node!==this);
   },appendChild(child){child.parent=this;this.children.push(child);}}),getElementById:id=>controls[id]};
@@ -224,7 +223,7 @@ test('finance approval shows a failed save on the card and rerenders an accepted
   assert.equal(actions().children.length,0);
 });
 
-test('addendum document stages are visible, with one metadata line and approval limited to assigned writers',async t=>{
+test('addendum document stages are visible, with one metadata line and approval actions only in the inbox',async t=>{
   const original={window:globalThis.window,document:globalThis.document};
   t.after(()=>Object.assign(globalThis,original));
   const parent={id:'c',contractNo:'CTR-1',projectItemPath:'ساختمان / نما'};
@@ -250,42 +249,26 @@ test('addendum document stages are visible, with one metadata line and approval 
   assert.match(card.children[0].children[0].children[1].textContent,/کارهای اضافی \| ۱۰۰ تومان \|/);
   assert.equal(stages(card).children.find(node=>node.dataset.step==='finance').children[0].disabled,true);
 
-  document.getElementById=id=>controls[id];
-  const {installConfirmBindings}=await import('../../ui/confirm.js');
-  installConfirmBindings({documentRef:document});
-  let changed=0;
-  const mock=t.mock.method(globalThis,'fetch',async (url,options)=>{
-    assert.equal(url,'/api/v1/projects/p/addenda/a/handoff');
-    assert.deepEqual(JSON.parse(options.body),{action:'approve_addendum',version:2,updatedAt:10});
-    return {ok:true,json:async()=>({contract:{...addendum,approvalStatus:'approved',approvedContactIds:['reviewer']}})};
-  });
-  function approvalControls(){
+  let approved=0;
+  const inboxApproval={action:{textContent:'تأیید الحاقیه',click:()=>approved++},reject:async()=>{}};
+  function approvalControls(approval){
     let root;
-    const card=renderAddendumCard(project,addendum,()=>changed++,false,undefined,{nested:true,openStageSheet:({body})=>{
+    const card=renderAddendumCard(project,addendum,()=>{},false,approval,{nested:true,openStageSheet:({body})=>{
       root=make('div');root.classList=new Set();body(root);
     }});
     stages(card).children.find(node=>node.dataset.step==='approved').children[0].onclick({stopPropagation(){}});
     return root.children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
   }
+  // Even the assigned reviewer with full access cannot act from the source card.
+  assert.equal(approvalControls().length,0);
   permissions.p.permissions.modules.contracts='view';
   assert.equal(approvalControls().length,0);
   permissions.p.permissions.modules.contracts='full';
-  project.contacts[0].phones=['0933'];
-  assert.equal(approvalControls().length,0);
-  project.contacts[0].phones=['0912'];
-  const [approve,reject]=approvalControls();
+  const [approve,reject]=approvalControls(inboxApproval);
   assert.equal(approve.textContent,'تأیید الحاقیه');
   assert.equal(reject.textContent,'رد کردن');
-  approve.onclick();
-  permissions.p.permissions.modules.contracts='view';
-  controls.confirmOkBtn.onclick();
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(mock.mock.callCount(),0);
-  permissions.p.permissions.modules.contracts='full';
-  approvalControls()[0].onclick();
-  controls.confirmOkBtn.onclick();
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(mock.mock.callCount(),1);
-  assert.equal(changed,1);
-  assert.equal(project.contractAddenda[0].approvalStatus,'approved');
+  assert.equal(approved,0);
+  // The stage uses the real inbox control rather than deriving approval from the card.
+  approve.click();
+  assert.equal(approved,1);
 });

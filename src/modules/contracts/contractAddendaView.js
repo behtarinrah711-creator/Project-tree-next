@@ -1,6 +1,6 @@
 import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteAddendumRecord, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
 import { syncContractPartyData } from '../../domain/contractPartyData.js';
-import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, canRevokeContractApproval, canReviewContract, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
+import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, canRevokeContractApproval, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
 import { isAddendumVisibleInFinance } from '../../domain/contractHandoff.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { formatJalaliDisplay, todayJalaliStr } from '../../ui/jalali.js';
@@ -25,7 +25,6 @@ import { contractProgressSteps, documentStageSelection, mountDocumentStageFooter
 import { openContractSignedUpload, renderContractSignedSection } from './contractSignedView.js';
 import { openContractReasonSheet } from './contractReasonSheet.js';
 import { saveContractHandoff } from './contractHandoffApi.js';
-import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 
 const toast=message=>window.KarhaUI?.showToast?.(message);
 const number=value=>new Intl.NumberFormat('fa-IR').format(value);
@@ -223,20 +222,6 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     catch(error){toast(error.message);return false;}finally{busy=false;}
   };
   const latestAddendum=()=>projectRepository.find(project.id)?.contractAddenda?.find(record=>record.id===addendum.id) || addendum;
-  const canDecide=(source,record)=>!finance && !approval && !source.trashed && !source.archived && !record.trashed
-    && canWriteProjectModule(source.id,'contracts') && canReviewContract(record,currentExecutionActor(source));
-  const decide=async(action,reason)=>{
-    const source=projectRepository.find(project.id);
-    const record=source?.contractAddenda?.find(item=>String(item.id)===String(addendum.id));
-    if(!record || !canDecide(source,record))throw new Error('این الحاقیه دیگر در انتظار تأیید شما نیست.');
-    if(busy)throw new Error('ثبت قبلی هنوز در حال انجام است.');
-    busy=true;
-    try{
-      const updated=await saveContractHandoff(project.id,record,action,{reason});
-      onChanged();
-      return updated;
-    }finally{busy=false;}
-  };
   const openProgress=(event,selected)=>{
     event?.stopPropagation();
     const record=latestAddendum();
@@ -244,7 +229,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     if(!selection)return;
     const {selected:step}=selection;
     if(step.id==='signed')return openContractSignedUpload(project,record,{onChanged,finance:finance||!!approval,label:'الحاقیه'});
-    const sheet=openStageSheet({title:step.label,showSave:false,reuseHistoryOnReplace:true,historyKey:'addendum-status:'+addendum.id,
+    openStageSheet({title:step.label,showSave:false,reuseHistoryOnReplace:true,historyKey:'addendum-status:'+addendum.id,
       body(root){
         root.classList.add('contract-status-sheet','contract-history-sheet');
         const actions={
@@ -260,16 +245,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
           }
           if(step.id==='approved'){
             if(approval)root.append(renderContractReviewRow(record,{...approval,showBadge:false,onRejected:()=>openProgress()}));
-            else if(canDecide(projectRepository.find(project.id)||project,record)){
-              const approve=button('تأیید الحاقیه',()=>openConfirm('این الحاقیه تأیید شود؟',async()=>{
-                try{
-                  await decide('approve_addendum');
-                  if(sheet?.isConnected)openProgress(null,step);
-                }catch(error){toast(error.message);}
-              },'تأیید'));
-              root.append(renderContractReviewRow(record,{action:approve,showBadge:false,
-                reject:reason=>decide('reject_addendum',reason),onRejected:()=>openProgress()}));
-            }
+            else if(!finance && record.approvalStatus==='pending')appendDocumentStageStatus(root,'در انتظار تأیید از زنگوله');
             if(!approval && !finance && writable(project) && record.approvalStatus==='pending' && record.submittedBy?.id===actor.id)root.append(button('پس گرفتن از مسئول تأیید',()=>openContractReasonSheet({
               title:'پس گرفتن الحاقیه از مسئول تأیید',historyKey:'withdraw-addendum-review:'+record.id,
               fieldLabel:'دلیل پس گرفتن از مسئول تأیید (الزامی)',minLength:REJECTION_MIN_LENGTH,submit:reason=>review('withdraw_submission',reason),
