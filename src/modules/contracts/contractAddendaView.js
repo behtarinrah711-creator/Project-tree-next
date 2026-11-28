@@ -1,6 +1,6 @@
 import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteAddendumRecord, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
 import { syncContractPartyData } from '../../domain/contractPartyData.js';
-import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, canRevokeContractApproval, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
+import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
 import { isAddendumVisibleInFinance } from '../../domain/contractHandoff.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { formatJalaliDisplay, todayJalaliStr } from '../../ui/jalali.js';
@@ -222,18 +222,23 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     catch(error){toast(error.message);return false;}finally{busy=false;}
   };
   const latestAddendum=()=>projectRepository.find(project.id)?.contractAddenda?.find(record=>record.id===addendum.id) || addendum;
+  const withRevoke=toolbar=>{
+    if(approval?.revoke)toolbar.append(button('لغو تأیید من',approval.revoke,'contract-review-action danger'));
+    return toolbar;
+  };
   const openProgress=(event,selected)=>{
     event?.stopPropagation();
     const record=latestAddendum();
     const selection=documentStageSelection(record,project,selected);
     if(!selection)return;
     const {selected:step}=selection;
-    if(step.id==='signed')return openContractSignedUpload(project,record,{onChanged,finance:finance||!!approval,label:'الحاقیه'});
+    if(step.id==='signed')return openContractSignedUpload(project,record,{onChanged,finance:finance||!!approval,label:'الحاقیه',
+      historyActions:['add_signed','remove_signed','replace_signed','confirm_signed']});
     openStageSheet({title:step.label,showSave:false,reuseHistoryOnReplace:true,historyKey:'addendum-status:'+addendum.id,
       body(root){
         root.classList.add('contract-status-sheet','contract-history-sheet');
         const actions={
-          created:['create'],completed:['complete','submit','cancel_completion'],
+          created:['create'],completed:['complete','submit','cancel_completion',...(record.isDraft?['reject','revoke','withdraw_submission','reopen_signed_contract']:[])],
           approved:['approve','reject','revoke','withdraw_submission'],
           finance:['send_finance','withdraw_finance'], 'finance-approved':['approve_finance','reject_finance','revoke_finance'],
         };
@@ -244,7 +249,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
             return;
           }
           if(step.id==='approved'){
-            if(approval)root.append(renderContractReviewRow(record,{...approval,showBadge:false,onRejected:()=>openProgress()}));
+            if(approval)root.append(withRevoke(renderContractReviewRow(record,{...approval,showBadge:false,onRejected:()=>openProgress()})));
             else if(!finance && record.approvalStatus==='pending')appendDocumentStageStatus(root,'در انتظار تأیید از زنگوله');
             if(!approval && !finance && writable(project) && record.approvalStatus==='pending' && record.submittedBy?.id===actor.id)root.append(button('پس گرفتن از مسئول تأیید',()=>openContractReasonSheet({
               title:'پس گرفتن الحاقیه از مسئول تأیید',historyKey:'withdraw-addendum-review:'+record.id,
@@ -302,7 +307,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
   if(nested)row.append(renderContractWorkflowPanel(document,addendum,project,{onOpen:openProgress,expanded:true,heading,openCompleted:true}));
   if(approval){
     const action=approval.action && button(approval.action.textContent,()=>approval.action.click());
-    row.append(renderContractReviewRow(addendum,{...approval,action}));
+    row.append(withRevoke(renderContractReviewRow(addendum,{...approval,action})));
     if(!nested)row.append(renderContractProgress(document,addendum,project));
     return row;
   }
@@ -325,7 +330,6 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     });
     const signed=finance?null:renderContractSignedSection(project,addendum,{onChanged,attachmentActions:toolbar,onReturn:nested?openProgress:null});
     if(!finance){
-      if(writable(project) && canRevokeContractApproval(addendum,actor))actions.append(button('لغو تأیید من',()=>returnForEdit('لغو تأیید الحاقیه','revoke_addendum')));
       if(writable(project) && canCancelContractCompletion(addendum))toolbar.append(button('لغو اعلام تکمیل',()=>returnForEdit('لغو تکمیل الحاقیه','cancel_completion'),'contract-review-action danger'));
       if(writable(project) && addendum.approvalStatus==='pending' && addendum.submittedBy?.id===actor.id){
         toolbar.append(button('× پس گرفتن از مسئول تأیید',()=>openContractReasonSheet({

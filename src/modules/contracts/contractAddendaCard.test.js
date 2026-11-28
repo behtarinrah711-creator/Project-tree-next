@@ -229,7 +229,10 @@ test('addendum document stages are visible, with one metadata line and approval 
   const parent={id:'c',contractNo:'CTR-1',projectItemPath:'ساختمان / نما'};
   const addendum={id:'a',parentContractId:'c',contractNo:'CTR-1-A01',type:'extra',contractDate:'1405/09/08',
     amount:100,status:'final',createdAt:1000,updatedAt:10,handoffVersion:2,approvalStatus:'pending',
-    approvalContactIds:['reviewer'],approvedContactIds:[]};
+    approvalContactIds:['reviewer'],approvedContactIds:[],approvalHistory:[
+      {action:'complete',at:1000,actor:{name:'تکمیل‌کننده'}},
+      {action:'approve',at:2000,actor:{name:'تأییدکننده'}},
+    ]};
   const project={id:'p',contracts:[parent],contractAddenda:[addendum],contacts:[{id:'reviewer',phones:['0912']}]};
   const permissions={p:{role:'member',permissions:{modules:{contracts:'full',accounting:'full'}}}};
   globalThis.window={
@@ -251,14 +254,19 @@ test('addendum document stages are visible, with one metadata line and approval 
 
   let approved=0;
   const inboxApproval={action:{textContent:'تأیید الحاقیه',click:()=>approved++},reject:async()=>{}};
-  function approvalControls(approval){
+  function stageSheet(approval,step='approved'){
     let root;
     const card=renderAddendumCard(project,addendum,()=>{},false,approval,{nested:true,openStageSheet:({body})=>{
       root=make('div');root.classList=new Set();body(root);
     }});
-    stages(card).children.find(node=>node.dataset.step==='approved').children[0].onclick({stopPropagation(){}});
-    return root.children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
+    stages(card).children.find(node=>node.dataset.step===step).children[0].onclick({stopPropagation(){}});
+    return root;
   }
+  const approvalControls=approval=>stageSheet(approval).children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
+  const history=(step)=>stageSheet(undefined,step).children[0].children.slice(1)
+    .map(entry=>entry.children[0].children[1].textContent);
+  assert.deepEqual(history('approved'),['تأییدکننده']);
+  assert.deepEqual(history('completed'),['تکمیل‌کننده']);
   // Even the assigned reviewer with full access cannot act from the source card.
   assert.equal(approvalControls().length,0);
   permissions.p.permissions.modules.contracts='view';

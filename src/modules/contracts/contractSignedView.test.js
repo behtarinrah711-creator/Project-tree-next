@@ -92,5 +92,12 @@ test('signed upload opens one sheet with the uploader and no return or status co
    assert.equal(options.showSave,false);assert.equal(uploadOptions.readOnly,true);
    assert.equal(options.onSave(),false);
    assert.deepEqual(root.children.map(node=>node.tag),['uploader']);
+   root.children=[];
+   openContractSignedUpload(project,{id:'a',parentContractId:'c',status:'final',approvalStatus:'approved',
+     signedFiles:[file],approvalHistory:[{action:'add_signed',at:1,actor:{name:'بارگذار'}},{action:'approve',at:2,actor:{name:'تأییدکننده'}}]},
+   {openSheet,mountUploader,historyActions:['add_signed']});
+   assert.deepEqual(root.children.map(node=>node.tag),['details','uploader']);
+   assert.equal(root.children[0].children.length,2);
+   assert.equal(root.children[0].children[1].children[0].children[1].textContent,'بارگذار');
  }finally{[globalThis.document,globalThis.MutationObserver,globalThis.window]=previous;}
 });
