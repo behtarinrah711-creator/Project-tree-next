@@ -182,8 +182,9 @@ test('finance approval shows a failed save on the card and rerenders an accepted
 
   const body=make('div');
   renderAccountingContracts(body,'p');
-  assert.equal(body.children.length,1);
-  const documents=body.children[0].children[0].children.find(node=>node.className==='contract-addenda-row');
+  const list=body.children.find(node=>node.className==='contract-list');
+  assert.equal(list.children.length,1);
+  const documents=list.children[0].children.find(node=>node.className==='contract-addenda-row');
   assert.equal(documents.children[1].hidden,false);
   assert.equal(documents.children[1].children.at(-1).className,'contract-row');
   const {renderAddendumCard}=await import('./contractAddendaView.js');
