@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 
+const controls=Object.fromEntries(['confirmOverlay','confirmText','confirmOkBtn','confirmCancelBtn'].map(id=>
+  [id,{classList:new Set(['hidden'])}]));
+controls.confirmOverlay.classList.remove=controls.confirmOverlay.classList.delete;
+
+const workflow=card=>card.children.find(node=>node.className.split(' ').includes('contract-workflow-panel'));
+const stages=card=>workflow(card)?.children[0].children[0];
 const make=tag=>({tag,children:[],dataset:{},className:'',
   append(...children){this.children.push(...children);},
   appendChild(child){this.append(child);},
@@ -48,7 +54,7 @@ test('saved addenda use the contract card layout and their own status, number an
         ['الحاقیه قرارداد پیمانکاری جواد قریشی | فونداسیون','CTR-1-A01','تصفیه خانه']);
       assert.equal(status.children[0].textContent,finance?'وضعیت: تأیید شده توسط بخش مالی':'وضعیت: ناقص');
       assert.equal(status.children.at(-1).textContent,'مشاهده قرارداد اصلی');
-      const progress=card.children.find(node=>node.className==='contract-progress');
+      const progress=stages(card);
       if(finance){
         assert.equal(progress,undefined);
         assert.equal(status.className,'contract-workflow-row contract-workflow-row--signed-addendum');
@@ -56,7 +62,8 @@ test('saved addenda use the contract card layout and their own status, number an
         assert.equal(typeof status.children[1].onclick,'function');
         assert.ok(!card.children.some(node=>node.className.includes('contract-signed-section')));
       }else{
-        assert.equal(progress,card.children[2]);
+        assert.equal(workflow(card),card.children[2]);
+        assert.equal(progress.children.find(node=>node.dataset.step==='completed').children[0].disabled,false);
         assert.equal(progress.children.filter(node=>node.className.includes('is-complete')).length,1);
       }
       assert.equal(card.children.at(-1).className,'contract-history');
@@ -74,7 +81,7 @@ test('saved addenda use the contract card layout and their own status, number an
       if(!finance){
         assert.ok(toolbar.children.some(node=>node.textContent==='نسخه امضاشده الحاقیه'));
         assert.ok(toolbar.children.some(node=>node.textContent==='لغو اعلام تکمیل' && node.className.includes('danger')));
-        const progress=card.children.find(node=>node.className==='contract-progress');
+        const progress=stages(card);
         assert.ok(progress.children.at(-1).className.includes('is-rejected'));
       }
     }
@@ -136,7 +143,7 @@ test('saved addenda use the contract card layout and their own status, number an
     const card=body.children[0].children[0];
     assert.deepEqual(card.children.find(node=>node.className.includes('contract-addendum-reviewers')).children.map(node=>node.textContent),
       ['مسئول اول · تأیید کرد','مسئول دوم · در انتظار تأیید']);
-    const approvalStep=card.children.find(node=>node.className==='contract-progress').children.find(node=>node.dataset.step==='approved');
+    const approvalStep=stages(card).children.find(node=>node.dataset.step==='approved');
     assert.ok(!approvalStep.className.includes('is-complete'));
     project.contractAddenda=[draft,{...ready,id:'deleted',trashed:true}];
     window.KarhaSaosaWorkspaceAccess={p:{role:'member',permissions:{modules:{contracts:'create'}}}};
@@ -163,9 +170,6 @@ test('finance approval shows a failed save on the card and rerenders an accepted
     KarhaSaosaWorkspaceAccess:permissions,
     dispatchEvent(){},
   };
-  const controls=Object.fromEntries(['confirmOverlay','confirmText','confirmOkBtn','confirmCancelBtn'].map(id=>
-    [id,{classList:new Set(['hidden'])}]));
-  controls.confirmOverlay.classList.remove=controls.confirmOverlay.classList.delete;
   globalThis.document={createElement:tag=>({...make(tag),remove(){
     if(this.parent)this.parent.children=this.parent.children.filter(node=>node!==this);
   },appendChild(child){child.parent=this;this.children.push(child);}}),getElementById:id=>controls[id]};
@@ -218,4 +222,70 @@ test('finance approval shows a failed save on the card and rerenders an accepted
   renderAccountingContracts(body,'p');
   detail=card();
   assert.equal(actions().children.length,0);
+});
+
+test('addendum document stages are visible, with one metadata line and approval limited to assigned writers',async t=>{
+  const original={window:globalThis.window,document:globalThis.document};
+  t.after(()=>Object.assign(globalThis,original));
+  const parent={id:'c',contractNo:'CTR-1',projectItemPath:'ساختمان / نما'};
+  const addendum={id:'a',parentContractId:'c',contractNo:'CTR-1-A01',type:'extra',contractDate:'1405/09/08',
+    amount:100,status:'final',createdAt:1000,updatedAt:10,handoffVersion:2,approvalStatus:'pending',
+    approvalContactIds:['reviewer'],approvedContactIds:[]};
+  const project={id:'p',contracts:[parent],contractAddenda:[addendum],contacts:[{id:'reviewer',phones:['0912']}]};
+  const permissions={p:{role:'member',permissions:{modules:{contracts:'full',accounting:'full'}}}};
+  globalThis.window={
+    location:{hash:'',search:''},KarhaSaosaWorkspaceAccess:permissions,
+    localStorage:{getItem:()=>JSON.stringify({token:'test',phone:'0912',expiresAt:Date.now()+60000})},
+    KarhaAppData:{getProjects:()=>[project],setProjects:([updated])=>Object.assign(project,updated)},
+    firebase:{auth:()=>({currentUser:{uid:'actor',phoneNumber:'0912'}})},
+    dispatchEvent(){},
+  };
+  globalThis.document={createElement:make};
+  const {renderContractDocuments}=await import('./contractDocumentsView.js');
+  const {renderAddendumCard}=await import('./contractAddendaView.js');
+  const documents=renderContractDocuments(project,parent);
+  const card=documents.children[1].children.at(-1);
+  assert.equal(workflow(card).children[0].hidden,false);
+  assert.deepEqual(card.children[0].children[0].children.map(node=>node.className),['contract-title','contract-meta contract-number']);
+  assert.match(card.children[0].children[0].children[1].textContent,/کارهای اضافی \| ۱۰۰ تومان \|/);
+  assert.equal(stages(card).children.find(node=>node.dataset.step==='finance').children[0].disabled,true);
+
+  document.getElementById=id=>controls[id];
+  const {installConfirmBindings}=await import('../../ui/confirm.js');
+  installConfirmBindings({documentRef:document});
+  let changed=0;
+  const mock=t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'/api/v1/projects/p/addenda/a/handoff');
+    assert.deepEqual(JSON.parse(options.body),{action:'approve_addendum',version:2,updatedAt:10});
+    return {ok:true,json:async()=>({contract:{...addendum,approvalStatus:'approved',approvedContactIds:['reviewer']}})};
+  });
+  function approvalControls(){
+    let root;
+    const card=renderAddendumCard(project,addendum,()=>changed++,false,undefined,{nested:true,openStageSheet:({body})=>{
+      root=make('div');root.classList=new Set();body(root);
+    }});
+    stages(card).children.find(node=>node.dataset.step==='approved').children[0].onclick({stopPropagation(){}});
+    return root.children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
+  }
+  permissions.p.permissions.modules.contracts='view';
+  assert.equal(approvalControls().length,0);
+  permissions.p.permissions.modules.contracts='full';
+  project.contacts[0].phones=['0933'];
+  assert.equal(approvalControls().length,0);
+  project.contacts[0].phones=['0912'];
+  const [approve,reject]=approvalControls();
+  assert.equal(approve.textContent,'تأیید الحاقیه');
+  assert.equal(reject.textContent,'رد کردن');
+  approve.onclick();
+  permissions.p.permissions.modules.contracts='view';
+  controls.confirmOkBtn.onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(mock.mock.callCount(),0);
+  permissions.p.permissions.modules.contracts='full';
+  approvalControls()[0].onclick();
+  controls.confirmOkBtn.onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(mock.mock.callCount(),1);
+  assert.equal(changed,1);
+  assert.equal(project.contractAddenda[0].approvalStatus,'approved');
 });
