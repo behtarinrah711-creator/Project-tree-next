@@ -100,3 +100,63 @@ export function recordStatementPayment(statement,value,actor,at,receipts=[]){
     paidAmount:(statement.paidAmount||0)+value,updatedAt:at,
     payments:[...(statement.payments||[]),{amount:value,actor,at,...(receipts.length?{receipts}:{})}]}};
 }
+
+const correctionFields=['date','note','operations','workEntries','statementAmount','stageAmount',
+  'cumulativeAmount','retentionAmount','netAmount','advanceDeduction','advanceDeductionPercent','onAccountDeduction'];
+const statementRevision=record=>Object.fromEntries(correctionFields.filter(key=>record[key]!==undefined).map(key=>[key,record[key]]));
+
+export function changePaidStatement(project,parent,statement,body,actor,at){
+  const action=body.action;
+  const reason=typeof body.reason==='string'?body.reason.trim():'';
+  if(statement?.accountingStatus!=='accepted' || statement.statementType!=='interim' || !(statement.paidAmount>0))
+    return fail('این عملیات برای صورت‌وضعیت موقت تأییدشده با پرداخت ثبت‌شده در دسترس است');
+  const pending=statement.pendingStatementCorrection;
+  if(action!=='approve_statement_correction' && (reason.length<5 || reason.length>2000))
+    return fail('دلیل را بین ۵ تا ۲۰۰۰ حرف وارد کنید');
+  const event={action,at,actor,...(reason?{reason}:{})};
+  const save=changes=>({ok:true,contract:{...statement,...changes,updatedAt:at,
+    financeHistory:[...(statement.financeHistory||[]),event]}});
+  if(action==='reject_statement_correction'){
+    if(!pending)return fail('درخواست اصلاح پیدا نشد');
+    event.proposed=pending.proposed;
+    return save({pendingStatementCorrection:null});
+  }
+  if(action==='void_statement_payment'){
+    if(pending)return fail('ابتدا درخواست اصلاح را تعیین تکلیف کنید');
+    const payments=statement.payments?.length?statement.payments:[{amount:statement.paidAmount}];
+    const index=body.paymentIndex;
+    const payment=Number.isInteger(index) && index>=0?payments[index]:null;
+    if(!payment || !(payment.amount>0) || payment.amount>statement.paidAmount)return fail('پرداخت انتخاب‌شده معتبر نیست');
+    if(!statement.addendumId && statementsFor(project,parent.id).some(item=>item.addendumId && item.paidAmount>0))
+      return fail('ابتدا پرداخت‌های وابسته به الحاقیه را تعیین تکلیف کنید');
+    event.payment=payment;
+    event.amount=payment.amount;
+    return save({paidAmount:statement.paidAmount-payment.amount,payments:payments.filter((_,i)=>i!==index)});
+  }
+  const approving=action==='approve_statement_correction';
+  if(approving!==!!pending)return fail(approving?'درخواست اصلاح پیدا نشد':'ابتدا درخواست اصلاح قبلی را تعیین تکلیف کنید');
+  const records=statementsFor(project,parent.id);
+  if(records.some(item=>item.id!==statement.id && item.statementType!=='advance' &&
+    ((item.addendumId||null)===(statement.addendumId||null) && (item.statementType!=='interim' || !(Number(item.sequence)<Number(statement.sequence))) ||
+      (!statement.addendumId && item.addendumId && item.paidAmount>0))))
+    return fail('به دلیل وجود سند وابسته، فقط آخرین صورت‌وضعیت موقت قابل اصلاح است');
+  const source=approving?pending.proposed:body;
+  const draft={...statement,status:'draft',approvalStatus:null};
+  const revised=saveStatement(project,parent,draft,statement.id,{date:source.date,note:source.note,
+    workEntries:source.workEntries,statementType:'interim',amount:source.statementAmount,
+    advanceDeduction:source.advanceDeduction,advanceDeductionPercent:source.advanceDeductionPercent,
+    onAccountDeduction:source.onAccountDeduction},actor,at);
+  if(!revised.ok)return revised;
+  const proposed=statementRevision(revised.contract);
+  if(!approving){
+    event.proposed=proposed;
+    return save({pendingStatementCorrection:{proposed,reason,at,actor}});
+  }
+  if(JSON.stringify(proposed)!==JSON.stringify(pending.proposed))return fail('مبنای محاسبه تغییر کرده است؛ درخواست را دوباره ثبت کنید');
+  event.previous=statementRevision(statement);
+  event.proposed=proposed;
+  const changes=Object.fromEntries(correctionFields.map(key=>[key,proposed[key]]));
+  return save({...changes,pendingStatementCorrection:null,
+    accountingPackage:{...statement.accountingPackage,contract:{...statement.accountingPackage?.contract,...changes}},
+    accountingDecision:{status:'accepted',at,actor,reason:pending.reason}});
+}

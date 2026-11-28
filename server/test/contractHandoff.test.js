@@ -629,3 +629,40 @@ test('advance workflow edits drafts, routes approval and pays without a signed c
   f.setPermissions({modules:{contracts:'none',accounting:'none'}});
   assert.equal(await access('GET'),403);
 });
+
+test('finance reviews a paid interim correction without losing the payment and can void an erroneous entry',async()=>{
+  const f=fixture();
+  const id='statement-00000000-0000-4000-8000-000000000001';
+  const route='/api/v1/projects/p/statements/'+id+'/handoff';
+  Object.assign(f.payload.contracts[0],{accountingStatus:'accepted',amount:200});
+  f.payload.contractStatusReports=[{id,contractId:'c',statementType:'interim',sequence:1,date:'1405/09/07',
+    status:'final',approvalStatus:'approved',accountingStatus:'accepted',statementAmount:100,netAmount:100,stageAmount:100,
+    paidAmount:100,payments:[{amount:100,at:1}],updatedAt:10,handoffVersion:1}];
+  const act=(action,extra={})=>{
+    const record=f.payload.contractStatusReports[0];
+    return f.call({action,version:record.handoffVersion,updatedAt:record.updatedAt,...extra},route);
+  };
+  const change={reason:'اصلاح کارکرد',date:'1405/09/08',statementAmount:90};
+  f.setPermissions({modules:{contracts:'full','accounting-contracts':'view'}});
+  assert.equal((await act('request_statement_correction',change)).status,403);
+  assert.equal((await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'})).status,403);
+  f.setPermissions({modules:{'accounting-contracts':'full'}});
+  let result=await act('request_statement_correction',change);
+  assert.equal(result.status,200,result.result.message);
+  assert.equal(result.result.contract.netAmount,100);
+  assert.equal(result.result.contract.pendingStatementCorrection.proposed.netAmount,90);
+  assert.equal((await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'})).status,400);
+  result=await act('approve_statement_correction');
+  assert.equal(result.status,200,result.result.message);
+  assert.equal(result.result.contract.netAmount,90);
+  assert.equal(result.result.contract.paidAmount,100);
+  assert.deepEqual(result.result.contract.payments,[{amount:100,at:1}]);
+  assert.equal(result.result.contract.financeHistory.at(-1).previous.netAmount,100);
+  assert.equal((await act('void_statement_payment',{paymentIndex:0})).status,400);
+  result=await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'});
+  assert.equal(result.status,200,result.result.message);
+  assert.equal(result.result.contract.paidAmount,0);
+  assert.deepEqual(result.result.contract.payments,[]);
+  assert.deepEqual(result.result.contract.financeHistory.at(-1).payment,{amount:100,at:1});
+  assert.equal((await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'})).status,400);
+});
