@@ -25,8 +25,24 @@ test('finance contracts use the report card header with only financial decision 
   };
   try{
     const report=renderContractCard(p,c),body=make('body');renderAccountingContracts(body,'p');
-    assert.equal(body.children[0].className,'contract-list');assert.equal(body.children[0].children.length,1);
-    const finance=body.children[0].children[0];
+    const [search,list]=body.children;
+    assert.equal(search.className,'workspace-search');
+    assert.equal(list.className,'contract-list');
+    assert.equal(list.children.length,1);
+    const finance=list.children[0];
+    const input=search.children[0];
+    input.value='CTR-۱';
+    input.input();
+    assert.deepEqual(list.children,[finance]);
+    input.value='بدون نتیجه';
+    input.input();
+    assert.equal(list.children[0].className,'contract-empty');
+    input.value='جواد قریشی';
+    input.input();
+    assert.deepEqual(list.children,[finance]);
+    input.value='';
+    input.input();
+    assert.deepEqual(list.children,[finance]);
     assert.equal(finance.className,report.className);
     const heading=report.children.find(n=>n.className==='contract-card-heading');
     const [main,progress,details,menu]=heading.children;
