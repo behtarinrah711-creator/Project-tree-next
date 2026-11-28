@@ -103,3 +103,14 @@ test('financial settings HTTP route isolates projects and forbids both reads and
     assert.equal((await send('p1','owner')).headers.get('cache-control'),'no-store');
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('bank accounts accept empty account number and IBAN without relaxing validation',()=>{
+  const unknown={...account,accountNumber:'',iban:''};
+  const state=save({},'accounts',unknown);
+  assert.equal(state.accounts[0].bankId,'017');
+  assert.equal(state.accounts[0].accountNumber,'');
+  assert.equal(state.accounts[0].iban,'');
+  assert.throws(()=>save({},'accounts',{...unknown,bankId:''}),/financial_bank_required/);
+  assert.throws(()=>save({},'accounts',{...unknown,accountNumber:'abc'}),/invalid_account_number/);
+  assert.throws(()=>save({},'accounts',{...unknown,iban:'IR000170000000000000000123'}),/invalid_iban/);
+});
