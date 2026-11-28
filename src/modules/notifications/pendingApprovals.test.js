@@ -91,11 +91,36 @@ test('the approval inbox renders the original cards with only review controls',(
     assert.equal(body.children[2].children.length,1);
     assert.ok(body.children[2].nodes().some(node=>node.textContent?.startsWith('تأیید شما ·')));
     assert.ok(!body.children[2].nodes().some(node=>node.textContent==='تأیید'));
-    const search=controls.nodes().find(node=>node.type==='search');
+    const approvedEvent={action:'approve',at:1700000000000,actor:{contactId:'me'}};
+    const mine={...project.contractAddenda[0],approvalStatus:'approved',approvedContactIds:['me','other'],approvalHistory:[approvedEvent]};
+    const source={...project,contracts:project.contracts.map(parent=>parent.id===mine.parentContractId
+      ? {...parent,approvalStatus:'approved',approvedContactIds:['me','other'],approvalHistory:[approvedEvent]} : parent),contractAddenda:[
+      mine,
+      {...mine,id:'signed',signedAt:2},
+      {...mine,id:'sent',accountingStatus:'sent'},
+      {...mine,id:'former',approvalStatus:'unapproved',approvedContactIds:[]},
+      {...mine,id:'someone-else',approvedContactIds:['other']},
+      {...mine,id:'partial',approvalStatus:'pending',approvedContactIds:['me']},
+    ]};
+    projectRepository.find=()=>source;
+    renderPendingApprovals(body,'p','approvals-addenda',()=>{});
+    const revokeButtons=()=>body.children[2].nodes().filter(node=>node.textContent==='لغو تأیید من');
+    assert.equal(revokeButtons().length,2);
+    const family=body.children[2].children.find(node=>node.nodes().some(child=>child.textContent==='لغو تأیید من'));
+    assert.ok(!family.nodes().some(node=>node.className==='contract-approval-decision'));
+    assert.ok(!family.nodes().some(node=>node.textContent==='وضعیت: تأیید شده است'));
+    assert.ok(revokeButtons().every(node=>node.className.includes('danger')));
+    window.KarhaSaosaWorkspaceAccess.p.permissions.modules.contracts='view';
+    renderPendingApprovals(body,'p','approvals-addenda',()=>{});
+    assert.equal(revokeButtons().length,0);
+    window.KarhaSaosaWorkspaceAccess.p.permissions.modules.contracts='create';
+    projectRepository.find=()=>project;
+    renderPendingApprovals(body,'p','approvals-addenda',()=>{});
+    const search=body.children[1].nodes().find(node=>node.type==='search');
     search.value='ناموجود';search.oninput();
     assert.equal(body.children[2].children[0].className,'mgmt-empty');
     search.value='';search.oninput();
-    controls.nodes().find(node=>node.dataset.tab==='pending').onclick();
+    body.children[1].nodes().find(node=>node.dataset.tab==='pending').onclick();
     for(const [group,css,label] of [
       ['execution','wbs-costline-work','تأیید'],
       ['shopping','shopping-item-card','تأیید خرید'],

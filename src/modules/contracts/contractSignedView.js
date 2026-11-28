@@ -3,6 +3,7 @@ import {canWriteProjectModule} from '../roleManagement/permissionState.js';
 import {canReturnFromFinance,canReopenSignedContract,canAttachSignedContract,canReuseReturnedSignature,canReviseReturnedSignedContract,signedContractFiles,isContractInFinance,isContractSigned,requiresSignedContractUpload} from '../../domain/contractHandoff.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {openWbsSheet,closeWbsSheet} from '../wbs/wbsSheet.js';
+import {appendDocumentStageHistory} from './contractHistoryView.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
 import {openConfirm} from '../../ui/confirm.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
@@ -59,7 +60,7 @@ export function renderContractSignedSection(project,contract,{onChanged=()=>{},f
   return section.children.length ? section : null;
 }
 
-export function openContractSignedUpload(project,contract,{onChanged=()=>{},finance=false,label=contract.parentContractId?'الحاقیه':'قرارداد',openSheet=openWbsSheet,mountUploader=mountFileUploader}={}){
+export function openContractSignedUpload(project,contract,{onChanged=()=>{},finance=false,label=contract.parentContractId?'الحاقیه':'قرارداد',openSheet=openWbsSheet,mountUploader=mountFileUploader,historyActions}={}){
   const existing=finance?(contract.accountingPackage?.signedFiles || signedContractFiles(contract)):signedContractFiles(contract);
   const writable=canWriteProjectModule(project.id,'contracts');
   const editable=writable && requiresSignedContractUpload(contract) && (canAttachSignedContract(contract) || canReviseReturnedSignedContract(contract)) && !isContractInFinance(contract) && !finance && !hasPaidContractDocument(project,contract);
@@ -68,6 +69,10 @@ export function openContractSignedUpload(project,contract,{onChanged=()=>{},fina
   let uploader,reason,saving=false;
   const sheet=openSheet({title:(editable?'بارگذاری نسخه امضاشده ':'نسخه امضاشده ')+label,saveLabel:'ذخیره',autoFocus:false,showSave:editable,reuseHistoryOnReplace:true,historyKey:'contract-signed:'+contract.id,
     body(root){
+      if(historyActions){
+        root.classList.add('contract-status-sheet','contract-history-sheet');
+        appendDocumentStageHistory(root,contract,{actions:historyActions,showTitle:true});
+      }
       uploader=mountUploader(root,{projectId:project.id,recordId:contract.id,category:'contracts',files,readOnly:!editable,allowReplace:editable && !contract.parentContractId && !contract.statementType,label:'افزودن عکس یا PDF '+label,buttonLabel:true,onError:toast,
         confirmRemove:remove=>{if(!saving)openConfirm('این فایل حذف شود؟',()=>{if(!saving)remove();},'حذف');}});
       if(editable && existing.length && !contract.parentContractId && !contract.statementType){

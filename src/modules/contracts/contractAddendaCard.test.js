@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 
+const workflow=card=>card.children.find(node=>node.className.split(' ').includes('contract-workflow-panel'));
+const stages=card=>workflow(card)?.children[0].children[0];
 const make=tag=>({tag,children:[],dataset:{},className:'',
   append(...children){this.children.push(...children);},
   appendChild(child){this.append(child);},
@@ -48,7 +50,7 @@ test('saved addenda use the contract card layout and their own status, number an
         ['الحاقیه قرارداد پیمانکاری جواد قریشی | فونداسیون','CTR-1-A01','تصفیه خانه']);
       assert.equal(status.children[0].textContent,finance?'وضعیت: تأیید شده توسط بخش مالی':'وضعیت: ناقص');
       assert.equal(status.children.at(-1).textContent,'مشاهده قرارداد اصلی');
-      const progress=card.children.find(node=>node.className==='contract-progress');
+      const progress=stages(card);
       if(finance){
         assert.equal(progress,undefined);
         assert.equal(status.className,'contract-workflow-row contract-workflow-row--signed-addendum');
@@ -56,7 +58,8 @@ test('saved addenda use the contract card layout and their own status, number an
         assert.equal(typeof status.children[1].onclick,'function');
         assert.ok(!card.children.some(node=>node.className.includes('contract-signed-section')));
       }else{
-        assert.equal(progress,card.children[2]);
+        assert.equal(workflow(card),card.children[2]);
+        assert.equal(progress.children.find(node=>node.dataset.step==='completed').children[0].disabled,false);
         assert.equal(progress.children.filter(node=>node.className.includes('is-complete')).length,1);
       }
       assert.equal(card.children.at(-1).className,'contract-history');
@@ -74,7 +77,7 @@ test('saved addenda use the contract card layout and their own status, number an
       if(!finance){
         assert.ok(toolbar.children.some(node=>node.textContent==='نسخه امضاشده الحاقیه'));
         assert.ok(toolbar.children.some(node=>node.textContent==='لغو اعلام تکمیل' && node.className.includes('danger')));
-        const progress=card.children.find(node=>node.className==='contract-progress');
+        const progress=stages(card);
         assert.ok(progress.children.at(-1).className.includes('is-rejected'));
       }
     }
@@ -136,7 +139,7 @@ test('saved addenda use the contract card layout and their own status, number an
     const card=body.children[0].children[0];
     assert.deepEqual(card.children.find(node=>node.className.includes('contract-addendum-reviewers')).children.map(node=>node.textContent),
       ['مسئول اول · تأیید کرد','مسئول دوم · در انتظار تأیید']);
-    const approvalStep=card.children.find(node=>node.className==='contract-progress').children.find(node=>node.dataset.step==='approved');
+    const approvalStep=stages(card).children.find(node=>node.dataset.step==='approved');
     assert.ok(!approvalStep.className.includes('is-complete'));
     project.contractAddenda=[draft,{...ready,id:'deleted',trashed:true}];
     window.KarhaSaosaWorkspaceAccess={p:{role:'member',permissions:{modules:{contracts:'create'}}}};
@@ -218,4 +221,67 @@ test('finance approval shows a failed save on the card and rerenders an accepted
   renderAccountingContracts(body,'p');
   detail=card();
   assert.equal(actions().children.length,0);
+});
+
+test('addendum document stages are visible, with one metadata line and approval actions only in the inbox',async t=>{
+  const original={window:globalThis.window,document:globalThis.document};
+  t.after(()=>Object.assign(globalThis,original));
+  const parent={id:'c',contractNo:'CTR-1',projectItemPath:'ساختمان / نما'};
+  const addendum={id:'a',parentContractId:'c',contractNo:'CTR-1-A01',type:'extra',contractDate:'1405/09/08',
+    amount:100,status:'final',createdAt:1000,updatedAt:10,handoffVersion:2,approvalStatus:'pending',
+    approvalContactIds:['reviewer'],approvedContactIds:[],approvalHistory:[
+      {action:'complete',at:1000,actor:{name:'تکمیل‌کننده'}},
+      {action:'approve',at:2000,actor:{name:'تأییدکننده'}},
+    ]};
+  const project={id:'p',contracts:[parent],contractAddenda:[addendum],contacts:[{id:'reviewer',phones:['0912']}]};
+  const permissions={p:{role:'member',permissions:{modules:{contracts:'full',accounting:'full'}}}};
+  globalThis.window={
+    location:{hash:'',search:''},KarhaSaosaWorkspaceAccess:permissions,
+    localStorage:{getItem:()=>JSON.stringify({token:'test',phone:'0912',expiresAt:Date.now()+60000})},
+    KarhaAppData:{getProjects:()=>[project],setProjects:([updated])=>Object.assign(project,updated)},
+    firebase:{auth:()=>({currentUser:{uid:'actor',phoneNumber:'0912'}})},
+    dispatchEvent(){},
+  };
+  globalThis.document={createElement:make};
+  const {renderContractDocuments}=await import('./contractDocumentsView.js');
+  const {renderAddendumCard}=await import('./contractAddendaView.js');
+  const documents=renderContractDocuments(project,parent);
+  const card=documents.children[1].children.at(-1);
+  assert.equal(workflow(card).children[0].hidden,false);
+  assert.deepEqual(card.children[0].children[0].children.map(node=>node.className),['contract-title','contract-meta contract-number']);
+  assert.match(card.children[0].children[0].children[1].textContent,/کارهای اضافی \| ۱۰۰ تومان \|/);
+  assert.equal(stages(card).children.find(node=>node.dataset.step==='finance').children[0].disabled,true);
+
+  let approved=0;
+  const inboxApproval={action:{textContent:'تأیید الحاقیه',click:()=>approved++},reject:async()=>{}};
+  function stageSheet(approval,step='approved'){
+    let root;
+    const card=renderAddendumCard(project,addendum,()=>{},false,approval,{nested:true,openStageSheet:({body})=>{
+      root=make('div');root.classList=new Set();body(root);
+    }});
+    stages(card).children.find(node=>node.dataset.step===step).children[0].onclick({stopPropagation(){}});
+    return root;
+  }
+  const approvalControls=approval=>stageSheet(approval).children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
+  const history=(step)=>stageSheet(undefined,step).children[0].children.slice(1)
+    .map(entry=>entry.children[0].children[1].textContent);
+  const approvedHistory=stageSheet().children[0];
+  assert.ok(approvedHistory.className.includes('contract-history--titled'));
+  assert.equal(approvedHistory.children[0].textContent,'تاریخچه');
+  assert.equal(approvedHistory.children[0].hidden,false);
+  assert.deepEqual(approvedHistory.children[1].children[0].children.at(-1).children.map(node=>node.tag),['span','bdi']);
+  assert.deepEqual(history('approved'),['تأییدکننده']);
+  assert.deepEqual(history('completed'),['تکمیل‌کننده']);
+  // Even the assigned reviewer with full access cannot act from the source card.
+  assert.equal(approvalControls().length,0);
+  permissions.p.permissions.modules.contracts='view';
+  assert.equal(approvalControls().length,0);
+  permissions.p.permissions.modules.contracts='full';
+  const [approve,reject]=approvalControls(inboxApproval);
+  assert.equal(approve.textContent,'تأیید الحاقیه');
+  assert.equal(reject.textContent,'رد کردن');
+  assert.equal(approved,0);
+  // The stage uses the real inbox control rather than deriving approval from the card.
+  approve.click();
+  assert.equal(approved,1);
 });

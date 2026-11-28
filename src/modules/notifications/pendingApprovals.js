@@ -1,6 +1,6 @@
 import {refreshOpenContractProgress} from '../contracts/contractProgressView.js';
 import {projectRepository} from '../../data/projectRepository.js';
-import {canEditContractReview,canRevokeContractApproval,canReviewContract, contractApproverIds} from '../../domain/contractApproval.js';
+import {canEditContractReview,canRevokeContractApproval,canReviewContract, contractApproverIds, REJECTION_MIN_LENGTH} from '../../domain/contractApproval.js';
 import {contractApi} from '../../domain/contractApi.js';
 import {isSaosaHost} from '../../cloud/saosaWorkspaceSync.js';
 import {collectStandaloneWorks,collectTodayItems, tehranTodayJalali} from '../../domain/wbs/todayDomain.js';
@@ -106,7 +106,25 @@ export function approvalNavigationRow(documentRef,title,count,onClick,descriptio
   return row;
 }
 
-function approvalOptions(documentRef,project,group,item,onChanged){
+function approvalOptions(documentRef,project,group,item,onChanged,{approved=false}={}){
+  if(approved && item.parentContractId && !item.statementType){
+    if(!group.writable || !canRevokeContractApproval(item,currentExecutionActor(project)))return {};
+    return {revoke:()=>openContractReasonSheet({
+      title:'لغو تأیید الحاقیه',historyKey:'revoke-addendum:'+item.id,
+      fieldLabel:'دلیل لغو تأیید (الزامی)',minLength:REJECTION_MIN_LENGTH,
+      async submit(reason){
+        try{
+          const latest=projectRepository.find(project.id);
+          const record=latest?.contractAddenda?.find(row=>!row.trashed && String(row.id)===String(item.id));
+          if(!record || latest.trashed || latest.archived || !canWriteProjectModule(latest.id,group.scope)
+            || !canRevokeContractApproval(record,currentExecutionActor(latest)))throw new Error('این تأیید دیگر قابل لغو نیست.');
+          await saveContractHandoff(latest.id,record,'revoke_addendum',{reason});
+          onChanged();
+          return true;
+        }catch(error){window.KarhaUI?.showToast?.(error.message);return false;}
+      },
+    })};
+  }
   const execution=!!group.collect;
   const shopping=group.id==='shopping';
   const action=item.statementType?'approve_statement':item.parentContractId?'approve_addendum':'approve_contract';
@@ -273,10 +291,10 @@ export function renderPendingApprovals(body,projectId,section,openSection){
     return;
   }
   if(group && !group.collect && projectPermissionState(projectId,[group.scope]).visible){
-    renderContractApprovalLists(body,project,group,queue.actor,item=>approvalOptions(
+    renderContractApprovalLists(body,project,group,queue.actor,(item,options)=>approvalOptions(
       documentRef,project,group,item,()=>{
         if(header.isConnected)renderPendingApprovals(body,projectId,section,openSection);
-      }));
+      },options));
     return;
   }
   if(!group?.items.length){
