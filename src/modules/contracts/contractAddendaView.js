@@ -307,7 +307,10 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
   if(nested)row.append(renderContractWorkflowPanel(document,addendum,project,{onOpen:openProgress,expanded:true,heading,openCompleted:true}));
   if(approval){
     const action=approval.action && button(approval.action.textContent,()=>approval.action.click());
-    row.append(withRevoke(renderContractReviewRow(addendum,{...approval,action})));
+    const reviewRow=withRevoke(renderContractReviewRow(addendum,{...approval,action,
+      showBadge:contractApprovalState(addendum)!=='approved' || ['sent','accepted','rejected'].includes(addendum.accountingStatus),
+    }));
+    if(reviewRow.children.length)row.append(reviewRow);
     if(!nested)row.append(renderContractProgress(document,addendum,project));
     return row;
   }

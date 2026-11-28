@@ -132,7 +132,9 @@ export function renderContractApprovalLists(body,project,group,actor,options){
     list.replaceChildren();
     for(const entry of entries.slice(0,view.limit)){
       const card=renderContractCard(project,entry.contract,{showDetails:true,approval:entry.action||{},approvalDocuments:entry.documents});
+      const hasAddenda=entry.decisions.some(({record})=>record.parentContractId && !record.statementType);
       for(const {record,at} of entry.decisions){
+        if(hasAddenda && (record===entry.contract || (record.parentContractId && !record.statementType)))continue;
         const name=record===entry.contract?'':record.contractNo||record.title||'سند';
         const prior=Number(record.submittedAt)>at || !record.approvedContactIds?.some(id=>matchesId(id,actor.contactId));
         card.append(make('p','contract-approval-decision',

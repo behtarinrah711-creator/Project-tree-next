@@ -93,7 +93,8 @@ test('the approval inbox renders the original cards with only review controls',(
     assert.ok(!body.children[2].nodes().some(node=>node.textContent==='تأیید'));
     const approvedEvent={action:'approve',at:1700000000000,actor:{contactId:'me'}};
     const mine={...project.contractAddenda[0],approvalStatus:'approved',approvedContactIds:['me','other'],approvalHistory:[approvedEvent]};
-    const source={...project,contractAddenda:[
+    const source={...project,contracts:project.contracts.map(parent=>parent.id===mine.parentContractId
+      ? {...parent,approvalStatus:'approved',approvedContactIds:['me','other'],approvalHistory:[approvedEvent]} : parent),contractAddenda:[
       mine,
       {...mine,id:'signed',signedAt:2},
       {...mine,id:'sent',accountingStatus:'sent'},
@@ -105,6 +106,9 @@ test('the approval inbox renders the original cards with only review controls',(
     renderPendingApprovals(body,'p','approvals-addenda',()=>{});
     const revokeButtons=()=>body.children[2].nodes().filter(node=>node.textContent==='لغو تأیید من');
     assert.equal(revokeButtons().length,2);
+    const family=body.children[2].children.find(node=>node.nodes().some(child=>child.textContent==='لغو تأیید من'));
+    assert.ok(!family.nodes().some(node=>node.className==='contract-approval-decision'));
+    assert.ok(!family.nodes().some(node=>node.textContent==='وضعیت: تأیید شده است'));
     assert.ok(revokeButtons().every(node=>node.className.includes('danger')));
     window.KarhaSaosaWorkspaceAccess.p.permissions.modules.contracts='view';
     renderPendingApprovals(body,'p','approvals-addenda',()=>{});
