@@ -23,3 +23,11 @@ test('partial payments and payments against addenda lock the parent only',()=>{
   assert.equal(save([{contractId:'different',paidAmount:100}]).ok,true);
 });
 test('a revision requires its reason',()=>assert.equal(save([],{},' ').ok,false));
+
+test('editing a contract in its creation stage does not require a reason',()=>{
+  const draft={id:'c',status:'draft',isDraft:true,title:'اولیه'};
+  const result=reviseContract({},draft,{title:'اصلاح شده'},undefined,actor);
+  assert.equal(result.ok,true);
+  assert.equal(result.contract.title,'اصلاح شده');
+  assert.equal(result.contract.approvalHistory.at(-1).reason,undefined);
+});

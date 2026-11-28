@@ -1,6 +1,6 @@
 import {acceptedMembership} from './acceptedMembership.js';
 import { isWork } from '../../src/domain/wbs/normalize.js';
-import {canAttachSignedContract,canReviseReturnedSignedContract,isAddendumVisibleInFinance,isContractInFinance} from '../../src/domain/contractHandoff.js';
+import {requiresSignedContractUpload,canAttachSignedContract,canReviseReturnedSignedContract,isAddendumVisibleInFinance,isContractInFinance} from '../../src/domain/contractHandoff.js';
 import {randomUUID, createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {fileTypeFromBuffer} from 'file-type';
@@ -130,7 +130,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const financeFile=contract?.accountingStatus==='rejected'
       ? isAddendumVisibleInFinance(contract) && contract.accountingPackage.signedFiles?.some(file=>file.id===id)
       : isContractInFinance(contract);
-    const statementScope=Object.hasOwn(row?.permissions?.modules||row?.permissions||{},'accounting-statements')?'accounting-statements':'accounting';
+    const statementScope=Object.hasOwn(row?.permissions?.modules||row?.permissions||{},'accounting-contracts')?'accounting-contracts':'accounting';
     const canReadFinanceFile=contract?.statementType
       ? canAccessFiles(row,accountId,false,statementScope) && contract.accountingPackage?.signedFiles?.some(file=>file.id===id)
       : canAccessFiles(row,accountId,false,'accounting') || canAccessFiles(row,accountId,false,'accounting-contracts');
@@ -158,7 +158,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
       ? canAccessFiles(row,accountId,write) || (!write && canReadContractDocument(row,accountId,url.searchParams.get('contractId'),recordId,id))
       : !!contract && (canAccessFiles(row,accountId,write,'contracts') || (!write && financeFile && canReadFinanceFile));
     if(!allowed){sendJson(response,403,{error:'forbidden_project_files'});return true;}
-    if(category==='contracts' && write && (!(canAttachSignedContract(contract) || canReviseReturnedSignedContract(contract)) || isContractInFinance(contract))){sendJson(response,409,{error:'contract_files_locked'});return true;}
+    if(category==='contracts' && write && (!requiresSignedContractUpload(contract) || !(canAttachSignedContract(contract) || canReviseReturnedSignedContract(contract)) || isContractInFinance(contract))){sendJson(response,409,{error:'contract_files_locked'});return true;}
     if(!storage){sendJson(response,503,{error:'file_storage_unavailable'});return true;}
     const prefix=projectId+'/'+category+'/'+recordId+'/';
     if(write){

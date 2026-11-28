@@ -19,7 +19,7 @@ export function renderContractDocuments(project,contract,{onChanged=()=>{},revie
   const row=document.createElement('section');row.className='contract-addenda-row';
   const toolbar=document.createElement('div');toolbar.className='contract-addenda-row-toolbar';
   const visibleStatements=source=>statementsFor(source,contract.id).filter(item=>!finance ||
-    (item.statementType==='advance' && ['sent','accepted','rejected'].includes(item.accountingStatus)));
+    ['sent','accepted','rejected'].includes(item.accountingStatus));
   const list=document.createElement('div');list.className='contract-addenda-children';list.hidden=!approvals.size && !(project.contractAddenda||[]).some(item=>!item.trashed && String(item.parentContractId)===String(contract.id) && (!finance || isAddendumVisibleInFinance(item))) && !visibleStatements(project).length;
   const current=()=>projectRepository.find(project.id)||project;
   const toggle=button('','contract-addenda-toggle',()=>{list.hidden=!list.hidden;paint(current());});
@@ -33,10 +33,10 @@ export function renderContractDocuments(project,contract,{onChanged=()=>{},revie
     if(list.hidden)return;
     const groups=[
       ['الحاقیه‌ها',addenda,item=>renderAddendumCard(source,item,changed,finance,reviewOnly?(approvals.get(item.id)||{}):undefined,{nested:true})],
-      ['صورت‌وضعیت‌ها',statements.filter(item=>!['retention-release','advance'].includes(item.statementType)),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined)],
+      ['صورت‌وضعیت‌ها',statements.filter(item=>!['retention-release','advance'].includes(item.statementType)),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined,{finance})],
       ['پیش‌پرداخت‌ها',statements.filter(item=>item.statementType==='advance' && !isOnAccountPayment(item)),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined,{finance})],
       ['علی‌الحساب‌ها',statements.filter(isOnAccountPayment),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined,{finance})],
-      ['آزادسازی حسن انجام کار',statements.filter(item=>item.statementType==='retention-release'),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined)],
+      ['آزادسازی حسن انجام کار',statements.filter(item=>item.statementType==='retention-release'),item=>renderStatementCard(source,contract,item,changed,reviewOnly?(approvals.get(item.id)||{}):undefined,{finance})],
     ];
     list.replaceChildren();
     for(const [label,records,render] of groups){
@@ -74,4 +74,3 @@ export function renderContractDocuments(project,contract,{onChanged=()=>{},revie
   paint(project);
   return row;
 }
-

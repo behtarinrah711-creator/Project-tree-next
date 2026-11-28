@@ -117,7 +117,7 @@ test('contract editor can replace returned printed files in draft without approv
  assert.equal(result.result.contract.accountingPackage.signedFiles[0].id,file.id);
 });
 
-test('an addendum requires inherited review, keeps its own signed file, and freezes the parent for finance',async()=>{
+test('an addendum requires inherited review and freezes the parent without requiring a signed file',async()=>{
   const f=fixture();
   Object.assign(f.payload.contracts[0],{signedAt:1,signedFiles:[file],sentToAccountingAt:2,
     accountingStatus:'accepted',accountingPackage:{contract:{id:'c'},signedFiles:[file]}});
@@ -147,8 +147,7 @@ test('an addendum requires inherited review, keeps its own signed file, and free
   const signed={...file,recordId:id};
   f.storage.metadata=async()=>signed;
   result=await act('save_signed',{files:[signed]});
-  assert.equal(result.status,200);
-  addendum=result.result.contract;
+  assert.equal(result.status,400);
   result=await act('send_finance');
   assert.equal(result.status,200);
   addendum=result.result.contract;
@@ -160,7 +159,7 @@ test('an addendum requires inherited review, keeps its own signed file, and free
   const accepted=(await act('approve_finance')).result.contract;
   assert.equal(accepted.accountingStatus,'accepted');
   assert.deepEqual(accepted.creationEvent,addendum.creationEvent);
-  assert.deepEqual(accepted.approvalHistory.map(event=>event.action),['complete','submit','approve','add_signed','send_finance','approve_finance']);
+  assert.deepEqual(accepted.approvalHistory.map(event=>event.action),['complete','submit','approve','send_finance','approve_finance']);
 });
 
 test('completing an addendum without reviewers skips reviewer approval',async()=>{
@@ -237,7 +236,8 @@ test('finance can read a rejected addendum snapshot and reports can resend it af
   };
 
   assert.equal(await act('save_addendum',draft),200);
-  assert.equal(await act('save_signed',{files:[signed]}),200);
+  Object.assign(current,{signedAt:current.updatedAt,signedFiles:[signed]});
+  Object.assign(f.payload.contractAddenda[0],{signedAt:current.signedAt,signedFiles:[signed]});
   assert.equal(await act('send_finance'),200);
   const packageBeforeRejection=current.accountingPackage;
 
@@ -252,7 +252,7 @@ test('finance can read a rejected addendum snapshot and reports can resend it af
   assert.equal(await act('save_addendum',draft),403);
 
   f.setPermissions({modules:{contracts:'full'}});
-  assert.equal(await act('save_signed',{files:[other]}),200);
+  assert.equal(await act('save_signed',{files:[other]}),400);
   const handler=createFileUploadHandler({pool:f.pool,sessionSecret:'s',storage:f.storage});
   const readSignedFile=async fileId=>{
     let status;
@@ -268,10 +268,9 @@ test('finance can read a rejected addendum snapshot and reports can resend it af
   assert.equal(await act('save_addendum',draft),403);
   assert.equal(await act('send_finance'),403);
   f.setPermissions({modules:{contracts:'full'}});
-  assert.equal(await act('save_signed',{files:[signed]}),200);
-  assert.equal(await act('save_addendum',{...draft,note:'شرح اصلاح‌شده'}),200);
+  assert.equal(await act('save_signed',{files:[signed]}),400);
+  assert.equal(await act('save_addendum',{...draft,note:'شرح اصلاح‌شده',complete:false}),200);
   assert.equal(await act('send_finance'),400);
-  assert.equal(await act('cancel_completion',{reason:'اصلاح شرح الحاقیه'}),200);
   assert.equal(await act('save_addendum',draft),200);
   assert.equal(await act('send_finance'),200);
   assert.equal(current.accountingStatus,'sent');
@@ -533,15 +532,14 @@ test('statement handoff requires contract and finance permissions for their resp
   const attachment={...file,recordId:id};
   f.storage.metadata=async()=>attachment;
   result=await act('save_signed',{files:[attachment]});
-  assert.equal(result.status,200);
-  record=result.result.contract;
+  assert.equal(result.status,400);
   result=await act('send_finance');
   assert.equal(result.status,200);
   record=result.result.contract;
   assert.equal((await act('approve_finance')).status,403);
-  f.setPermissions({modules:{contracts:'none',accounting:'full','accounting-statements':'view'}});
+  f.setPermissions({modules:{contracts:'none',accounting:'full','accounting-contracts':'view','accounting-statements':'full'}});
   assert.equal((await act('approve_finance')).status,403);
-  f.setPermissions({modules:{contracts:'none',accounting:'none','accounting-statements':'create'}});
+  f.setPermissions({modules:{contracts:'none',accounting:'none','accounting-contracts':'create','accounting-statements':'none'}});
   result=await act('approve_finance');
   assert.equal(result.status,200);
   record=result.result.contract;

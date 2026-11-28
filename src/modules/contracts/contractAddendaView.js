@@ -294,7 +294,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     heading.children[2].hidden=true;
   }
   row.append(heading);
-  if(nested)row.append(renderContractWorkflowPanel(document,addendum,project,{onOpen:openProgress,expanded:!!approval,heading,openCompleted:true}));
+  if(nested)row.append(renderContractWorkflowPanel(document,addendum,project,{onOpen:openProgress,expanded:finance||!!approval,heading,openCompleted:true}));
   if(approval){
     const action=approval.action && button(approval.action.textContent,()=>approval.action.click());
     row.append(renderContractReviewRow(addendum,{...approval,action}));
@@ -446,4 +446,3 @@ export function renderContractAddenda(body,projectId,{finance=false,onChanged}={
   for(const record of [...records].sort((a,b)=>b.createdAt-a.createdAt))section.append(renderAddendumCard(project,record,refresh,finance));
   body.append(section);
 }
-

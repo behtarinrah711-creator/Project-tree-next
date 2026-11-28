@@ -24,7 +24,7 @@ import { contractDisplayTitle } from './contractTitle.js';
 import { openContractExport } from './contractExportView.js';
 import { openConfirm } from '../../ui/confirm.js';
 import { canDeleteContractAddenda } from '../../domain/contractAddenda.js';
-import { openContractSignedUpload, renderContractSignedSection } from './contractSignedView.js';
+import { renderContractSignedSection } from './contractSignedView.js';
 
 const format=new Intl.NumberFormat('fa-IR');
 const money=value=>value===null?'تعیین نشده':format.format(value)+' تومان';
@@ -41,9 +41,9 @@ const button=(text,action,classes='contract-review-action')=>{
   node.onclick=event=>{event.stopPropagation();action(node);};
   return node;
 };
-const financeScope=(projectId,scope='accounting-statements')=>{
+const financeScope=projectId=>{
   const permissions=window.KarhaSaosaWorkspaceAccess?.[projectId]?.permissions||{};
-  return Object.hasOwn(permissions.modules||permissions,scope)?scope:'accounting';
+  return Object.hasOwn(permissions.modules||permissions,'accounting-contracts')?'accounting-contracts':'accounting';
 };
 const currentProject=project=>projectRepository.find(project.id)||project;
 export const statementTypes=[['interim','موقت'],['final','قطعی'],['retention-release','آزاد کردن حسن انجام کار'],['advance','پیش‌پرداخت'],['on-account','درخواست پرداخت علی‌الحساب']];
@@ -664,7 +664,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
   if(!selection)return;
   const {selected:active}=selection;
   const current=selection.current?.id;
-  const financeWritable=finance && canWriteProjectModule(project.id,financeScope(project.id,advance?'accounting-contracts':'accounting-statements'));
+  const financeWritable=finance && canWriteProjectModule(project.id,financeScope(project.id));
   const paid=Number(record.paidAmount||0);
   const remaining=Math.max(0,Number(record.netAmount)-paid);
   const paymentStatus=paid===0?'پرداخت‌نشده':remaining?'پرداخت جزئی':'پرداخت کامل';
@@ -704,10 +704,6 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
           root.append(actionButton('ویرایش و تکمیل صورت‌وضعیت',()=>openStatementForm(project,contract,onChanged,record)));
         }
       }
-      if(active.id==='signed'){
-        const signed=renderContractSignedSection(project,record,{stage:'signed',finance:!writable,onChanged,label:'صورت‌وضعیت'});
-        if(signed)root.append(signed);
-      }
       if(active.id==='advance-submit'){
         if(writable && current===active.id){
           root.append(actionButton('ارسال جهت تأیید',()=>run('submit_advance')));
@@ -743,9 +739,13 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
       }
       if(active.id==='finance'){
         showHistory({actions:['send_finance','withdraw_finance']});
+        if(!advance){
+          const attachment=renderContractSignedSection(project,record,{stage:'signed',finance:true,label:'صورت‌وضعیت'});
+          if(attachment)root.append(attachment);
+        }
         if(writable && current===active.id){
           if(advance)root.append(actionButton('ارسال به مالی',()=>run('send_finance'),'success'));
-          else root.append(actionButton('ارسال به مالی',()=>openConfirm('صورت‌وضعیت به همراه نسخه امضاشده به مالی ارسال شود؟',()=>run('send_finance')),'success'));
+          else root.append(actionButton('ارسال به مالی',()=>openConfirm('صورت‌وضعیت به مالی ارسال شود؟',()=>run('send_finance')),'success'));
         }
         if(writable && !advance && canReopenSignedContract(record)){
           root.append(actionButton('بازگشت برای ویرایش',()=>openConfirm('برای ویرایش، سند به مرحلهٔ اول برمی‌گردد و باید دوباره تأیید شود. ادامه می‌دهید؟',()=>showReason('بازگشت صورت‌وضعیت برای ویرایش','reopen_signed_contract')),'danger'));
@@ -787,90 +787,20 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
             ftNumberRow(form,'مبلغ این فیش',amountValue,value=>{amountValue=value;},{suffix:'تومان',onCommit:repaint});
           };
           repaint();
-          const container=element('section');root.append(container);
-          const uploader=attach(container,files,false);uploaders.push(uploader);
+          let uploader;
+          if(advance){
+            const container=element('section');root.append(container);
+            uploader=attach(container,files,false);uploaders.push(uploader);
+          }
           root.append(actionButton('ثبت پرداخت',()=>{
-            if(uploader.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
+            if(uploader?.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
             if(advance && files.length!==1){toast('برای هر پرداخت یک فیش واریزی بارگذاری کنید');return;}
-            run('record_payment',{amount:numericValue(amountValue),receipts:files.map(file=>file.id)});
+            run('record_payment',{amount:numericValue(amountValue),...(advance?{receipts:files.map(file=>file.id)}:{})});
           }));
         }
       }
       mountDocumentStageFooter(root);
       if(!root.children.length)showStatus('برای این مرحله رویدادی ثبت نشده است.');
-    },
-  });
-}
-
-function openStatement(project,contract,record,onChanged,{finance=false,approval}={}){
-  if(record.statementType==='advance')return openStatementStep(project,contract,record,onChanged,{finance,approval});
-  let pending=false;
-  const reopen=()=>{
-    const source=currentProject(project);
-    const updated=statementsFor(source,contract.id).find(item=>item.id===record.id);
-    if(updated)openStatement(source,contract,updated,onChanged,{finance,approval});
-  };
-  const run=async(action,options={})=>{
-    if(pending)return;
-    pending=true;
-    try{await saveContractHandoff(project.id,record,action,options);onChanged();reopen();}
-    catch(error){toast(error.message);}
-    finally{pending=false;}
-  };
-  openWbsSheet({title:statementTitle(record),showSave:false,historyKey:'statement:'+record.id,reuseHistoryOnReplace:true,
-    body(root){
-      root.classList.add('contract-status-sheet');
-      const status=approvedStatement(record)?'تأیید مالی شده':record.accountingStatus==='sent'?'در انتظار تأیید مالی':record.status==='draft'?'برگشت برای اصلاح':record.approvalStatus==='pending'?'در انتظار تأیید':'در انتظار امضا یا ارسال به مالی';
-      root.append(button(record.statementType==='advance'?'پیش‌نمایش پیش‌پرداخت':'پیش‌نمایش صورت‌وضعیت',trigger=>openContractPreview(project,contract,{trigger,documentPreview:{title:'پیش‌نمایش '+statementTitle(record),content:statementPreviewContent(project,contract,record)}})));
-      if(finance){
-      root.append(table([
-        ['شماره قرارداد',contract.contractNo||'—'],['مربوط به',record.addendumNo||'قرارداد اصلی'],['تاریخ',formatJalaliDisplay(record.date)||record.date||'—'],
-        ['وضعیت',status],...(record.onAccountDeduction?[['کسر علی‌الحساب',money(record.onAccountDeduction)]]:[]),...(record.advanceDeduction?[['کسر بابت پیش‌پرداخت',money(record.advanceDeduction)]]:[]),['کارکرد این سند',money(record.stageAmount||0)],['کارکرد تجمیعی',money(record.cumulativeAmount||0)],
-        ['کسر حسن انجام کار',money(record.retentionAmount||0)],['خالص',money(record.netAmount??record.approvedAmount??record.stageAmount??0)],
-        ['پرداخت‌شده',money(record.paidAmount||0)],
-      ]));
-      if(record.operations?.length)root.append(element('h3','','عملیات'),operationSummary(record.operations));
-      if(record.finalTotals)root.append(table([['جمع عملیات موقت',money(record.finalTotals.gross)],['حسن انجام کار',money(record.finalTotals.retention)],['خالص موقت‌ها',money(record.finalTotals.net)]]));
-      if(record.statementType==='final' && !record.finalTotals){
-        const previous=statementsFor(project,contract.id).filter(item=>item.id!==record.id && (item.addendumId||null)===(record.addendumId||null) && (!item.statementType || item.statementType==='interim') && approvedStatement(item));
-        if(previous.length)root.append(element('h3','','صورت‌وضعیت‌های موقت تأییدشده'),table(previous.map(item=>[statementTitle(item),money(item.approvedAmount??item.stageAmount??0)])));
-      }
-      }else root.append(element('p','contract-meta','وضعیت: '+status));
-      if(record.statementType)root.append(button('تاریخچه',()=>openContractHistory(record,{finance})));
-      if(record.note)root.append(element('p','',record.note));
-      if(record.financeRejection?.reason)root.append(element('p','contract-rejection-reason',record.financeRejection.reason));
-      if(approval?.action && record.approvalStatus==='pending'){
-        const actions=element('div','contract-addendum-toolbar');
-        actions.append(approval.action);
-        if(approval.reject)actions.append(renderInlineContractReject(approval.reject,reopen));
-        root.append(actions);
-      }
-      if(!approval && !finance && record.statementType && canWriteProjectModule(project.id,'contracts')){
-        if(canReviewContract(record,currentExecutionActor(project)))root.append(button('تأیید صورت‌وضعیت',()=>run('approve_statement')));
-        if(record.status==='draft')root.append(button('اصلاح و ارسال مجدد',()=>openStatementForm(project,contract,onChanged,record)));
-      }
-      if(record.statementType){
-        const signed=renderContractSignedSection(project,record,{onChanged,finance:finance||!!approval,onReturn:reopen,label:'صورت‌وضعیت'});
-        if(signed)root.append(signed);
-      }
-      if(finance && record.statementType && canWriteProjectModule(project.id,financeScope(project.id))){
-        if(record.accountingStatus==='sent'){
-          const reason=input('دلیل برگشت','text');
-          root.append(button('تأیید مالی',()=>run('approve_finance')),reason.row,
-            button('برگشت برای اصلاح',()=>run('reject_finance',{reason:reason.node.value})));
-        }
-        if(record.accountingStatus==='accepted' && canReturnFromFinance(record)){
-          root.append(button('رد پس از تأیید مالی',()=>openContractReasonSheet({
-            title:'برگشت برای اصلاح پس از تأیید مالی',historyKey:'revoke-finance:'+record.id,
-            fieldLabel:'دلیل برگشت (الزامی)',submit:reason=>run('revoke_finance',{reason}),
-          }),'contract-review-action danger'));
-        }
-        if(approvedStatement(record) && record.netAmount>(record.paidAmount||0)){
-          const payment=input('پرداخت جدید (تومان)','text');
-          payment.node.inputMode='numeric';
-          root.append(payment.row,button('ثبت پرداخت',()=>run('record_payment',{amount:numericValue(payment.node.value)})));
-        }
-      }
     },
   });
 }
@@ -944,18 +874,3 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
   }
   return row;
 }
-
-export function renderAccountingStatements(body,projectId){
-  const project=projectRepository.find(projectId);
-  if(!project)return;
-  body.replaceChildren();
-  for(const contract of project.contracts||[]){
-    if(contract.trashed)continue;
-    const records=statementsFor(project,contract.id).filter(record=>record.statementType!=='advance' && ['sent','accepted'].includes(record.accountingStatus));
-    for(const record of records){
-      body.append(button((contract.contractNo||'')+' · '+statementTitle(record),()=>openStatement(project,contract,record,()=>renderAccountingStatements(body,projectId),{finance:true})));
-    }
-  }
-  if(!body.children.length)body.append(element('p','contract-empty','صورت‌وضعیتی به مالی ارسال نشده است.'));
-}
-
