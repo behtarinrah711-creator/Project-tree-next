@@ -1,6 +1,6 @@
 import {hasPaidContractDocument} from '../../domain/contractRevision.js';
 import {canWriteProjectModule} from '../roleManagement/permissionState.js';
-import {canReturnFromFinance,canReopenSignedContract,canAttachSignedContract,canReuseReturnedSignature,canReviseReturnedSignedContract,signedContractFiles,isContractInFinance,isContractSigned} from '../../domain/contractHandoff.js';
+import {canReturnFromFinance,canReopenSignedContract,canAttachSignedContract,canReuseReturnedSignature,canReviseReturnedSignedContract,signedContractFiles,isContractInFinance,isContractSigned,requiresSignedContractUpload} from '../../domain/contractHandoff.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {openWbsSheet,closeWbsSheet} from '../wbs/wbsSheet.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
@@ -9,7 +9,8 @@ import {saveContractHandoff} from './contractHandoffApi.js';
 const toast=message=>window.KarhaLegacy?.showToast?.(message);
 export function renderContractSignedSection(project,contract,{onChanged=()=>{},finance=false,inlineActions=null,attachmentActions=null,stage=null,label=contract.parentContractId?'الحاقیه':'قرارداد'}={}){
   const existing=finance && inlineActions ? contract.accountingPackage?.signedFiles || [] : signedContractFiles(contract);
-  const ready=canAttachSignedContract(contract),returned=canReviseReturnedSignedContract(contract);
+  const requiresUpload=requiresSignedContractUpload(contract);
+  const ready=canAttachSignedContract(contract),returned=requiresUpload && canReviseReturnedSignedContract(contract);
   const sent=isContractInFinance(contract),writable=canWriteProjectModule(project.id,'contracts');
   const editable=writable && (ready || returned) && !sent && !finance;
   if(!existing.length && !editable)return null;
@@ -27,6 +28,7 @@ export function renderContractSignedSection(project,contract,{onChanged=()=>{},f
   };
   const openAttachments=()=>openContractSignedUpload(project,contract,{onChanged,finance,label});
   if(inlineActions){
+    if(!existing.length)return null;
     button('نسخه امضا شده '+label,openAttachments);
     return section;
   }
@@ -42,12 +44,12 @@ export function renderContractSignedSection(project,contract,{onChanged=()=>{},f
       if(attachmentActions)withdraw.className+=' danger';
     }
   }
-  if((!stage || stage==='signed') && (ready || returned || existing.length)){
+  if((!stage || stage==='signed') && (existing.length || (requiresUpload && (ready || returned)))){
     const trigger=button((existing.length?'نسخه امضاشده ':'افزودن عکس یا PDF ')+label,openAttachments,attachmentActions || section);
     trigger.className+=' contract-signed-trigger';
     if(attachmentActions)attachmentActions.prepend(trigger);
   }
-  if((!stage || stage==='finance') && !sent && writable && ready && (isContractSigned(contract) || canReuseReturnedSignature(contract)))button('ارسال به واحد مالی',()=>openConfirm((contract.parentContractId?label:'قرارداد تنظیم‌شده')+' به همراه نسخه امضاشده به واحد مالی ارسال شود؟',()=>run('send_finance'),'ارسال'));
+  if((!stage || stage==='finance') && !sent && !finance && writable && ready && (!requiresUpload || isContractSigned(contract) || canReuseReturnedSignature(contract)))button('ارسال به واحد مالی',()=>openConfirm(requiresUpload?'قرارداد تنظیم‌شده به همراه نسخه امضاشده به واحد مالی ارسال شود؟':label+' به واحد مالی ارسال شود؟',()=>run('send_finance'),'ارسال'));
   if((!stage || stage==='signed') && writable && !finance && canReopenSignedContract(contract))button('بازگشت برای ویرایش',()=>openContractReasonSheet({
     title:'بازگشت قرارداد برای ویرایش',
     historyKey:'reopen-signed-contract:'+contract.id,
@@ -60,7 +62,7 @@ export function renderContractSignedSection(project,contract,{onChanged=()=>{},f
 export function openContractSignedUpload(project,contract,{onChanged=()=>{},finance=false,label=contract.parentContractId?'الحاقیه':'قرارداد',openSheet=openWbsSheet,mountUploader=mountFileUploader}={}){
   const existing=finance?(contract.accountingPackage?.signedFiles || signedContractFiles(contract)):signedContractFiles(contract);
   const writable=canWriteProjectModule(project.id,'contracts');
-  const editable=writable && (canAttachSignedContract(contract) || canReviseReturnedSignedContract(contract)) && !isContractInFinance(contract) && !finance && !hasPaidContractDocument(project,contract);
+  const editable=writable && requiresSignedContractUpload(contract) && (canAttachSignedContract(contract) || canReviseReturnedSignedContract(contract)) && !isContractInFinance(contract) && !finance && !hasPaidContractDocument(project,contract);
   if(!existing.length && !editable)return null;
   const files=JSON.parse(JSON.stringify(existing));
   let uploader,reason,saving=false;
