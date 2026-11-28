@@ -22,7 +22,7 @@ test('financial workspace exposes the requested sections including signed contra
   );
 });
 
-test('financial rows navigate to independent empty section routes', () => {
+test('financial rows list contracts once and legacy statement routes open contracts', () => {
   class FakeNode {
     constructor(tag){ this.tag = tag; this.children = []; this.listeners = {}; }
     replaceChildren(...children){ this.children = children; }
@@ -42,12 +42,22 @@ test('financial rows navigate to independent empty section routes', () => {
 
   accounting.mount({ projectId:'project-1' });
   const rows = body.children[0].children;
-  assert.equal(rows.length, 7);
-  rows[2].listeners.click();
-  assert.deepEqual(navigations, [['project-1', 'pending-payments']]);
+  assert.equal(rows.length, 6);
+  for(const row of rows)row.listeners.click();
+  assert.deepEqual(navigations, [
+    ['project-1', 'accounting-contracts'],
+    ['project-1', 'pending-payments'],
+    ['project-1', 'account-ledger'],
+    ['project-1', 'party-ledgers'],
+    ['project-1', 'petty-cash'],
+    ['project-1', 'payment-forecast'],
+  ]);
 
-  accountingSectionModules[2].mount({ projectId:'project-1' });
+  accountingSectionModules.find(section=>section.id==='pending-payments').mount({ projectId:'project-1' });
   assert.equal(body.children.length, 0);
+
+  accountingSectionModules.find(section=>section.id==='accounting-statements').mount({ projectId:'project-1' });
+  assert.deepEqual(navigations.slice(6), [['project-1', 'accounting-contracts']]);
 
   delete globalThis.document;
   delete globalThis.window;
