@@ -51,11 +51,12 @@ function updateNumpadDisplay({ documentRef = document } = {}){
     const shown=(numpadOpts.group ? groupWithCommas(whole) : whole)+(fraction!==undefined?'٫'+fraction:'');
     el.textContent = (numpadOpts.prefix || '') + toPersianDigits(shown) + (numpadOpts.suffix || '');
     el.classList.remove('empty');
-    if(numpadOpts.prefix === '٪'){
+    if(numpadOpts.prefix === '٪' || numpadOpts.strictNumericPaste){
       el.style.direction = 'ltr';
       el.style.unicodeBidi = 'isolate';
     } else {
       el.style.direction = '';
+      el.style.unicodeBidi = '';
     }
   }
 }
@@ -74,7 +75,16 @@ function showNumpadError(message, { documentRef = document } = {}){
 
 function applyPastedText(text, { documentRef = document } = {}){
   if(!text) return;
-  const cleaned = toEnglishDigits(String(text)).replaceAll('٫','.').replace(numpadOpts.allowDecimal ? /[^\d.]/g : /[^\d]/g, '');
+  let raw=toEnglishDigits(String(text)).replaceAll('٫','.');
+  if(numpadOpts.strictNumericPaste){
+    raw=raw.replace(/[\s\-‐‑–\u200e\u200f\u200c\u200d\u202a-\u202e\u2066-\u2069]/g,'');
+    if(numpadOpts.prefix==='IR')raw=raw.replace(/^IR/i,'');
+    if(!/^\d+$/.test(raw)){
+      showNumpadError('فقط شمارهٔ بانکی را بچسبانید.',{documentRef});
+      return;
+    }
+  }
+  const cleaned = raw.replace(numpadOpts.allowDecimal ? /[^\d.]/g : /[^\d]/g, '');
   if(!cleaned){
     showNumpadError('محتوای قابل‌چسباندن عددی یافت نشد', { documentRef });
     return;
@@ -84,6 +94,10 @@ function applyPastedText(text, { documentRef = document } = {}){
   if(numpadOpts.allowDecimal){
     const parts = next.split('.');
     next = parts[0] + (parts.length > 1 ? '.' + parts.slice(1).join('') : '');
+  }
+  if(next.length>max&&numpadOpts.rejectOverflowPaste){
+    showNumpadError('تعداد ارقام بیشتر از حد مجاز است.',{documentRef});
+    return;
   }
   if(next.length > max) next = next.slice(0, max);
   numpadBuffer = next;

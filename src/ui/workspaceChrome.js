@@ -6,7 +6,7 @@ import { getGlobalRoute, getGlobalRouteByModule } from '../core/globalRoutes.js'
 const WORKSPACE_PAGE_IDS = Object.freeze([
   'projectsPage','profilePage','calendarPage','createPage','reportsPage','accountingPage','settingsPage',
   'projectDetailsPage','projectSettingsPage','projectActivitiesPage','contactsPage','projectTrashPage','contractsPage','contractFormPage','contractPreviewPage',
-  'roleManagementPage','notificationsPage',
+  'roleManagementPage','financialSettingsPage','notificationsPage',
   'contractTemplateFormPage','contractTemplatesPage','activityFormPage',
 ]);
 
@@ -45,9 +45,9 @@ const ACCOUNTING_SUBPAGE_TITLES = Object.freeze({
 
 const INNER_SECTION_SUBPAGES = new Set([
   'statusList','statusForm','collab','projectTrash','contractTemplates','contractTemplateForm',
-  'statusTest','contracts','contractForm','projectDetails','projectSettings','roleManagement',
+  'statusTest','contracts','contractForm','projectDetails','projectSettings','roleManagement','financialSettings',
 ]);
-const SETTINGS_MODULES = new Set(['people','project-details','project-settings','role-management','activities']);
+const SETTINGS_MODULES = new Set(['people','project-details','project-settings','role-management','activities','financial-settings','financial-settings-accounts','financial-settings-custodians']);
 
 export function installWorkspaceChrome({
   windowRef = globalThis.window,

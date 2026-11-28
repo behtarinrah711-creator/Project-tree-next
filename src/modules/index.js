@@ -9,6 +9,7 @@ import people from './people/index.js';
 import activities from './activities/index.js';
 import projectSettings from './projectSettings/index.js';
 import projectDetails from './projectSettings/projectDetailsModule.js';
+import financialSettingsModules from './financialSettings/index.js';
 import roleManagement from './roleManagement/index.js';
 import { CONDEMNED_MODULE_IDS, isCondemnedModuleId } from './condemned/index.js';
 
@@ -30,6 +31,7 @@ export const projectModules = [
   projectDetails,
   projectSettings,
   roleManagement,
+  ...financialSettingsModules,
 ];
 
 export { CONDEMNED_MODULE_IDS, isCondemnedModuleId };

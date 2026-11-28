@@ -6,6 +6,7 @@ import { projectModules } from '../modules/index.js';
 import { listProjects, getProject, getActiveProject, selectProject } from '../core/projectWorkspace.js';
 import { taskRuntimeModule } from '../modules/tasks/taskRuntimeModule.js';
 import { createProjectTrashView } from '../modules/trash/projectTrashView.js';
+import { appendFinancialTrash } from '../modules/financialSettings/index.js';
 import { createProjectManagementView } from '../modules/projects/projectManagementView.js';
 import { loadApplicationRuntime } from './applicationRuntimeLoader.js';
 import { exposeKarhaLegacyInstaller } from '../legacy/karhaLegacyFacade.js';
@@ -83,7 +84,7 @@ export async function startApplication({
     projectContext,
     projectRepository,
     taskRuntime: taskRuntimeModule,
-    createProjectTrashView,
+    createProjectTrashView: deps => createProjectTrashView({...deps,appendFinancialTrash}),
     createProjectManagementView,
     reconcileDrawerProjectList,
     projectWorkspace: Object.freeze({ listProjects, getProject, getActiveProject, selectProject }),

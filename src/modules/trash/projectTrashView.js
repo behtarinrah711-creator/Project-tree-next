@@ -112,18 +112,25 @@ export function createProjectTrashView(deps){
     const body=document.getElementById('projectTrashPageBody'); if(!body) return;
     const projectId=getActiveProjectId(); const items=projectId?collect(projectId):[]; body.innerHTML='';
     const clearWrap=document.createElement('div'); clearWrap.className='project-trash-clear-wrap inner-action-card inner-action-card--danger';
-    const clear=document.createElement('button'); clear.type='button'; clear.className='perm-del-btn project-trash-clear'; clear.textContent='حذف همه';
+    const clear=document.createElement('button'); clear.type='button'; clear.className='perm-del-btn project-trash-clear'; clear.textContent='حذف همه'; clear.hidden=!items.length;
     clear.onclick=async()=>{
       if(clear.dataset.confirmed!=='1'){ clear.dataset.confirmed='1'; clear.textContent='برای حذف همه دوباره بزنید'; deps.setTimeout(()=>{if(clear.isConnected&&clear.dataset.confirmed==='1'){clear.dataset.confirmed='0';clear.textContent='حذف همه';}},3000); return; }
       clear.dataset.confirmed='0'; for(const entry of items.slice()) await removeEntry(entry);
-      persist(); render(); refreshWorkspace(); showToast('همه موارد این پروژه برای همیشه حذف شدند');
+      persist(); render(); refreshWorkspace(); showToast('موارد انتخاب‌شده برای همیشه حذف شدند');
     };
     clearWrap.appendChild(clear); body.appendChild(clearWrap);
     if(!projectId){ const empty=document.createElement('div'); empty.className='project-trash-empty'; empty.textContent='پروژه‌ای برای نمایش حذف‌شده‌ها انتخاب نشده است.'; body.appendChild(empty); return; }
-    if(!items.length){ const empty=document.createElement('div'); empty.className='project-trash-empty'; empty.textContent='مورد حذف‌شده‌ای در این پروژه وجود ندارد.'; body.appendChild(empty); return; }
-    const list=document.createElement('div'); list.className='project-trash-list';
-    const search=createWorkspaceSearch('جستجو در حذف‌شده‌ها…',q=>{Array.from(list.children).forEach(row=>row.hidden=!workspaceTextMatch(row.dataset.searchText,q));});
-    body.appendChild(search.wrap); items.forEach(entry=>renderItem(entry,list)); body.appendChild(list);
+    const empty=document.createElement('div');empty.className='project-trash-empty';empty.textContent='مورد حذف‌شده‌ای در این پروژه وجود ندارد.';
+    if(!items.length)body.appendChild(empty);
+    if(items.length){
+      const list=document.createElement('div'); list.className='project-trash-list';
+      const search=createWorkspaceSearch('جستجو در حذف‌شده‌ها…',q=>{Array.from(list.children).forEach(row=>row.hidden=!workspaceTextMatch(row.dataset.searchText,q));});
+      body.appendChild(search.wrap); items.forEach(entry=>renderItem(entry,list)); body.appendChild(list);
+    }
+    if(deps.appendFinancialTrash){
+      const financial=document.createElement('div');financial.className='bank-list';body.appendChild(financial);
+      deps.appendFinancialTrash(financial,projectId,()=>getActiveProjectId()===projectId,hasRows=>{empty.hidden=hasRows;});
+    }
   }
   return { collect, render, renderItem, addSourceBadge, appendActions };
 }

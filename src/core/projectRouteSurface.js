@@ -20,6 +20,9 @@ export const PROJECT_ROUTE_SURFACES = Object.freeze({
   people: Object.freeze({ pageId:'settingsPage', footer:'Settings', subpage:null }),
   'project-details': Object.freeze({ pageId:'projectDetailsPage', footer:'Settings', subpage:'projectDetails' }),
   'project-settings': Object.freeze({ pageId:'projectSettingsPage', footer:'Settings', subpage:'projectSettings' }),
+  'financial-settings': Object.freeze({ pageId:'financialSettingsPage', footer:'Settings', subpage:'financialSettings' }),
+  'financial-settings-accounts': Object.freeze({ pageId:'financialSettingsPage', footer:'Settings', subpage:'financialSettings' }),
+  'financial-settings-custodians': Object.freeze({ pageId:'financialSettingsPage', footer:'Settings', subpage:'financialSettings' }),
   'role-management': Object.freeze({ pageId:'roleManagementPage', footer:'Settings', subpage:'roleManagement' }),
   activities: Object.freeze({ pageId:'projectActivitiesPage', footer:'Settings', subpage:'activities' }),
 });
