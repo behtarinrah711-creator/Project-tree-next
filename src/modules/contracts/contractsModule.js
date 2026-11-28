@@ -125,7 +125,7 @@ export function renderContractCardHeading(project, contract, menu, {titlePrefix=
     button.onclick=event=>{event.stopPropagation();handler(button);};strip.append(button);
   }
 
-  if(menu?.onDelete || menu?.onExport)visibleActions.appendChild(contractActionsMenu({onDelete:menu.onDelete,onExport:menu.onExport}));
+  if(menu?.onDelete || menu?.onExport || menu?.extraActions?.length)visibleActions.appendChild(contractActionsMenu({onDelete:menu.onDelete,onExport:menu.onExport,extraActions:menu.extraActions}));
 
   if(onPreview){
     heading.onclick=()=>onPreview(main);
@@ -459,5 +459,3 @@ export const contractsModule={
 };
 
 export default contractsModule;
-
-
