@@ -580,10 +580,10 @@ async function readWorkspace(pool, accountId){
         const project=canRead('execution:today')?row.payload:
           Object.fromEntries(Object.entries(row.payload).filter(([key])=>key!=='standaloneWorks'));
         if(canRead('contracts'))return project;
-        const financeKey=Object.hasOwn(modules||{},'accounting-statements')?'accounting-statements':'accounting';
+        const financeKey=Object.hasOwn(modules||{},'accounting-contracts')?'accounting-contracts':'accounting';
         const financial=canRead(financeKey);
         return {...project,contractStatusReports:(row.payload.contractStatusReports||[])
-          .filter(record=>!record.statementType || (financial && ['sent','accepted'].includes(record.accountingStatus)))};
+          .filter(record=>!record.statementType || (financial && ['sent','accepted','rejected'].includes(record.accountingStatus)))};
       }),
       viewMode:prefs.viewMode || 'simple',
       activeTab:prefs.activeTab ?? null,
@@ -1251,4 +1251,3 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
     }
   };
 }
-
