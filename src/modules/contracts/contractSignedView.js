@@ -70,8 +70,8 @@ export function openContractSignedUpload(project,contract,{onChanged=()=>{},fina
   const sheet=openSheet({title:(editable?'بارگذاری نسخه امضاشده ':'نسخه امضاشده ')+label,saveLabel:'ذخیره',autoFocus:false,showSave:editable,reuseHistoryOnReplace:true,historyKey:'contract-signed:'+contract.id,
     body(root){
       if(historyActions){
-        root.classList.add('contract-history-sheet');
-        appendDocumentStageHistory(root,contract,{actions:historyActions});
+        root.classList.add('contract-status-sheet','contract-history-sheet');
+        appendDocumentStageHistory(root,contract,{actions:historyActions,showTitle:true});
       }
       uploader=mountUploader(root,{projectId:project.id,recordId:contract.id,category:'contracts',files,readOnly:!editable,allowReplace:editable && !contract.parentContractId && !contract.statementType,label:'افزودن عکس یا PDF '+label,buttonLabel:true,onError:toast,
         confirmRemove:remove=>{if(!saving)openConfirm('این فایل حذف شود؟',()=>{if(!saving)remove();},'حذف');}});

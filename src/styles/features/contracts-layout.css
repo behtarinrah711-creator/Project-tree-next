@@ -54,7 +54,7 @@
 /* Stage boxes keep equal widths; only the current stage is actionable. */
 .contract-workflow-panel .contract-stage-button:disabled{cursor:default;opacity:1;}
 .contract-history-sheet > .contract-history{display:block;border:0;margin:0;padding:0;}
-.contract-history-sheet > .contract-history > summary{display:none;}
+.contract-history-sheet > .contract-history:not(:where(.contract-history--titled)) > summary{display:none;}
 
 .contract-stage-button .contract-progress-dot{order:-1;flex-shrink:0;}
 

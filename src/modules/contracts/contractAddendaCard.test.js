@@ -265,6 +265,11 @@ test('addendum document stages are visible, with one metadata line and approval 
   const approvalControls=approval=>stageSheet(approval).children.find(node=>node.className==='contract-addendum-toolbar')?.children || [];
   const history=(step)=>stageSheet(undefined,step).children[0].children.slice(1)
     .map(entry=>entry.children[0].children[1].textContent);
+  const approvedHistory=stageSheet().children[0];
+  assert.ok(approvedHistory.className.includes('contract-history--titled'));
+  assert.equal(approvedHistory.children[0].textContent,'تاریخچه');
+  assert.equal(approvedHistory.children[0].hidden,false);
+  assert.deepEqual(approvedHistory.children[1].children[0].children.at(-1).children.map(node=>node.tag),['span','bdi']);
   assert.deepEqual(history('approved'),['تأییدکننده']);
   assert.deepEqual(history('completed'),['تکمیل‌کننده']);
   // Even the assigned reviewer with full access cannot act from the source card.

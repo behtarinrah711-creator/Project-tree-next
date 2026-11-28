@@ -90,10 +90,11 @@ export function appendDocumentStageStatus(root,status,person){
   root.append(row);
 }
 
-export function appendDocumentStageHistory(root,record,options){
+export function appendDocumentStageHistory(root,record,{showTitle=false,...options}={}){
   const details=renderContractHistory(root.ownerDocument ?? document,record,{compact:true,...options});
   details.open=true;
-  details.children[0].hidden=true;
+  if(showTitle)details.className+=' contract-history--titled';
+  details.children[0].hidden=!showTitle;
   const entry=Array.from(details.children).find(item=>item.className?.split(' ').includes('contract-history-entry'));
   if(entry)root.append(details);
   return entry;

@@ -242,7 +242,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
           approved:['approve','reject','revoke','withdraw_submission'],
           finance:['send_finance','withdraw_finance'], 'finance-approved':['approve_finance','reject_finance','revoke_finance'],
         };
-        appendDocumentStageHistory(root,record,{finance,actions:actions[step.id]||[]});
+        appendDocumentStageHistory(root,record,{finance,actions:actions[step.id]||[],showTitle:true});
         try{
           if(step.id==='completed'){
             if(!approval && !finance && parent && writable(project) && canEditAddendumRecord(record))root.append(button('ویرایش و تکمیل الحاقیه',()=>openAddendumForm(project,parent,record,onChanged)));
