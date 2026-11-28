@@ -46,7 +46,6 @@ export function changeFinancialSettings(current,input,contacts=[],{now=Date.now(
     const iban=v.kind==='bank'?normalizeSheba(v.iban):'';
     if(accountNumber&&!/^\d{1,32}$/.test(accountNumber))fail('invalid_account_number');
     if(iban&&!validSheba(iban))fail('invalid_iban');
-    if(v.kind==='bank'&&!accountNumber&&!iban)fail('financial_identifier_required');
     const detected=bankFromSheba(iban);
     const requested=v.kind==='bank'?trim(v.bankId):'';
     if(detected&&requested&&requested!==detected.id)fail('financial_bank_mismatch');
