@@ -410,6 +410,13 @@ function renderSettingsWorkspace(){
       wrap.appendChild(adminRow);
     }
   }
+  if(access?.role==='owner'||access?.isOwner){
+    const financeRow=document.createElement('button');financeRow.type='button';financeRow.className='workspace-option';
+    financeRow.innerHTML='<span class="workspace-option-main"><span class="workspace-option-title">تنظیمات مالی</span><span class="workspace-option-meta">حساب‌ها، کارت‌ها و تنخواه‌داران</span></span>';
+    financeRow.append(detailsRow.querySelector('.workspace-option-arrow').cloneNode(true));
+    financeRow.onclick=()=>window.KarhaApp?.router?.navigate(p.id,'financial-settings');
+    wrap.appendChild(financeRow);
+  }
   const contactRow=document.createElement('button'); contactRow.type='button'; contactRow.className='workspace-option';
   contactRow.innerHTML='<span class="workspace-option-main"><span class="workspace-option-title">لیست مخاطبین</span></span><span class="workspace-option-arrow"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span>';
   contactRow.onclick=()=>openContactsPage(); wrap.appendChild(contactRow);

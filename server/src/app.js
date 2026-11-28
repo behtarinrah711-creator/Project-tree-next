@@ -13,6 +13,7 @@ import {createHash, randomBytes, randomInt, randomUUID} from 'node:crypto';
 import {constantTimeEqual, hashToken} from './auth.js';
 import {normalizeAccountNotebook, readAccountNotebook, saveAccountNotebook} from './accountNotebook.js';
 import {createFileUploadHandler} from './fileUploads.js';
+import {createProjectFinancialSettingsHandler} from './projectFinancialSettings.js';
 import {DAILY_EXECUTION_LABELS, INACTIVE_REASONS, START_DELAY_REASONS, tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 
 const SCOPE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -804,11 +805,13 @@ async function saveWorkspace(pool, accountId, snapshot){
 export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms=async()=>{}, sendInvitationEmail=async()=>({skipped:true}), invitationBaseUrl='https://saosa.ir', fileStorage=null, logger = console}){
   const handleHandoff=createContractHandoffHandler({pool,sessionSecret,storage:fileStorage});
   const handleFiles=createFileUploadHandler({pool,sessionSecret,storage:fileStorage});
+  const handleFinancialSettings=createProjectFinancialSettingsHandler({pool,sessionSecret});
   return async function app(request, response){
     try{
       const url = route(request);
       if(await handleHandoff(request,response,url))return;
       if(await handleFiles(request,response,url))return;
+      if(await handleFinancialSettings(request,response,url))return;
       if(request.method === 'GET' && url.pathname === '/api/health'){
         await pool.query('SELECT 1');
         return sendJson(response, 200, {ok: true, database: 'ready'});

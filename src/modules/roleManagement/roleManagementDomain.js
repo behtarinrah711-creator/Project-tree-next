@@ -43,6 +43,7 @@ const PERMISSION_GROUPS = Object.freeze([
     Object.freeze({id:'reports:reports',label:'گزارش‌ها'}),
     Object.freeze({id:'reports:delay',label:'دیرکردها'}),
   ] }),
+  Object.freeze({ id:'finance', label:'مالی', registryModules:['accounting','accounting-contracts','accounting-statements','pending-payments','account-ledger','party-ledgers','petty-cash','payment-forecast'] }),
   Object.freeze({ id:'settings', label:'تنظیمات', registryModules:['project-settings','people','activities','contracts'] }),
 ]);
 

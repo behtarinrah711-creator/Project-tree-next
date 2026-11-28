@@ -6,7 +6,7 @@
 const DEFAULT_PAGE_IDS = [
   'projectsPage','profilePage','calendarPage','createPage','reportsPage','accountingPage','settingsPage',
   'projectSettingsPage','projectActivitiesPage','contactsPage','projectTrashPage','contractsPage','contractFormPage',
-  'roleManagementPage','notificationsPage',
+  'roleManagementPage','financialSettingsPage','notificationsPage',
   'contractTemplateFormPage','contractTemplatesPage','activityFormPage',
 ];
 

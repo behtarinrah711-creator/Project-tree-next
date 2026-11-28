@@ -216,7 +216,7 @@ function installUnifiedHeader({windowRef, documentRef, drawer, avatar, signin}){
   const notificationsTrigger = byId(documentRef, 'notificationsTrigger');
   const settingsParent = settingsTrigger?.parentNode || null;
   const settingsNextSibling = settingsTrigger?.nextSibling || null;
-  const settingsModules = new Set(['people','project-settings','role-management','activities']);
+  const settingsModules = new Set(['people','project-settings','role-management','activities','financial-settings','financial-settings-accounts','financial-settings-custodians']);
 
   const setSettingsMounted = mounted => {
     if(!settingsTrigger || !settingsParent) return;
