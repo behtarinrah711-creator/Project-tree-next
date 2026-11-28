@@ -63,6 +63,12 @@ function searchInput(placeholder,onInput){
   input.addEventListener('input',()=>onInput(String(input.value||'').trim().toLocaleLowerCase('fa')));
   wrap.appendChild(input); return {wrap,input};
 }
+export function contractSearchInput(query,onInput){
+  const search=searchInput('جستجوی شماره قرارداد، پیمانکار یا فعالیت…',onInput);
+  search.input.value=query;
+  search.input.setAttribute('aria-label','جستجوی قرارداد');
+  return search.wrap;
+}
 function legacy(name,...args){
   if(typeof window[name]==='function'){ window[name](...args); return true; }
   if(typeof window.KarhaLegacy?.[name]==='function'){window.KarhaLegacy[name](...args); return true;}
@@ -398,8 +404,7 @@ export const contractsModule={
       empty.remove();
       if(!matching.length && contracts.length)body.appendChild(empty);
     };
-    const search=searchInput('جستجوی شماره قرارداد، پیمانکار یا فعالیت…',q=>{view.query=q;applyFilters();});
-    search.input.value=view.query;search.input.setAttribute('aria-label','جستجوی قرارداد');body.append(search.wrap);
+    body.append(contractSearchInput(view.query,q=>{view.query=q;applyFilters();}));
     const filterWrap=document.createElement('div');filterWrap.className='contract-filter-wrap';
     const filter=document.createElement('button');filter.type='button';filter.className='contract-status-filter';
     filter.setAttribute('aria-expanded','false');filter.setAttribute('aria-controls','contractStatusMenu');
