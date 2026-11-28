@@ -1,4 +1,3 @@
-import {appendFinancialTrash} from '../financialSettings/index.js';
 import {renderWorkFormHistory} from '../wbs/workFormHistory.js';
 import {isWork} from '../../domain/wbs/normalize.js';
 import {projectRepository} from '../../data/projectRepository.js';
@@ -128,8 +127,10 @@ export function createProjectTrashView(deps){
       const search=createWorkspaceSearch('جستجو در حذف‌شده‌ها…',q=>{Array.from(list.children).forEach(row=>row.hidden=!workspaceTextMatch(row.dataset.searchText,q));});
       body.appendChild(search.wrap); items.forEach(entry=>renderItem(entry,list)); body.appendChild(list);
     }
-    const financial=document.createElement('div');financial.className='bank-list';body.append(financial);
-    appendFinancialTrash(financial,projectId,()=>getActiveProjectId()===projectId,hasRows=>{empty.hidden=hasRows;});
+    if(deps.appendFinancialTrash){
+      const financial=document.createElement('div');financial.className='bank-list';body.appendChild(financial);
+      deps.appendFinancialTrash(financial,projectId,()=>getActiveProjectId()===projectId,hasRows=>{empty.hidden=hasRows;});
+    }
   }
   return { collect, render, renderItem, addSourceBadge, appendActions };
 }
