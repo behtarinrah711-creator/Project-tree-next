@@ -2,7 +2,7 @@ import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
-import {hasPaidContractDocument,reviseContract} from '../../domain/contractRevision.js';
+import {hasPaidContractDocument,isContractDraftForEdit,reviseContract} from '../../domain/contractRevision.js';
 import {contractRepository} from '../../data/contractRepository.js';
 import { MANAGEMENT_CONTRACT_TEMPLATE_ID } from '../../data/defaultProjectCatalogue.js';
 import { confirmSaosaWorkspaceSave, isSaosaHost } from '../../cloud/saosaWorkspaceSync.js';
@@ -716,36 +716,42 @@ function renderContractForm() {
 }
 
 function saveRevision(project){
+  if(confirmingCompletion)return false;
   const original=originalContract;
   const changes=structuredClone(state);
   syncContractAmount(changes);
-  openContractReasonSheet({
-    title:'دلیل ویرایش قرارداد',fieldLabel:'دلیل ویرایش',historyKey:'contract-edit-reason:'+original.id,
-    async submit(reason){
-      try{
-        if(isSaosaHost(window)){
-          await saveContractHandoff(project.id,original,'edit_contract',{changes,reason});
-        }else{
-          const current=contractRepository.get(project.id,original.id);
-          if(!current || current.updatedAt!==original.updatedAt || current.handoffVersion!==original.handoffVersion)
-            throw new Error('قرارداد تغییر کرده است؛ صفحه را به‌روز کنید');
-          const result=reviseContract(activeProject(project.id),current,changes,reason,currentExecutionActor(project));
-          if(!result.ok)throw new Error(result.message);
-          contractRepository.save(project.id,result.contract);
-        }
-        const finish=()=>{
-          if(originalContract!==original)return;
-          dirty=false;
-          realContractFormModule.close(false);
-          helper('showToast','ویرایش ذخیره شد؛ قرارداد در مرحله نخست است');
-        };
-        const history=window.KarhaChildHistory;
-        if(history?.isOpen('contract-edit-reason:'+original.id) && history.afterNextPop)history.afterNextPop(finish);
-        else setTimeout(finish,0);
-        return true;
-      }catch(error){helper('showToast',error.message);return false;}
-    },
-  });
+  const key='contract-edit-reason:'+original.id;
+  const submit=async reason=>{
+    if(confirmingCompletion)return false;
+    confirmingCompletion=true;
+    try{
+      if(isSaosaHost(window)){
+        await saveContractHandoff(project.id,original,'edit_contract',{changes,reason});
+      }else{
+        const current=contractRepository.get(project.id,original.id);
+        if(!current || current.updatedAt!==original.updatedAt || current.handoffVersion!==original.handoffVersion)
+          throw new Error('قرارداد تغییر کرده است؛ صفحه را به‌روز کنید');
+        const result=reviseContract(activeProject(project.id),current,changes,reason,currentExecutionActor(project));
+        if(!result.ok)throw new Error(result.message);
+        contractRepository.save(project.id,result.contract);
+      }
+      const finish=()=>{
+        if(originalContract!==original)return;
+        dirty=false;
+        realContractFormModule.close(false);
+        helper('showToast','ویرایش ذخیره شد؛ قرارداد در مرحله نخست است');
+      };
+      const history=window.KarhaChildHistory;
+      if(history?.isOpen(key) && history.afterNextPop)history.afterNextPop(finish);
+      else setTimeout(finish,0);
+      return true;
+    }catch(error){helper('showToast',error.message);return false;}
+    finally{confirmingCompletion=false;}
+  };
+  if(isContractDraftForEdit(original))submit('');
+  else{
+    openContractReasonSheet({title:'دلیل ویرایش قرارداد',fieldLabel:'دلیل ویرایش',historyKey:key,submit});
+  }
   return false;
 }
 
@@ -1059,4 +1065,3 @@ globalThis.window?.addEventListener?.('karha:projects-recovered',()=>{
   const input=globalThis.document?.getElementById('contractNumberDisplay');
   if(input)input.value=saved.contractNo;
 });
-
