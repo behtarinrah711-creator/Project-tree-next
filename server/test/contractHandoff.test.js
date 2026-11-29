@@ -514,13 +514,21 @@ test('a recompleted contract can return to finance without modifying or saving t
   assert.equal((await act('approve_finance')).result.contract.accountingStatus,'accepted');
 });
 
+function addStatementDestination(f){
+  const paymentDestination={card:'',iban:'',account:'123456',bankName:'بانک نمونه',ownerName:'پیمانکار نمونه'};
+  f.payload.contacts=[...(f.payload.contacts||[]),{id:'payee',name:paymentDestination.ownerName,bankAccounts:[paymentDestination]}];
+  f.payload.contracts[0].contractorId='payee';
+  return paymentDestination;
+}
+
 test('statement handoff requires contract and finance permissions for their respective actions',async()=>{
   const f=fixture();
+  const paymentDestination=addStatementDestination(f);
   const id='statement-00000000-0000-4000-8000-000000000001';
   const path='/api/v1/projects/p/statements/'+id+'/handoff';
   Object.assign(f.payload.contracts[0],{amount:100,retentionPercent:10,retentionMethod:'first',accountingStatus:'accepted'});
   f.payload.contractAddenda=[{parentContractId:'c',accountingStatus:'accepted',amount:20}];
-  const create={action:'save_statement',contractId:'c',statementType:'interim',date:'1405/08/26',amount:40,version:0,updatedAt:0};
+  const create={action:'save_statement',contractId:'c',statementType:'interim',date:'1405/08/26',amount:40,paymentDestination,version:0,updatedAt:0};
   f.setPermissions({modules:{contracts:'view',accounting:'full'}});
   assert.equal((await f.call(create,path)).status,403);
   f.setPermissions({modules:{contracts:'create'}});
@@ -547,6 +555,7 @@ test('statement handoff requires contract and finance permissions for their resp
   result=await act('record_payment',{amount:30});
   assert.equal(result.status,200);
   assert.equal(result.result.contract.paidAmount,30);
+  assert.deepEqual(result.result.contract.paymentDestination,paymentDestination);
   assert.equal(f.payload.contractStatusReports.length,1);
 });
 
@@ -573,6 +582,7 @@ test('only an assigned contract editor can save changes during review',async()=>
 
 test('advance workflow edits drafts, routes approval and pays without a signed copy',async()=>{
   const f=fixture();
+  const paymentDestination=addStatementDestination(f);
   f.payload.projectMembers[0].contactId='reviewer';
   Object.assign(f.payload.contracts[0],{accountingStatus:'accepted',approvalContactIds:['reviewer'],
     advanceRows:[{id:'advance-row',pricingMode:'agreed',agreedPrice:100}]});
@@ -590,7 +600,9 @@ test('advance workflow edits drafts, routes approval and pays without a signed c
   Object.assign(f.payload.contractStatusReports[0],{status:'final',isDraft:false,
     approvalStatus:'pending',submittedAt:record.createdAt,creationEvent:undefined});
   assert.equal(await act('approve_statement'),400);
-  assert.equal(await act('save_statement',{...request,amount:60}),200);
+  assert.equal(record.paymentDestination,null);
+  assert.equal(await act('send_finance'),400);
+  assert.equal(await act('save_statement',{...request,amount:60,paymentDestination}),200);
   assert.equal(record.approvalHistory.at(-1).action,'edit_advance');
   assert.equal(record.creationEvent.at,record.createdAt);
   assert.equal(await act('send_finance'),409);
