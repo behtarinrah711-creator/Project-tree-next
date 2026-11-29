@@ -103,6 +103,10 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(Number(body.version)!==Number(contract?.handoffVersion||0) || Number(body.updatedAt)!==Number(contract?.updatedAt||0)){
         sendJson(response,409,{message:'قرارداد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
       }
+      if(statement && body.action==='send_finance' && contract.netAmount>0 &&
+        Object.hasOwn(contract,'paymentDestination') && !contract.paymentDestination){
+        sendJson(response,400,{message:'برای ارسال به مالی، حساب مقصد را در مرحله ایجاد سند انتخاب و تأیید کنید'});return true;
+      }
       if(statement && ['send_finance','approve_finance'].includes(body.action) &&
         Number(contract.onAccountDeduction||0)>contractOnAccountBalance(row.payload,statementParent.id,contract.id).available){
         sendJson(response,409,{message:'مانده علی‌الحساب برای کسر این صورت‌وضعیت کافی نیست'});return true;

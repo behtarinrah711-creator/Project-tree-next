@@ -60,3 +60,24 @@ export function contactPaymentAccounts(contact){
       bankName:String(bank.bankName??'').trim() || detectContactBank(bank.iban,bank.card),
     }));
 }
+
+export const paymentAccountFields = [
+  ['card','شماره کارت'],['iban','شماره شبا'],['account','شماره حساب'],
+  ['bankName','نام بانک'],['ownerName','صاحب حساب'],
+];
+
+export function selectablePaymentAccounts(contact){
+  if(!contact || contact.trashed)return [];
+  const active=Array.isArray(contact.bankAccounts)?contact.bankAccounts:[];
+  const hasStructured=active.some(bank=>bank?.card || bank?.iban || bank?.account);
+  const accounts=hasStructured
+    ? contactPaymentAccounts(contact).filter(bank=>!bank.trashed && !bank.archived && !bank.inactive && bank.active!==false)
+    : contactPaymentAccounts(contact);
+  const values=value=>(Array.isArray(value)?value:[value]).map(item=>String(item??'').trim());
+  // Legacy lists have no reliable link between a card, an IBAN and an account.
+  const entries=hasStructured?accounts:accounts.flatMap(bank=>['card','iban','account'].flatMap(key=>
+    values(bank[key]).filter(Boolean).map(value=>({
+      [key]:value,ownerName:bank.ownerName,bankName:detectContactBank(key==='iban'?value:'',key==='card'?value:''),
+    }))));
+  return entries.map(bank=>Object.fromEntries(paymentAccountFields.map(([key])=>[key,String(bank[key]??'').trim()])));
+}

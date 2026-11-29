@@ -1,3 +1,4 @@
+import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
 import {executionApproverIds,pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
@@ -707,6 +708,32 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         const currentPayload=existing.rows[0]?.payload||{};
         const permissions=membership.rows[0].permissions||{};
+        const requestedStageMode=stageModeOf(project);
+        const stageModeChanged=project.settings && requestedStageMode!==stageModeOf(currentPayload);
+        if(stageModeChanged){
+          if(String(existing.rows[0].owner_account_id)!==String(accountId)){
+            const error=new Error('فقط مالک پروژه می‌تواند نوع مرحله‌بندی را تغییر دهد');
+            error.statusCode=403;
+            throw error;
+          }
+          const {stageMode,allowNestedStages,...settings}=project.settings;
+          for(const key of ['stageMode','allowNestedStages']){
+            if(Object.hasOwn(currentPayload.settings||{},key))settings[key]=currentPayload.settings[key];
+          }
+          project={...project,settings};
+          if(!currentPayload.settings && !Object.keys(settings).length)delete project.settings;
+        }
+        const withStageMode=payload=>{
+          if(!stageModeChanged)return payload;
+          const hasActiveTree=record=>(record.tasks||[]).some(item=>item && !item.trashed);
+          if(hasActiveTree(currentPayload) && hasActiveTree(payload)){
+            const error=new Error('تا وقتی در درخت پروژه مرحله یا کار وجود دارد، نوع مرحله‌بندی قابل تغییر نیست');
+            error.statusCode=409;
+            throw error;
+          }
+          const {allowNestedStages,...settings}=payload.settings||{};
+          return {...payload,settings:{...settings,stageMode:requestedStageMode}};
+        };
         const incomingResponsibilities=project.settings?.projectDetails?.responsibilities;
         const previousResponsibilities=currentPayload.settings?.projectDetails?.responsibilities;
         const ownerResponsibilities=permissions.adminAccess===true &&
@@ -733,12 +760,13 @@ async function saveWorkspace(pool, accountId, snapshot){
           comparable.standaloneWorks=currentPayload.standaloneWorks;
         }
         if(!projectPayloadChanged(currentPayload,comparable) ||
+          stageModeChanged && isDeepStrictEqual(currentPayload,comparable) ||
           ownerResponsibilities && isDeepStrictEqual(
             {...currentPayload,contractStatusReports:currentPayload.contractStatusReports,settings:currentPayload.settings||{}},
             comparable,
           )){
-          if(ownerResponsibilities || (currentPayload.contracts||[]).some(c=>!c.contractUid)){
-            const updated=ownerResponsibilities?withProjectResponsibilities(currentPayload,ownerResponsibilities):currentPayload;
+          if(stageModeChanged || ownerResponsibilities || (currentPayload.contracts||[]).some(c=>!c.contractUid)){
+            const updated=withStageMode(ownerResponsibilities?withProjectResponsibilities(currentPayload,ownerResponsibilities):currentPayload);
             await assignContractNumbers(client,updated,existing.rows[0].owner_account_id);
             await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(updated)]);
           }
@@ -764,6 +792,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         let savedProject=onlyStandalone?{...currentPayload,standaloneWorks}:assignedExecution?.ok?{...assignedExecution.project,...(standaloneChanged?{standaloneWorks}:{})}:mergeSharedProjectPayload(currentPayload,project,permissions,{id:String(accountId),name:membership.rows[0].phone});
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
+        savedProject=withStageMode(savedProject);
         if(breaksActiveWorkContract(currentPayload,savedProject)){
           const error=new Error('این کار یا یکی از زیرمجموعه‌های آن قرارداد ثبت‌شده دارد');
           error.statusCode=409;
