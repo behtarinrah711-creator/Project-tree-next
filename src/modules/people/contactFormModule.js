@@ -1,3 +1,4 @@
+import { detectContactBank } from './contactBankAccounts.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { projectContext } from '../../core/projectContext.js';
 import { contactApi } from '../../domain/contactApi.js';
@@ -102,7 +103,7 @@ export function openContactForm(contact=null,{activityId=null,onCreated=null,pic
     const d=document.createElement('div'); d.className='contact-field';
     const l=document.createElement('label'); l.textContent=label;
     const i=document.createElement('input'); i.className='contact-input'+(opts.numeric?' numeric-field':''); i.type=opts.type||'text'; i.value=value||''; i.placeholder=opts.placeholder||''; i.dataset.key=key; i.autocomplete='off';
-    if(opts.numeric){ i.readOnly=true; i.inputMode='none'; i.addEventListener('click',()=>runtime.openNumpadGeneric(i.value,(v)=>{i.value=v;saveContactDraft();},{suffix:'',prefix:'',maxLen:opts.maxLen||32,group:false})); }
+    if(opts.numeric){ i.readOnly=true; i.inputMode='none'; i.addEventListener('click',()=>runtime.openNumpadGeneric(i.value,(v)=>{i.value=v;opts.onValue?.();saveContactDraft();},{suffix:'',prefix:'',maxLen:opts.maxLen||32,group:false})); }
     d.append(l,i); return d;
   };
   const makeSelect=(label,value,key,options)=>{
@@ -221,7 +222,36 @@ export function openContactForm(contact=null,{activityId=null,onCreated=null,pic
 
 
   const bankSec=document.createElement('div'); bankSec.className='contact-section'; const bankHead=document.createElement('div'); bankHead.className='repeat-head'; const bankTitle=document.createElement('div'); bankTitle.className='contact-section-title contact-section-title-inline'; bankTitle.textContent='اطلاعات حساب'; const bankAdd=document.createElement('button'); bankAdd.type='button'; bankAdd.className='repeat-add'; bankAdd.textContent='+'; bankHead.append(bankTitle,bankAdd); bankSec.appendChild(bankHead); const bankList=document.createElement('div'); bankList.className='bank-list'; bankSec.appendChild(bankList); wrap.appendChild(bankSec);
-  const addBank=(b={})=>{const entry=document.createElement('div');entry.className='bank-entry';const entryHead=document.createElement('div');entryHead.className='bank-entry-head';const entryTitle=document.createElement('div');entryTitle.className='bank-entry-title';entryTitle.textContent='اطلاعات حساب جدید';const rm=document.createElement('button');rm.type='button';rm.className='bank-remove';rm.textContent='حذف';rm.onclick=()=>{entry.remove();saveContactDraft();};entryHead.append(entryTitle,rm);entry.appendChild(entryHead);entry.appendChild(makeInput('به نام',b.ownerName||[c.firstName,c.lastName].filter(Boolean).join(' '),'ownerName'));entry.appendChild(makeInput('بانک',b.bankName,'bankName'));entry.appendChild(makeInput('شماره کارت',b.card,'card',{numeric:true,maxLen:19}));entry.appendChild(makeInput('شماره شبا',b.iban,'iban',{numeric:true,maxLen:26}));entry.appendChild(makeInput('شماره حساب',b.account,'account',{numeric:true,maxLen:24}));bankList.appendChild(entry);};
+  const addBank=(account={})=>{
+    const entry=document.createElement('div');
+    entry.className='bank-entry';
+    const entryHead=document.createElement('div');
+    entryHead.className='bank-entry-head';
+    const title=document.createElement('div');
+    title.className='bank-entry-title';
+    title.textContent='اطلاعات حساب جدید';
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.className='bank-remove';
+    remove.textContent='حذف';
+    remove.onclick=()=>{entry.remove();saveContactDraft();};
+    entryHead.append(title,remove);
+    const owner=makeInput('به نام',account.ownerName||[c.firstName,c.lastName].filter(Boolean).join(' '),'ownerName');
+    const bank=makeInput('بانک',account.bankName,'bankName');
+    const bankInput=bank.querySelector('input');
+    let detected=detectContactBank(account.iban,account.card);
+    const syncBank=()=>{
+      const next=detectContactBank(iban.querySelector('input').value,card.querySelector('input').value);
+      if(!bankInput.value.trim() || bankInput.value===detected)bankInput.value=next;
+      detected=next;
+    };
+    const iban=makeInput('شماره شبا',account.iban,'iban',{numeric:true,maxLen:26,onValue:syncBank});
+    const card=makeInput('شماره کارت',account.card,'card',{numeric:true,maxLen:19,onValue:syncBank});
+    const number=makeInput('شماره حساب',account.account,'account',{numeric:true,maxLen:24});
+    syncBank();
+    entry.append(entryHead,owner,iban,card,bank,number);
+    bankList.append(entry);
+  };
   (c.bankAccounts||[]).forEach(addBank); if(!bankList.children.length) addBank({ownerName:[c.firstName,c.lastName].filter(Boolean).join(' ')}); bankAdd.onclick=()=>{addBank({ownerName:[c.firstName,c.lastName].filter(Boolean).join(' ')});saveContactDraft();};
 
   const bar=document.createElement('div'); bar.className='contact-savebar'; const save=document.createElement('button'); save.className='mini-btn primary'; save.textContent='ذخیره'; const draftBtn=document.createElement('button'); draftBtn.className='mini-btn'; draftBtn.textContent='پیش‌نویس'; const cancel=document.createElement('button'); cancel.className='mini-btn ghost'; cancel.textContent='انصراف'; bar.append(save,draftBtn,cancel); wrap.appendChild(bar); body.appendChild(wrap);

@@ -1,3 +1,4 @@
+import { contactPaymentAccounts } from '../people/contactBankAccounts.js';
 import { quantityTable } from './contractDocument.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
@@ -396,12 +397,8 @@ function contractorPaymentDetails(project,contract){
   const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
   if(!contractor)return null;
   const paymentFields=[['card','شماره کارت'],['iban','شماره شبا'],['account','شماره حساب'],['bankName','نام بانک'],['ownerName','صاحب حساب']];
-  const accounts=contractor.bankAccounts;
-  const bankAccounts=Array.isArray(accounts) && accounts.length?accounts:[{
-    card:contractor.cards,iban:contractor.ibans,account:contractor.accounts,
-  }];
   const rows=[];
-  for(const account of bankAccounts){
+  for(const account of contactPaymentAccounts(contractor)){
     for(const [key,label] of paymentFields){
       const raw=account?.[key];
       const values=(Array.isArray(raw)?raw:[raw]).map(value=>String(value??'').trim()).filter(Boolean);
