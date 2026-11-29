@@ -1,3 +1,4 @@
+import { paymentAccountFields, selectablePaymentAccounts } from '../../src/modules/people/contactBankAccounts.js';
 import {statementWorkRows,resolveStatementWork} from '../../src/domain/statementWork.js';
 import {rowAmount,numericValue} from '../../src/modules/contracts/contractPricing.js';
 import {contractApproverIds,canEditAdvanceRequest} from '../../src/domain/contractApproval.js';
@@ -70,13 +71,25 @@ export function saveStatement(project,parent,current,id,body,actor,at){
       onAccountDeduction>amounts.netAmount-advanceDeduction))){
     return fail('کسر علی‌الحساب باید در محدوده مانده علی‌الحساب و خالص صورت‌وضعیت باشد');
   }
+  let paymentDestination=current?.paymentDestination ?? null;
+  if(body.paymentDestination!==undefined){
+    const requested=body.paymentDestination;
+    if(requested===null)paymentDestination=null;
+    else{
+      const contractorId=String(parent.contractorId || parent.contactId || '');
+      const contractor=(project.contacts||[]).find(contact=>contact && String(contact.id)===contractorId);
+      paymentDestination=selectablePaymentAccounts(contractor).find(bank=>
+        paymentAccountFields.every(([key])=>bank[key]===requested?.[key]));
+      if(!paymentDestination)return fail('حساب مقصد تغییر کرده است؛ حساب را دوباره از فهرست پیمانکار انتخاب کنید');
+    }
+  }
   const approvers=contractApproverIds(parent);
   const statementRecords=statementsFor(project,parent.id);
   const numberedRecords=statementType==='advance'
     ? statementRecords.filter(record=>record.statementType==='advance' && isOnAccountPayment(record)===onAccount)
     : statementRecords.filter(record=>!isOnAccountPayment(record));
   const sequence=current?.sequence ?? Math.max(0,...numberedRecords.map(record=>Number(record.sequence)||0),numberedRecords.length)+1;
-  return {ok:true,contract:{...current,id,contractId:parent.id,addendumId:addendum?.id||null,addendumNo:addendum?.contractNo||null,statementType,sequence,date,note:String(note||'').trim().slice(0,2000),
+  return {ok:true,contract:{...current,paymentDestination,id,contractId:parent.id,addendumId:addendum?.id||null,addendumNo:addendum?.contractNo||null,statementType,sequence,date,note:String(note||'').trim().slice(0,2000),
     ...(statementType==='advance'?{
       creationEvent:current?.creationEvent || {action:'create',at:current?.createdAt??at,actor:current?current.submittedBy:actor},
       approvalHistory:[...(current?.approvalHistory||[]),...(current?[{action:'edit_advance',at,actor}]:[])],

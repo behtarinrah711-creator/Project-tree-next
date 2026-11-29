@@ -9,7 +9,7 @@ export const PROJECT_STAGE_MODES = Object.freeze(['base','none','single','multip
 
 export function isProjectOwner(projectId, windowRef = globalThis.window){
   const access = windowRef?.KarhaSaosaWorkspaceAccess?.[projectId] || null;
-  if(access) return access.role === 'owner';
+  if(access) return access.role === 'owner' || access.isOwner === true;
   return true;
 }
 
@@ -40,7 +40,17 @@ export default {
       ['single', 'سه‌مرحله‌ای', 'مرحله ← مرحله ← مرحله ← کار'],
       ['multiple', 'چندمرحله‌ای', 'مرحله ← مرحله ← مرحله ← مراحل دلخواه ← کار'],
     ];
-    const canEditStageMode = isProjectOwner(projectId);
+    const lockReason = current => !isProjectOwner(projectId)
+      ? 'فقط مالک پروژه می‌تواند نوع مرحله‌بندی را تغییر دهد.'
+      : (current.tasks||[]).some(item=>item && !item.trashed)
+        ? 'تا وقتی در درخت پروژه مرحله یا کار وجود دارد، نوع مرحله‌بندی قابل تغییر نیست.'
+        : '';
+    const notice = document.createElement('p');
+    notice.className = 'workspace-option-meta';
+    notice.setAttribute('role','status');
+    notice.textContent = lockReason(project);
+    notice.hidden = !notice.textContent;
+    group.appendChild(notice);
     options.forEach(([value, label, description]) => {
       const row = document.createElement('label');
       row.className = 'workspace-option';
@@ -63,13 +73,24 @@ export default {
       input.className = 'project-stage-mode';
       input.setAttribute('aria-label', label);
       input.checked = stageModeOf(project) === value;
-      input.disabled = !canEditStageMode;
+      input.disabled = Boolean(notice.textContent);
       input.addEventListener('change', () => {
         if(!input.checked || !isProjectOwner(projectId)) return;
-        projectRepository.updateProject(projectId, current => {
+        const saved=projectRepository.updateProject(projectId, current => {
+          const reason=lockReason(current);
+          if(reason){
+            notice.textContent=reason;
+            notice.hidden=false;
+            for(const radio of group.querySelectorAll('input')){
+              radio.checked=radio.value===stageModeOf(current);
+              radio.disabled=true;
+            }
+            return null;
+          }
           const { allowNestedStages, ...settings } = current.settings || {};
           return { ...current, settings:{ ...settings, stageMode:value } };
         });
+        if(!saved)return;
         markDirty(projectId);
         persist();
       });

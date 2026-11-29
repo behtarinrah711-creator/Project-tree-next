@@ -1,4 +1,4 @@
-import { contactPaymentAccounts } from '../people/contactBankAccounts.js';
+import { contactPaymentAccounts, paymentAccountFields, selectablePaymentAccounts } from '../people/contactBankAccounts.js';
 import { quantityTable } from './contractDocument.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
@@ -135,6 +135,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
     key,method,value:raw===undefined?value:/^[\d۰-۹٠-٩,٬.٫]+$/.test(raw.trim())?numericValue(raw):null,
   }));
   let saving=false;
+  let paymentDestination=record?.paymentDestination ?? null;
   let legacyCorrectionAmount=record?.statementAmount ?? record?.stageAmount ?? 0;
   const documentRecord=record||{id:'statement-'+crypto.randomUUID(),statementType:type==='on-account'?'advance':type,...(type==='on-account'?{paymentPurpose:'on-account'}:{})};
   const operations=record?.operations?.length
@@ -357,6 +358,39 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         root.append(fieldRow('دلیل اصلاح (الزامی)',reason));
       }
       root.append(identity,...(statementType==='advance'?[]:[fieldRow('مربوط به',target)]),dateField,fields,fieldRow('توضیحات اختیاری',note),calculation);
+      if(!correction && statementType!=='final'){
+        const destination=element('div');
+        const renderDestination=()=>{
+          destination.replaceChildren();
+          const choose=actionButton(paymentDestination?'تغییر حساب مقصد':'انتخاب حساب مقصد',()=>{
+            const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
+            const accounts=selectablePaymentAccounts(contractor);
+            if(!accounts.length){showSaveError('برای پیمانکار در بخش مخاطبین حساب پرداخت ثبت کنید.');return;}
+            window.KarhaSearchTemplate?.open({
+              title:'انتخاب حساب مقصد',contextKey:'statement-payment-account',
+              preserveOrder:true,showStar:false,showAdd:false,
+              items:accounts.map((bank,index)=>({
+                id:String(index),name:[bank.ownerName,bank.bankName].filter(Boolean).join(' · ') || 'حساب '+format.format(index+1),
+                detailLines:paymentAccountFields.slice(0,3).filter(([key])=>bank[key]).map(([key,label])=>label+' '+bank[key]),
+              })),
+              onSelect:item=>{
+                const bank=accounts[Number(item.id)];
+                const details=paymentAccountFields.filter(([key])=>bank[key]).map(([key,label])=>label+' '+bank[key]).join(' · ');
+                openConfirm('این حساب برای سند تأیید شود؟ '+details,()=>{
+                  paymentDestination=bank;
+                  saveError.hidden=true;
+                  renderDestination();
+                });
+              },
+            });
+          });
+          if(paymentDestination)destination.append(table(paymentAccountFields.filter(([key])=>paymentDestination[key])
+            .map(([key,label])=>[label,paymentDestination[key]])));
+          destination.append(choose);
+        };
+        renderDestination();
+        root.append(destination);
+      }
       refresh();
       initialFinancialInput=financialInput();
     },
@@ -385,7 +419,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       const reason=correction?value('reason'):undefined;
       if(correction && reason.length<5){return showSaveError('دلیل اصلاح را وارد کنید');}
       saving=true;
-      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{operations}),note:value('note'),reason,metadataOnly:metadataOnly||undefined})
+      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{operations}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
         .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();if(correction)toast('درخواست اصلاح برای تأیید مالی ثبت شد');})
         .catch(error=>{if(root.isConnected)showSaveError(error.message);}).finally(()=>{saving=false;});
     },
@@ -393,13 +427,13 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
   sheet.classList.add('contract-addendum-form');
 }
 
-function contractorPaymentDetails(project,contract){
+function contractorPaymentDetails(project,contract,record){
   const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
-  if(!contractor)return null;
-  const paymentFields=[['card','شماره کارت'],['iban','شماره شبا'],['account','شماره حساب'],['bankName','نام بانک'],['ownerName','صاحب حساب']];
+  const accounts=Object.hasOwn(record,'paymentDestination')
+    ? [record.paymentDestination].filter(Boolean) : contractor?contactPaymentAccounts(contractor):[];
   const rows=[];
-  for(const account of contactPaymentAccounts(contractor)){
-    for(const [key,label] of paymentFields){
+  for(const account of accounts){
+    for(const [key,label] of paymentAccountFields){
       const raw=account?.[key];
       const values=(Array.isArray(raw)?raw:[raw]).map(value=>String(value??'').trim()).filter(Boolean);
       if(!values.length)continue;
@@ -456,7 +490,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     const body=element('div','contract-document-statement-body');
     documentNode.append(body);
     body.append(...header);
-    const paymentDetails=contractorPaymentDetails(project,contract);
+    const paymentDetails=contractorPaymentDetails(project,contract,record);
     if(paymentDetails){
       const rows=[...paymentDetails.tBodies[0].rows];
       const itemsPerRow=3;
@@ -759,6 +793,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
       }
       if(active.id==='finance'){
         showHistory({actions:['send_finance','withdraw_finance']});
+        if(record.paymentDestination)root.append(contractorPaymentDetails(project,contract,record));
         if(!advance){
           const attachment=renderContractSignedSection(project,record,{stage:'signed',finance:true,label:'صورت‌وضعیت'});
           if(attachment)root.append(attachment);
@@ -786,6 +821,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
         }
       }
       if(active.id==='paid'){
+        if(record.paymentDestination)root.append(contractorPaymentDetails(project,contract,record));
         root.append(table([['وضعیت پرداخت',paymentStatus],['پرداخت‌شده',money(paid)],['مانده پرداخت',money(remaining)],
           ...(overpayment?[['اضافه‌پرداخت',money(overpayment)]]:[])]));
         const pending=record.pendingStatementCorrection;
