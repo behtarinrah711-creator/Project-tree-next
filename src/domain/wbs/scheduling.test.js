@@ -1,7 +1,7 @@
 import {mergeTaskRecords} from '../../sync/taskRecordMerge.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
+import { buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectInterruptionForecast, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
 
 test('planned progress is calendar-day based and bounded', () => {
   assert.equal(plannedProgress('1405/01/01', '1405/01/10', 20532), 0);
@@ -172,4 +172,26 @@ test('a stage milestone limits float to its own delivery deadline',()=>{
   assert.equal(analysis.stageMilestones[0].forecast,null);
   assert.equal(analysis.stageMilestones[0].day,analysis.stageMilestones[0].due);
   assert.ok(analysis.rows.get('split').totalFloat>2);
+});
+
+test('interruption forecast shifts dependent automatic work without changing the saved schedule', () => {
+  const task = (id, start, end, extra={}) => ({
+    id, scheduleStart:'1405/01/'+start, scheduleEnd:'1405/01/'+end, ...extra,
+  });
+  const a=task('a','01','04',{executionHistory:[{
+    type:'planned_pause',multiday:true,day:'1405/01/03',resumeOn:'1405/01/06',
+  }]});
+  const b=task('b','05','06',{scheduleMode:'auto',scheduleDuration:2,predecessorIds:['a']});
+  const c=task('c','05','06',{scheduleMode:'manual',predecessorIds:['a']});
+  const d=task('d','10','11');
+  const project={tasks:[{id:'work',kind:'work',workTasks:[a,b,c,d]}]};
+  const forecast=projectInterruptionForecast(project);
+  const [interrupted, dependent, manual, independent]=forecast.project.tasks[0].workTasks;
+  assert.equal(interrupted.scheduleEnd,'1405/01/07');
+  assert.equal(forecast.segments.get('a').length,2);
+  assert.equal(dependent.scheduleStart,'1405/01/08');
+  assert.equal(manual,c);
+  assert.equal(independent,d);
+  assert.equal(a.scheduleEnd,'1405/01/04');
+  assert.equal(b.scheduleStart,'1405/01/05');
 });

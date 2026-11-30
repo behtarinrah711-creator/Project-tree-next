@@ -1,3 +1,4 @@
+import { ganttConfig } from './timelineViewOptions.js';
 import { openStageMilestoneSheet, stageMilestoneDiamond } from './stageMilestoneSheet.js';
 import { stageMilestones } from '../../domain/wbs/stageMilestones.js';
 import { captureGanttScroll, restoreGanttScroll } from './timelineStickyHeader.js';
@@ -50,7 +51,7 @@ import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
 import { stopIntervalForItem } from '../../domain/wbs/fundingReceipts.js';
 import { activeWbsScope, WBS_VIEW_SCOPES } from './viewScopes.js';
 import { openCreateWorkTaskSheet, renderWorkTasks, treeWorkTypeChip } from './workTaskView.js';
-import { PROJECT_FINISH_MILESTONE_ID, interruptionScheduleLookup, plannedPauseSegments, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleDate, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { PROJECT_FINISH_MILESTONE_ID, flattenDependencyCandidates, interruptionScheduleLookup, plannedPauseSegments, projectInterruptionForecast, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleDate, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { canDeletePlanning, canViewPlanning, canWritePlanning, planningAccessLevel } from '../roleManagement/planningAccess.js';
 import {
   advanceExpansionLevel,
@@ -422,10 +423,24 @@ function renderTimelineBranchFilter(project,items,rerender){
   return {toolbar,branchKeys:selected?keys:undefined};
 }
 
-function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents}={}){
+function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,compare=false}={}){
+  let forecast;
+  let originalTasks;
+  if(compare){
+    originalTasks=new Map(flattenDependencyCandidates(project.tasks).map(row=>[row.id,row.item]));
+    forecast=projectInterruptionForecast(project);
+    project=forecast.project;
+    const visibleIds=new Set(items.map(item=>String(item.id)));
+    items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
+  }
   const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents});
   const lookup=interruptionScheduleLookup(project.tasks);
-  for(const entry of rows)entry.segments=plannedPauseSegments(entry.item,entry.range,lookup);
+  for(const entry of rows){
+    entry.originalTask=originalTasks?.get(String(entry.item.id));
+    entry.segments=forecast
+      ? forecast.segments.get(String(entry.item.id))
+      : plannedPauseSegments(entry.item,entry.range,lookup);
+  }
   const analysis = projectScheduleAnalysis(project);
   const stageIds=new Set(items.map(item=>String(item.id)));
   for(const point of analysis.stageMilestones){
@@ -439,16 +454,18 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
       range:{start:point.day,end:point.day,startDate:date,endDate:date},
     });
   }
-  if(!branchKeys && Number.isFinite(analysis.projectFinish)) rows.push({
+  const finish=compare?analysis.calculatedFinish:analysis.projectFinish;
+  if(!branchKeys && Number.isFinite(finish)) rows.push({
     item:{ id:PROJECT_FINISH_MILESTONE_ID, kind:'milestone', text:'پایان پروژه', systemMilestone:true },
     kind:'milestone', depth:0, sourceDepth:0, shadeLevel:0,
-    range:{ start:analysis.projectFinish, end:analysis.projectFinish },
+    range:{ start:finish, end:finish },
   });
   return {project,entries:rows,analysis};
 }
 
 function renderTimeline(project,items,branchKeys){
-  const content=timelineContent(project,items,{branchKeys});
+  const content=timelineContent(project,items,{branchKeys,compare:ganttConfig().baseline});
+  content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
   const min = scheduled.length ? Math.min(...scheduled.map(x => x.range.start)) : 0;
@@ -520,6 +537,10 @@ function tBarRow(entry, min, dayWidth){
         bar.style.backgroundImage = `linear-gradient(90deg, ${timelineColor(entry.item)} ${from}%, rgba(255,255,255,.72) ${from}%, rgba(255,255,255,.72) ${to}%, ${timelineColor(entry.item)} ${to}%)`;
         bar.title = `توقف مالی ${stop.duration} روز`;
       } else bar.title = `${entry.range.startDate || ''} تا ${entry.range.endDate || ''}`;
+      if(entry.item.systemMilestone){
+        bar.title=`پایان پروژه: ${scheduleDate(entry.range.end)}`;
+        bar.setAttribute('aria-label',bar.title);
+      }
       if(entry.item.kind==='milestone' && !entry.item.systemMilestone){
         const point=entry.item;
         bar.title=point.title+' · موعد '+point.dueDate+(point.forecast===null?'':' · پیش‌بینی '+scheduleDate(point.forecast));
@@ -528,7 +549,7 @@ function tBarRow(entry, min, dayWidth){
           milestoneId:point.id,onChanged:render,readOnly:!canWritePlanning(activePlanningLevel)}));
       }
       if(entry.item.kind !== 'milestone') bar.addEventListener('click', () => task
-        ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
+        ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
         : openItemDetails(entry.item));
       row.appendChild(bar);
     }
@@ -536,7 +557,7 @@ function tBarRow(entry, min, dayWidth){
     const empty = document.createElement('button');
     empty.type = 'button'; empty.className = 'wbs-gantt-unscheduled'; empty.textContent = 'بدون تاریخ';
     empty.addEventListener('click', () => entry.item.kind === 'workTask'
-      ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
+      ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
       : openItemDetails(entry.item));
     row.appendChild(empty);
   }

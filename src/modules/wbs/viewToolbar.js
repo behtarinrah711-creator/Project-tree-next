@@ -35,7 +35,7 @@ const CONFIG_ITEMS = [
   ['dependencies','خطوط پیش‌نیاز'],
   ['float','شناوری'],
   ['criticalPath','مسیر بحرانی'],
-  ['baseline','بیس‌لاین'],
+  ['baseline','مقایسه با برنامهٔ مصوب'],
 ];
 
 function activeProject(){
@@ -280,7 +280,7 @@ export function ensureViewToolbar(root, viewId){
   if(!expand) expand = createExpandButton(root.ownerDocument, project);
 
   let baseline = root.querySelector('.wbs-gantt-baseline-set');
-  if(!baseline) baseline = createBaselineButton(root.ownerDocument);
+  if(!baseline && timelineByElement.get(gantt)?.canCaptureBaseline) baseline = createBaselineButton(root.ownerDocument);
 
   let order = root.querySelector('.wbs-gantt-order-toggle');
   if(!order) order = createOrderButton(root.ownerDocument);
@@ -294,7 +294,7 @@ export function ensureViewToolbar(root, viewId){
   // Keep toolbar setup idempotent. Timeline enhancement is driven by a
   // MutationObserver; replacing/re-appending the same controls on every pass
   // would create a self-sustaining mutation loop and keep the Gantt unstable.
-  [timescale, baseline, levelWrap, configWrap, order, expand].forEach(control => {
+  [timescale, baseline, levelWrap, configWrap, order, expand].filter(Boolean).forEach(control => {
     if(control.parentElement !== actions) actions.appendChild(control);
   });
 

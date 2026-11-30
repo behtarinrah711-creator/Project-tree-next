@@ -416,9 +416,14 @@ export function projectWithPlannedSchedule(project){
   return rescheduleAutomaticTasks(project,null);
 }
 
-export function rescheduleAutomaticTasks(project, clock = Date.now){
+export function projectInterruptionForecast(project){
+  const segments = new Map();
+  return {project:rescheduleAutomaticTasks(project, null, segments),segments};
+}
+
+export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null){
   const rows=flattenDependencyCandidates(project?.tasks);
-  if(!rows.some(row=>row.kind==='workTask' && row.item.scheduleMode==='auto'))return project;
+  if(!forecast && !rows.some(row=>row.kind==='workTask' && row.item.scheduleMode==='auto'))return project;
   const byId=new Map(rows.map(row=>[row.id,row]));
   const changes=new Map(), ranges=new Map(), visiting=new Set();
   function resolve(id){
@@ -436,16 +441,26 @@ export function rescheduleAutomaticTasks(project, clock = Date.now){
       const duration=item.scheduleDuration;
       const automatic=item.scheduleMode==='auto' && Number.isInteger(duration) && duration>0
         && !item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
-      const start=automatic?requiredScheduleStart(item,duration,resolve):null;
+      const nominal=scheduleRangeOf({...item,kind:'workTask'});
+      const bound=automatic && (!forecast || !item.actualStart)?requiredScheduleStart(item,duration,resolve):null;
+      const start=forecast && nominal && bound!==null?Math.max(nominal.start,bound):bound;
       if(start!==null){
         const end=start+duration-1;
         range={start,end};
         const scheduleStart=scheduleDate(start),scheduleEnd=scheduleDate(end);
         if(item.scheduleStart!==scheduleStart||item.scheduleEnd!==scheduleEnd)changes.set(id,{scheduleStart,scheduleEnd});
-      }else if(automatic && item.isSubwork){
+      }else if(!forecast && automatic && item.isSubwork){
         range=null;
         if(item.scheduleStart || item.scheduleEnd)changes.set(id,{scheduleStart:'',scheduleEnd:''});
-      }else range=scheduleRangeOf({...item,kind:'workTask'});
+      }else range=nominal;
+      if(forecast && range){
+        const segments=plannedPauseSegments(item,range,resolve);
+        forecast.set(id,segments);
+        range={start:range.start,end:segments.at(-1).end};
+        if(!nominal || range.start!==nominal.start || range.end!==nominal.end){
+          changes.set(id,{scheduleStart:scheduleDate(range.start),scheduleEnd:scheduleDate(range.end)});
+        }
+      }
     }else{
       const children=[...(item.workTasks||[]),...(item.subtasks||[])].filter(child=>child&&!child.trashed);
       const childRanges=children.map(child=>resolve(String(child.id))).filter(Boolean);
