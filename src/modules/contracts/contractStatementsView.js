@@ -362,7 +362,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         const destination=element('div');
         const renderDestination=()=>{
           destination.replaceChildren();
-          const choose=actionButton(paymentDestination?'تغییر حساب مقصد':'انتخاب حساب مقصد',()=>{
+          const choose=button(paymentDestination?'تغییر حساب مقصد':'انتخاب حساب مقصد',()=>{
             const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
             const accounts=selectablePaymentAccounts(contractor);
             if(!accounts.length){showSaveError('برای پیمانکار در بخش مخاطبین حساب پرداخت ثبت کنید.');return;}
