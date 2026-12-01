@@ -545,13 +545,24 @@ export function interruptionScheduleLookup(items){
   return lookup;
 }
 
+export function executionObstacleWindow(entry){
+  const start=jalaliDayNumber(entry.day);
+  if(start===null)return null;
+  const end=jalaliDayNumber(entry.resumedOn || entry.resumeOn) ?? (entry.multiday?Infinity:start+1);
+  return {start,end};
+}
+
 export function previewPlannedPause(item,range,pause,lookup){
   const history=(item.executionHistory||[]).filter(entry=>!pause.id || entry.id!==pause.id);
   const projection=plannedPauseProjection({...item,executionHistory:[...history,pause]},range,lookup);
   const window=projection.windows.get(pause);
   const original=plannedPauseProjection(item,range,lookup).windows;
   const conflicts=history.some(entry=>{
-    if(entry?.type!=='planned_pause' || !entry.multiday)return false;
+    if(entry?.type==='execution_obstacle'){
+      const obstacle=executionObstacleWindow(entry);
+      return Boolean(window && obstacle && obstacle.end>obstacle.start && obstacle.start<window.resume && window.stop<obstacle.end);
+    }
+    if(entry?.type!=='planned_pause' || !entry.multiday || (entry.resumedOn && entry.resumedOn<=entry.day))return false;
     if(entry.day===pause.day)return true;
     if(projection.windows.has(entry))return false;
     return original.has(entry);
