@@ -1,3 +1,4 @@
+import { baselineRange, hasComparableBaseline } from '../../domain/wbs/baseline.js';
 import { timelineByElement } from './timelineRows.js';
 import { isStage, isWork, progressOf, scheduleEndOf, scheduleStartOf } from '../../domain/wbs/normalize.js';
 import { rollupProgress } from '../../domain/wbs/estimate.js';
@@ -140,16 +141,6 @@ function yearStart(day){
   return dayFromJalali(j.jy, 1, 1);
 }
 
-function baselineRange(item){
-  if(item?.trashed || !item)return null;
-  const children=[...(item.subtasks||[]),...(item.workTasks||[])].map(baselineRange).filter(Boolean);
-  if(children.length){
-    return {start:Math.min(...children.map(range=>range.start)),end:Math.max(...children.map(range=>range.end))};
-  }
-  const start=jalaliDayNumber(item.baselineStart), end=jalaliDayNumber(item.baselineEnd);
-  return start!==null && end!==null && end>=start?{start,end}:null;
-}
-
 function rawTimelineRange(entries, baselineDay = null){
   const points = entries.flatMap(entry => [
     entry.range?.start,entry.range?.end,entry.item.due,entry.baseline?.start,entry.baseline?.end,
@@ -283,7 +274,7 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
   });
   if(entry.baseline){
     const baseline=svgElement(documentRef,'rect',{
-      x:(entry.baseline.start-domain.start)*dayWidth,y:35,
+      class:'wbs-gantt-baseline-bar',x:(entry.baseline.start-domain.start)*dayWidth,y:35,
       width:(entry.baseline.end-entry.baseline.start+1)*dayWidth,height:6,rx:3,fill:'#9098a3',
     });
     const title=svgElement(documentRef,'title');
@@ -432,7 +423,6 @@ function enhance(windowRef, documentRef){
   gantt.classList.toggle('hide-gantt-dates', !config.dates);
   gantt.classList.toggle('hide-gantt-actual', !config.actualProgress);
   gantt.classList.toggle('hide-gantt-planned', !config.plannedProgress);
-  gantt.classList.toggle('hide-gantt-baseline', !config.baseline);
   const timeline = timelineByElement.get(gantt);
   if(!timeline) return;
   const {project,entries,analysis} = timeline;
@@ -443,9 +433,11 @@ function enhance(windowRef, documentRef){
 
   paintHierarchy(gantt, entries);
   syncRowHeights(gantt);
-  const baselineDay = config.baseline ? baselineFinishDay(project) : null;
+  const showBaseline=config.baseline && hasComparableBaseline(entries);
+  gantt.classList.toggle('hide-gantt-baseline', !showBaseline);
+  const baselineDay = showBaseline ? baselineFinishDay(project) : null;
   gantt.dataset.baselineDay = Number.isFinite(baselineDay) ? String(baselineDay) : '';
-  paintScaleGeometry(gantt, config.baseline
+  paintScaleGeometry(gantt, showBaseline
     ? entries.map(entry=>({...entry,baseline:baselineRange(entry.item)}))
     : entries, documentRef, baselineDay);
   paintProgress(gantt, entries);
