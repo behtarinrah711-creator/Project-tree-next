@@ -56,16 +56,30 @@ export function renderContractDocuments(project,contract,{onChanged=()=>{},revie
   if(addendum || statement)toolbar.append(button('ثبت سند','contract-addendum-create',()=>{
     const source=current();
     const latest=(source.contracts||[]).find(item=>String(item.id)===String(contract.id))||contract;
+    if(!canWriteProjectModule(project.id,'contracts')){
+      window.KarhaLegacy?.showToast?.('دسترسی ثبت سند برای این پروژه را ندارید.');
+      return;
+    }
     const options=[];
     if(canCreateAddendumFromContract(latest,source))options.push(['الحاقیه',()=>openAddendumForContract(project.id,contract.id,created)]);
     if(latest.accountingStatus==='accepted')for(const [type,label] of statementTypes){
       options.push([['retention-release','advance','on-account'].includes(type)?label:'صورت‌وضعیت '+label,()=>openStatementForm(source,latest,created,null,type)]);
     }
+    if(!options.length){
+      window.KarhaLegacy?.showToast?.('در وضعیت فعلی قرارداد، ثبت سند در دسترس نیست.');
+      return;
+    }
     openWbsSheet({title:'انتخاب نوع سند',showSave:false,reuseHistoryOnReplace:true,historyKey:'contract-document-type:'+contract.id,
       body(root){
         root.classList.add('contract-status-sheet');
         const choices=document.createElement('div');choices.className='workspace-option-list contract-document-options';
-        choices.append(...options.map(([label,action])=>button(label,'workspace-option',action)));
+        choices.append(...options.map(([label,action])=>button(label,'workspace-option',()=>{
+          try{action();}
+          catch(error){
+            console.error('Could not open contract document form',error);
+            window.KarhaLegacy?.showToast?.('فرم سند باز نشد. صفحه را به‌روز کنید و دوباره تلاش کنید.');
+          }
+        })));
         root.append(choices);
       },
     });

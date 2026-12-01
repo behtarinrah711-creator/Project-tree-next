@@ -310,11 +310,26 @@ body:has(.wbs-home-root){background:#fff;}
 .wbs-inline-description{flex:1;min-width:0;border:0;background:transparent;resize:vertical;font:inherit;color:var(--text);text-align:left;}
 .wbs-stage-edit-title{font-size:17px;font-weight:800;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:auto;}
 
-:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-caption{flex:1;min-width:0;text-align:center;overflow-wrap:anywhere;}
-:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head button{flex-shrink:0;}
-:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head{position:relative;box-sizing:border-box;min-height:86px;padding-block:0;align-items:center;}
-:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-caption{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none;}
-:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head .close-btn{position:relative;z-index:1;font-size:calc(19.333px + 3px);}
+:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);
+  column-gap:8px;
+  position:relative;
+  box-sizing:border-box;
+  min-height:86px;
+  padding-block:8px;
+  align-items:center;
+}
+:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-caption{
+  grid-column:2;grid-row:1;min-width:0;text-align:center;overflow-wrap:anywhere;pointer-events:none;
+}
+:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-caption > *{max-inline-size:100%;}
+:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head .close-btn{
+  grid-column:1;grid-row:1;justify-self:start;margin-inline-end:0;font-size:calc(19.333px + 3px);
+}
+:is(.wbs-stage-create-overlay,.wbs-work-create-overlay,.wbs-sheet-centered-header) .sheet-head > .wbs-sheet-save{
+  grid-column:3;grid-row:1;justify-self:end;max-inline-size:100%;overflow-wrap:anywhere;
+}
 
 .wbs-row .wbs-title{font-weight:700;}
 
