@@ -1,4 +1,3 @@
-import { ganttConfig } from './timelineViewOptions.js';
 import { openStageMilestoneSheet, stageMilestoneDiamond } from './stageMilestoneSheet.js';
 import { stageMilestones } from '../../domain/wbs/stageMilestones.js';
 import { captureGanttScroll, restoreGanttScroll } from './timelineStickyHeader.js';
@@ -464,7 +463,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
 }
 
 function renderTimeline(project,items,branchKeys){
-  const content=timelineContent(project,items,{branchKeys,compare:ganttConfig().baseline});
+  const content=timelineContent(project,items,{branchKeys,compare:true});
   content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
