@@ -699,7 +699,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   dates.append(start,end);
   const stopTimeline=documentRef.createElement('div');
   stopTimeline.className='today-stop-timeline';
-  if(interruptionTimeline(documentRef,item,project,stopTimeline)){
+  if(stopReport && interruptionTimeline(documentRef,item,project,stopTimeline)){
     schedule.append(stopTimeline);
   }else if(timing){
     const axis=documentRef.createElement('span');
@@ -730,7 +730,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     addStop.setAttribute('aria-label','ثبت توقف');
     addStop.onclick=event=>{
       event.stopPropagation();
-      openExecutionInterruption(project,item,actor,onChanged,returnToCalendar,{plannedOnly:true});
+      openExecutionInterruption(project,item,actor,onChanged,returnToCalendar);
     };
     reportActions.append(addStop);
   }
