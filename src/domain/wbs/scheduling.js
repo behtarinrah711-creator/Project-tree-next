@@ -454,7 +454,7 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         if(item.scheduleStart || item.scheduleEnd)changes.set(id,{scheduleStart:'',scheduleEnd:''});
       }else range=nominal;
       if(forecast && range){
-        const segments=plannedPauseSegments(item,range,resolve);
+        const {segments}=plannedPauseProjection(item,range,resolve,{includeExecutionStops:true});
         forecast.set(id,segments);
         range={start:range.start,end:segments.at(-1).end};
         if(!nominal || range.start!==nominal.start || range.end!==nominal.end){
@@ -494,11 +494,12 @@ export function resumeDayFromPredecessor(range,lagDays=0,type='FS',duration=1){
   return range.start+dependencyOffset({type,lagDays},range.end-range.start+1,duration);
 }
 
-export function plannedPauseProjection(item,range,lookup){
+export function plannedPauseProjection(item,range,lookup,{includeExecutionStops=false}={}){
   const segments=[], windows=new Map();
   if(!range)return {segments,windows};
   const pauses=(item.executionHistory||[])
-    .filter(entry=>entry?.type==='planned_pause' && entry.multiday)
+    .filter(entry=>entry?.multiday && (entry.type==='planned_pause' ||
+      (includeExecutionStops && entry.type==='execution_obstacle' && (entry.resumedOn || entry.resumeOn))))
     .slice().sort((a,b)=>a.day.localeCompare(b.day));
   let start=range.start,end=range.end;
   for(const pause of pauses){
