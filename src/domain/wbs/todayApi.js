@@ -166,8 +166,6 @@ export const todayApi = {
         return {ok:false,code:baseline?'invalid_resume':'invalid_start'};
       }
       resumeOn=scheduleDate(preview.window.resume);
-      if(entries.some(entry=>entry?.type==='execution_obstacle' && entry.multiday && entry.day<resumeOn
-        && (!entry.resumedOn || entry.resumedOn>start)))return {ok:false,code:'interruption_exists'};
     }
     const reason=String(draft.reason||'').trim(),description=String(draft.description||'').trim();
     const contact=(projectRepository.find(projectId)?.contacts||[]).find(person=>person && !person.trashed && String(person.id)===draft.contactId);
@@ -183,7 +181,8 @@ export const todayApi = {
     if(draft.isDailyReport && contactIds.some(id=>!contacts.some(person=>String(person.id)===id)))return {ok:false,code:'contact_required'};
     if(draft.isDailyReport && !(previous?.reason===reason && previous.reasonId===draft.reasonId) && (!Object.hasOwn(INACTIVE_REASONS,draft.reasonId) || INACTIVE_REASONS[draft.reasonId]!==reason))
       return {ok:false,code:'reason_required'};
-    if(!previous && draft.isDailyReport && (!planned || !range) && (executionInterruption(entity,day) || interruptionReportOf(entity,start)
+    const existingReport=interruptionReportOf(entity,start);
+    if(!previous && draft.isDailyReport && (!planned || !range) && (executionInterruption(entity,day) || (existingReport && !existingReport.resumedOn)
       || entries.some(entry=>entry.isDailyReport && !entry.resumedOn && entry.day>=start && (!planned || entry.day<resumeOn))))
       return {ok:false,code:'interruption_exists'};
     const attributedContacts=planned?[]:contactIds.map(id=>{
