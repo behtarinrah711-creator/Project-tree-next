@@ -1,4 +1,4 @@
-import {interruptionScheduleLookup,jalaliDayNumber,plannedPauseProjection,previewPlannedPause,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
+import {executionObstacleWindow,interruptionScheduleLookup,jalaliDayNumber,plannedPauseProjection,previewPlannedPause,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
 import {appendReportPhotos} from './dailyExecutionReport.js';
 import {openSearchPicker} from '../../ui/searchPickerAdapter.js';
 import {openNumpadGeneric} from '../../ui/numpad.js';
@@ -31,10 +31,9 @@ export function interruptionTimeline(documentRef,item,project,container,{draft,l
   const pauses=[...projection.windows].map(([,window])=>({start:window.stop,end:window.resume,type:'allowed'}));
   for(const entry of entries){
     if(entry?.type!=='execution_obstacle')continue;
-    const start=jalaliDayNumber(entry.day);
-    const resume=jalaliDayNumber(entry.resumedOn||entry.resumeOn);
-    if(start!==null && (entry!==draft || resume>start)){
-      pauses.push({start,end:resume??(entry.multiday?end+1:start+1),type:'unallowed'});
+    const window=executionObstacleWindow(entry);
+    if(window && window.end>window.start && (entry!==draft || Number.isFinite(window.end))){
+      pauses.push({start:window.start,end:Math.min(window.end,end+1),type:'unallowed'});
     }
   }
   if(!live && !pauses.length)return false;
