@@ -125,8 +125,11 @@ export class ProjectItemRepository{
 
   reorder(projectId,itemId,orderedIds,parentId=null){
     const reorderList=list=>{
-      const rank=new Map(orderedIds.map((id,index)=>[String(id),index]));
-      return [...(list||[])].sort((a,b)=>(rank.get(String(a.id))??Number.MAX_SAFE_INTEGER)-(rank.get(String(b.id))??Number.MAX_SAFE_INTEGER));
+      const items=new Map((list||[]).map(item=>[String(item.id),item]));
+      const ids=[...new Set(orderedIds.map(String))].filter(id=>items.has(id));
+      const selected=new Set(ids);
+      let index=0;
+      return (list||[]).map(item=>selected.has(String(item.id))?items.get(ids[index++]):item);
     };
     if(!parentId) {
       const tasks=this.list(projectId);

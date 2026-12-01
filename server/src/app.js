@@ -117,7 +117,7 @@ export function canMutateSharedProject(permissions){
     || ['contracts','people','activities'].some(key=>['edit','create','full'].includes(modulePermissions(permissions)?.[key]));
 }
 
-function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false){
+function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,allowOrder=false,allowBaseline=false){
   const incomingById=new Map(incomingItems.filter(Boolean).map(item=>[String(item.id),item]));
   const merged=currentItems.filter(Boolean).map(current=>{
     const incoming=incomingById.get(String(current.id));
@@ -127,11 +127,21 @@ function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false)
     return {
       ...current,
       ...incoming,
-      subtasks:mergeTaskCollection(current.subtasks,incoming.subtasks,allowDelete),
-      workTasks:mergeTaskCollection(current.workTasks,incoming.workTasks,allowDelete),
+      ...(!allowOrder && Object.hasOwn(incoming,'sortOrder') && {sortOrder:current.sortOrder}),
+      ...(!allowBaseline && (Object.hasOwn(incoming,'baselineStart') || Object.hasOwn(incoming,'baselineEnd'))
+        && {baselineStart:current.baselineStart,baselineEnd:current.baselineEnd}),
+      subtasks:mergeTaskCollection(current.subtasks,incoming.subtasks,allowDelete,allowOrder,allowBaseline),
+      workTasks:mergeTaskCollection(current.workTasks,incoming.workTasks,allowDelete,allowOrder,allowBaseline),
     };
   }).filter(Boolean);
-  return [...merged,...incomingById.values()];
+  const combined=[...merged,...incomingById.values()];
+  if(!allowOrder)return combined;
+  const existing=new Map(combined.map(item=>[String(item.id),item]));
+  const ordered=[...new Set(incomingItems.filter(Boolean).map(item=>String(item.id)))]
+    .filter(id=>existing.has(id) && !existing.get(id).trashed);
+  const selected=new Set(ordered);
+  let index=0;
+  return combined.map(item=>selected.has(String(item.id))?existing.get(ordered[index++]):item);
 }
 
 function mergeMemberContracts(current,incoming,tasks,permissions,actor=null){
@@ -239,13 +249,18 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
   if(!modules) return Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)
     ? {...incoming,standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)} : incoming;
   const costline = canWriteProjectCostline(permissions);
+  const allowBaseline = ['edit','create','full'].includes(modules['planning:timeline']);
   const tasks=mergeTaskCollection(
     Array.isArray(current?.tasks)?current.tasks:[],
     Array.isArray(incoming?.tasks)?incoming.tasks:[],
     canDeleteProjectTasks(permissions),
+    ['edit','create','full'].includes(modules['planning:tree']),
+    allowBaseline,
   );
   return {
     ...current,
+    ...(allowBaseline && incoming?.baselineSetAt
+      ? {baselineFinish:incoming.baselineFinish,baselineSetAt:incoming.baselineSetAt} : {}),
     tasks,
     ...(Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)?{standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)}:{}),
     ...Object.fromEntries([['contacts','people'],['activityTemplates','activities']]

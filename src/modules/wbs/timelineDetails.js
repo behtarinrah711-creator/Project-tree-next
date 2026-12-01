@@ -132,7 +132,7 @@ function paintTodayIndicator(gantt, documentRef){
 function paintBaselineIndicator(gantt, documentRef){
   gantt.querySelectorAll('.wbs-gantt-baseline-line,.wbs-gantt-baseline-label,.wbs-gantt-baseline-mark').forEach(node => node.remove());
   const domain = timelineDomainFromSignature(gantt.dataset.timescaleSignature);
-  const baseline = Number(gantt.dataset.baselineDay);
+  const baseline = Number(gantt.dataset.baselineDay || NaN);
   if(!domain || !Number.isFinite(baseline) || baseline < domain.start || baseline >= domain.endExclusive) return;
   const headerCanvas = gantt.querySelector('.wbs-gantt-scale-header-canvas');
   const headerX = todayX(headerCanvas, domain, baseline);
@@ -145,7 +145,7 @@ function paintBaselineIndicator(gantt, documentRef){
     const labelX = clamp(headerX + 4, 0, Math.max(0, width - labelWidth));
     const foreign = svgElement(documentRef, 'foreignObject', { class:'wbs-gantt-baseline-label', x:labelX, y:2, width:labelWidth, height:14 });
     const label = documentRef.createElement('div');
-    label.textContent = 'بیس‌لاین';
+    label.textContent = 'پایان مصوب';
     foreign.appendChild(label);
     headerCanvas.appendChild(foreign);
     headerCanvas.appendChild(svgElement(documentRef, 'polygon', {
@@ -186,7 +186,7 @@ export function applyTimelineDetails(gantt, entries, documentRef = document){
   }, 0);
   const domain = timelineDomainFromSignature(gantt.dataset.timescaleSignature); const today = localTodayDayNumber(); const shouldShowToday = domain && today >= domain.start && today < domain.endExclusive;
   const todayReady = shouldShowToday ? Boolean(gantt.querySelector('.wbs-gantt-today-line')) : !gantt.querySelector('.wbs-gantt-today-line');
-  const shouldShowBaseline = Number.isFinite(Number(gantt.dataset.baselineDay));
+  const shouldShowBaseline = Number.isFinite(Number(gantt.dataset.baselineDay || NaN));
   const baselineReady = shouldShowBaseline ? Boolean(gantt.querySelector('.wbs-gantt-baseline-line')) : !gantt.querySelector('.wbs-gantt-baseline-line');
   if(gantt.dataset.timelineDetailsSignature === signature && gantt.querySelectorAll('.wbs-gantt-detail').length === expectedDetails && todayReady && baselineReady) return;
   separatorRows(gantt, entries);

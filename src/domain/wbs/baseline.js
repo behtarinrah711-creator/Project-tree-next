@@ -8,21 +8,22 @@ function jalaliFromDay(day){
   return `${j.jy}/${pad(j.jm)}/${pad(j.jd)}`;
 }
 
-function stampItem(item){
+function stampItem(item, at){
   if(!item || item.trashed) return item;
   const next = { ...item };
   if(item.scheduleStart && item.scheduleEnd){
     next.baselineStart = item.scheduleStart;
     next.baselineEnd = item.scheduleEnd;
+    next.updatedAt = at;
   }
   if(Array.isArray(item.workTasks)){
     next.workTasks = item.workTasks.map(task => (
       task && !task.trashed && task.scheduleStart && task.scheduleEnd
-        ? { ...task, baselineStart:task.scheduleStart, baselineEnd:task.scheduleEnd }
+        ? { ...task, baselineStart:task.scheduleStart, baselineEnd:task.scheduleEnd, updatedAt:at }
         : task
     ));
   }
-  if(Array.isArray(item.subtasks)) next.subtasks = item.subtasks.map(stampItem);
+  if(Array.isArray(item.subtasks)) next.subtasks = item.subtasks.map(child=>stampItem(child,at));
   return next;
 }
 
@@ -30,13 +31,14 @@ function stampItem(item){
 export function captureBaseline(project){
   const analysis = projectScheduleAnalysis(project);
   if(!Number.isFinite(analysis.calculatedFinish)) return { ok:false, code:'empty' };
+  const at=Date.now();
   return {
     ok:true,
     project:{
       ...project,
-      tasks:(project.tasks || []).map(stampItem),
+      tasks:(project.tasks || []).map(item=>stampItem(item,at)),
       baselineFinish:jalaliFromDay(analysis.calculatedFinish),
-      baselineSetAt:Date.now(),
+      baselineSetAt:at,
     },
   };
 }

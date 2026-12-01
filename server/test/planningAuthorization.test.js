@@ -248,3 +248,13 @@ test('standalone work follows execution permission and stays out of planning',()
   assert.deepEqual(create.standaloneWorks,incoming.standaloneWorks);
   assert.deepEqual(create.tasks,[]);
 });
+
+test('saving tree order preserves unseen siblings and requires tree write access', () => {
+  const project=ids=>({tasks:[{id:'work',workTasks:ids.map(id=>({id}))}]});
+  const before=project(['a','unseen','b','c']);
+  const incoming=project(['c','a','b']);
+  const order=payload=>payload.tasks[0].workTasks.map(task=>task.id);
+  const permissions=level=>({modules:{'planning:tree':level,'execution:today':'edit'}});
+  assert.deepEqual(order(mergeSharedProjectPayload(before,incoming,permissions('edit'))),['c','unseen','a','b']);
+  assert.deepEqual(order(mergeSharedProjectPayload(before,incoming,permissions('view'))),order(before));
+});

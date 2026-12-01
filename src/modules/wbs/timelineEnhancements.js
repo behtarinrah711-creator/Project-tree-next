@@ -7,7 +7,7 @@ import { applyTimelineDependencies } from './timelineDependencies.js';
 import { applyTimelineStickyHeader } from './timelineStickyHeader.js';
 import { ensureViewToolbar } from './viewToolbar.js';
 import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
-import { actualProgress, baselineFinishDay, plannedProgressOf, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { actualProgress, baselineFinishDay, jalaliDayNumber, plannedProgressOf, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { ganttConfig } from './timelineViewOptions.js';
 import { applyTimelineCpm } from './timelineCpm.js';
 
@@ -140,9 +140,21 @@ function yearStart(day){
   return dayFromJalali(j.jy, 1, 1);
 }
 
+function baselineRange(item){
+  if(item?.trashed || !item)return null;
+  const children=[...(item.subtasks||[]),...(item.workTasks||[])].map(baselineRange).filter(Boolean);
+  if(children.length){
+    return {start:Math.min(...children.map(range=>range.start)),end:Math.max(...children.map(range=>range.end))};
+  }
+  const start=jalaliDayNumber(item.baselineStart), end=jalaliDayNumber(item.baselineEnd);
+  return start!==null && end!==null && end>=start?{start,end}:null;
+}
+
 function rawTimelineRange(entries, baselineDay = null){
-  const scheduled = entries.filter(entry => entry.range);
-  const points = scheduled.flatMap(entry => [entry.range.start, entry.range.end, entry.item.due].filter(Number.isFinite));
+  const points = entries.flatMap(entry => [
+    entry.range?.start,entry.range?.end,entry.item.due,entry.baseline?.start,entry.baseline?.end,
+    ...(entry.segments||[]).flatMap(segment=>[segment.start,segment.end]),
+  ].filter(Number.isFinite));
   if(Number.isFinite(baselineDay)) points.push(baselineDay);
   if(points.length){
     return { start:Math.min(...points), end:Math.max(...points) };
@@ -247,10 +259,10 @@ function colorClass(item){
 }
 
 function restoreRowAction(line){
-  const action = line.querySelector('.wbs-gantt-bar,.wbs-gantt-unscheduled');
-  if(action && action.parentElement !== line) line.appendChild(action);
+  const actions = [...line.querySelectorAll('.wbs-gantt-bar,.wbs-gantt-unscheduled')];
+  for(const action of actions)if(action.parentElement!==line)line.appendChild(action);
   line.querySelector('.wbs-gantt-scale-canvas')?.remove();
-  return action;
+  return actions;
 }
 
 function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth){
@@ -269,44 +281,61 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
     const x = (bucket.start - domain.start) * dayWidth;
     svg.appendChild(svgElement(documentRef, 'line', { class:'wbs-gantt-scale-gridline', x1:x, x2:x, y1:0, y2:rowHeight }));
   });
-  const action = restoreRowAction(line);
-  if(!action) return svg;
-  if(entry.range && action.classList.contains('wbs-gantt-bar')){
-    action.classList.remove('wbs-gantt-color-stage','wbs-gantt-color-1','wbs-gantt-color-2','wbs-gantt-color-3','wbs-gantt-color-4','wbs-gantt-color-5','wbs-gantt-color-6','wbs-gantt-color-7','wbs-gantt-color-default');
-    action.classList.add(colorClass(entry.item));
-    const x = Math.max(0, (entry.range.start - domain.start) * dayWidth);
-    const naturalWidth = (entry.range.end - entry.range.start + 1) * dayWidth;
-    const milestone=entry.item.kind==='milestone';
-    const width = milestone?16:Math.max(8, Math.min(canvasWidth - x, naturalWidth));
-    const stage = isStage(entry.item);
-    const height = milestone?16:stage?10:20;
-    const y = (rowHeight - height) / 2;
-    if(Number.isFinite(entry.item.due) && entry.item.due!==entry.range.start){
-      const dueX=Math.max(0,Math.min(canvasWidth-1,(entry.item.due-domain.start)*dayWidth));
-      const due=svgElement(documentRef,'line',{class:'wbs-gantt-milestone-due',x1:dueX,x2:dueX,y1:8,y2:rowHeight-8});
-      const title=svgElement(documentRef,'title');
-      title.textContent='موعد: '+entry.item.dueDate;
-      due.append(title);
-      svg.append(due);
-    }
-    const foreign = svgElement(documentRef, 'foreignObject', { x:milestone?Math.max(0,x-8):x, y, width, height });
-    foreign.setAttribute('class', 'wbs-gantt-scale-foreign');
-    foreign.appendChild(action);
-    svg.appendChild(foreign);
-  }else if(action.classList.contains('wbs-gantt-unscheduled')){
-    const width = 78;
-    const height = 26;
-    const foreign = svgElement(documentRef, 'foreignObject', { x:8, y:(rowHeight - height) / 2, width, height });
-    foreign.setAttribute('class', 'wbs-gantt-scale-foreign is-unscheduled');
-    foreign.appendChild(action);
-    svg.appendChild(foreign);
+  if(entry.baseline){
+    const baseline=svgElement(documentRef,'rect',{
+      x:(entry.baseline.start-domain.start)*dayWidth,y:35,
+      width:(entry.baseline.end-entry.baseline.start+1)*dayWidth,height:6,rx:3,fill:'#9098a3',
+    });
+    const title=svgElement(documentRef,'title');
+    title.textContent='برنامهٔ مصوب';
+    baseline.appendChild(title);
+    svg.appendChild(baseline);
   }
+  const actions=restoreRowAction(line);
+  actions.forEach((action,index)=>{
+
+    if(entry.range && action.classList.contains('wbs-gantt-bar')){
+      action.classList.remove('wbs-gantt-color-stage','wbs-gantt-color-1','wbs-gantt-color-2','wbs-gantt-color-3','wbs-gantt-color-4','wbs-gantt-color-5','wbs-gantt-color-6','wbs-gantt-color-7','wbs-gantt-color-default');
+      action.classList.add(colorClass(entry.item));
+      action.classList.toggle('wbs-gantt-color-forecast',!!entry.baseline && entry.item.kind!=='milestone');
+      const range=entry.segments?.[index]||entry.range;
+      const x = Math.max(0, (range.start - domain.start) * dayWidth);
+      const naturalWidth = (range.end - range.start + 1) * dayWidth;
+      const milestone=entry.item.kind==='milestone';
+      const width = milestone?16:Math.max(8, Math.min(canvasWidth - x, naturalWidth));
+      const stage = isStage(entry.item);
+      const height = milestone?16:stage?10:20;
+      const y = ((entry.baseline?36:rowHeight) - height) / 2;
+      if(Number.isFinite(entry.item.due) && entry.item.due!==entry.range.start){
+        const dueX=Math.max(0,Math.min(canvasWidth-1,(entry.item.due-domain.start)*dayWidth));
+        const due=svgElement(documentRef,'line',{class:'wbs-gantt-milestone-due',x1:dueX,x2:dueX,y1:8,y2:rowHeight-8});
+        const title=svgElement(documentRef,'title');
+        title.textContent='موعد: '+entry.item.dueDate;
+        due.append(title);
+        svg.append(due);
+      }
+      const foreign = svgElement(documentRef, 'foreignObject', { x:milestone?Math.max(0,x-8):x, y, width, height });
+      foreign.setAttribute('class', 'wbs-gantt-scale-foreign');
+      foreign.appendChild(action);
+      svg.appendChild(foreign);
+    }else if(action.classList.contains('wbs-gantt-unscheduled')){
+      const width = 78;
+      const height = 26;
+      const foreign = svgElement(documentRef, 'foreignObject', { x:8, y:(rowHeight - height) / 2, width, height });
+      foreign.setAttribute('class', 'wbs-gantt-scale-foreign is-unscheduled');
+      foreign.appendChild(action);
+      svg.appendChild(foreign);
+    }
+  });
   return svg;
 }
 
 function scaleSignature(entries, domain, scale, lines){
   const rowShape = lines.map(line => line.classList.contains('is-two-line') ? '2' : '1').join('');
-  const ranges = entries.map(entry => entry.range ? `${entry.item.id}:${entry.range.start}-${entry.range.end}-${entry.item.due??''}` : `${entry.item.id}:x`).join('|');
+  const ranges = JSON.stringify(entries.map(({item,range,baseline,segments})=>[
+    item.id,range?.start,range?.end,item.due,baseline?.start,baseline?.end,
+    segments?.map(segment=>[segment.start,segment.end]),
+  ]));
   return `${scale.id}:${domain.start}:${domain.endExclusive}:${rowShape}:${ranges}`;
 }
 
@@ -416,7 +445,9 @@ function enhance(windowRef, documentRef){
   syncRowHeights(gantt);
   const baselineDay = config.baseline ? baselineFinishDay(project) : null;
   gantt.dataset.baselineDay = Number.isFinite(baselineDay) ? String(baselineDay) : '';
-  paintScaleGeometry(gantt, entries, documentRef, baselineDay);
+  paintScaleGeometry(gantt, config.baseline
+    ? entries.map(entry=>({...entry,baseline:baselineRange(entry.item)}))
+    : entries, documentRef, baselineDay);
   paintProgress(gantt, entries);
   applyTimelineDetails(gantt, entries, documentRef);
   applyTimelineStickyHeader(gantt, windowRef, documentRef);
