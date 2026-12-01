@@ -2198,7 +2198,6 @@ textarea.contract-project-item-input{
 .contract-workflow-panel .contract-rejection-reason,.contract-history-entry.is-rejected{background:#fff0f0;color:var(--danger,#b23b3b)}
 .contract-workflow-panel .contract-rejection-reason{padding:8px 10px;border-radius:6px}
 
-.stpl-row.stpl-custom-content{display:block}
 .statement-payment-account-card{position:relative;min-width:0;margin-block:8px;padding:8px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);text-align:start;font-size:1rem}
 .statement-payment-account-card .contract-financial-table{margin:0;width:100%;table-layout:auto}
 .statement-payment-account-card td{overflow-wrap:anywhere}

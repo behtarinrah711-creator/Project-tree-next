@@ -143,3 +143,5 @@
 .stpl-row-disabled .stpl-name,.stpl-row-disabled .stpl-star{color:#9ca3af;}
 .stpl-row-detail{font-size:.85em;font-weight:400;color:var(--text-dim);overflow-wrap:anywhere;}
 .stpl-disabled-reason{font-size:12px;line-height:1.7;font-weight:400;color:var(--text-dim);margin-top:4px;}
+
+.stpl-row.stpl-custom-content{display:block}
