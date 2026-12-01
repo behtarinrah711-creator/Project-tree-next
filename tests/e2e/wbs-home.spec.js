@@ -519,3 +519,33 @@ for (const stageMode of ['none', 'single', 'multiple']) {
     }
   });
 }
+
+test('Gantt comparison requires a baseline and keeps Expand accessible', async ({page})=>{
+  await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+  const toolbar=page.locator('.wbs-timeline-view-header');
+  const compare=toolbar.getByRole('button',{name:'مقایسه با برنامهٔ مصوب'});
+  const expand=toolbar.locator('.wbs-tree-toggle');
+  const gantt=page.locator('.wbs-gantt');
+  const baselineBars=gantt.locator('.wbs-gantt-baseline-bar');
+  await expect(expand).toBeInViewport();
+  await expect(compare).toHaveAttribute('aria-pressed','false');
+  const signature=await gantt.getAttribute('data-timescale-signature');
+  const dialog=page.waitForEvent('dialog');
+  const click=compare.click();
+  const warning=await dialog;
+  expect(warning.message()).toContain('شما برنامه مبنایی جهت مقایسه نداری');
+  await warning.accept();
+  await click;
+  await expect(gantt).toHaveAttribute('data-timescale-signature',signature);
+  await expect(baselineBars).toHaveCount(0);
+
+  await toolbar.getByRole('button',{name:'ثبت بیس‌لاین'}).click();
+  await expect(compare).toHaveAttribute('aria-pressed','true');
+  await expect(compare).toHaveCSS('background-color','rgb(47, 42, 36)');
+  await expect(baselineBars.first()).toBeVisible();
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-pressed','false');
+  await expect(baselineBars).toHaveCount(0);
+  await expand.click();
+  await expect(expand).toHaveAttribute('aria-pressed','true');
+});

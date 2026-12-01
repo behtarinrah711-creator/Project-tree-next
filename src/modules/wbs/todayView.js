@@ -560,7 +560,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const current=dailyExecutionStatus(entity,today);
   const status=current.reasonId==='officialHoliday'?'holiday':current.status;
   const activeStop=executionInterruption(entity,today);
-  const stopReport=interruptionReportOf(entity,today)||activeStop;
+  const stopReport=activeStop||interruptionReportOf(entity,today);
   const reportBlocked=!!stopReport && stopReport.resumedOn!==today;
   const saved=!!todayReportOf(entity,today);
   const canEditToday=!approval && today===tehranTodayJalali() && canWriteProjectModule(project.id,'execution:today');
@@ -609,12 +609,12 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
             openExecutionInterruption(project,item,actor,onChanged,returnToCalendar,{editing:stopReport});
           };
         }
-        if(!activeStop)return;
+        if(stopReport.resumedOn || (!activeStop && stopReport.type!=='planned_pause'))return;
         const resume=linkButton(documentRef,'wbs-input','ازسرگیری کار');
         const feedback=documentRef.createElement('p');
         feedback.setAttribute('role','alert');
         resume.onclick=()=>{
-          const result=todayApi.saveInterruption(project.id,refOf(item),{id:activeStop.id,resume:true},actor);
+          const result=todayApi.saveInterruption(project.id,refOf(item),{id:stopReport.id,resume:true},actor);
           if(!result.ok){
             feedback.textContent=result.code==='resume_predecessor_pending'
               ?({missing:'پیش‌نیاز شروع مجدد در پروژه پیدا نشد. توقف را ویرایش کنید.',
