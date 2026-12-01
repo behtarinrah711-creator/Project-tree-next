@@ -627,13 +627,25 @@ function statementPreviewContent(project,contract,record,signature=null){
     const details=table(note?[['توضیحات',note]]:[]);
     const remainingWork=basis===null?null:Math.max(0,basis-cumulative);
     const priorRemaining=Math.max(0,priorNet-priorPaid);
+    const priorApprovedNet=priorNet+sum(previousWork,item=>item.netAmount==null?0:
+      (Number(item.advanceDeduction)||0)+(Number(item.onAccountDeduction)||0));
+    const priorReceipts=sum(statementsFor(project,contract.id).filter(item=>item.id!==record.id),item=>{
+      const payments=item.payments||[];
+      const datedReceipts=sum(payments,payment=>payment.at && record.createdAt
+        ? (Number(payment.at)<Number(record.createdAt)?payment.amount:0)
+        : (order(item,record)<0?payment.amount:0));
+      const legacyReceipts=order(item,record)<0
+        ? Math.max(0,(Number(item.paidAmount)||0)-sum(payments,payment=>payment.amount))
+        : 0;
+      return datedReceipts+legacyReceipts;
+    });
     const totals=table([
       [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',summaryMoney(basis)],
       ['کارکرد تأییدشدهٔ دوره‌های قبل',summaryMoney(priorGross)],
       ['کارکرد این دوره',summaryMoney(currentWork)],
       ['کارکرد تجمیعی تا این صورت‌وضعیت',summaryMoney(cumulative)],
-      ['خالص تأییدشدهٔ دوره‌های قبل',summaryMoney(priorNet)],
-      ['مبلغ واریزشده بابت دوره‌های قبل',summaryMoney(priorPaid)],
+      ['خالص تأییدشدهٔ دوره‌های قبل',summaryMoney(priorApprovedNet)],
+      ['مبلغ واریزشده بابت دوره‌های قبل',summaryMoney(priorReceipts)],
       ['حسن انجام کار کسرشده در دوره‌های قبل',summaryMoney(retainedBefore)],
       ['حسن انجام کار آزادشده تا این صورت‌وضعیت',summaryMoney(released)],
       ...(remainingWork!==0?[['ماندهٔ کارکرد قرارداد',summaryMoney(remainingWork)]]:[]),
