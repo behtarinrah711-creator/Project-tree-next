@@ -544,7 +544,25 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           root.appendChild(remove);
         }
       }
-      if(editing)root.append(renderWorkFormHistory(documentRef,task));
+      if(editing){
+        const interruptions=(task.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle','start_delayed'].includes(event?.type));
+        if(interruptions.length){
+          const details=documentRef.createElement('details');
+          const summary=documentRef.createElement('summary');
+          summary.textContent='توقف‌ها و دلایل تأخیر';
+          details.append(summary);
+          for(const event of interruptions){
+            const row=documentRef.createElement('p');
+            const type=event.type==='planned_pause'?'توقف مجاز':event.type==='execution_obstacle'?'توقف غیرمجاز':'تأخیر شروع';
+            row.textContent=[type,event.day,event.reason,event.description,
+              event.resumedOn?'ازسرگیری '+event.resumedOn:event.resumeOn?'ادامهٔ برنامه‌ریزی‌شده '+event.resumeOn:'']
+              .filter(Boolean).join(' · ');
+            details.append(row);
+          }
+          root.append(details);
+        }
+        root.append(renderWorkFormHistory(documentRef,task));
+      }
     },
     onSave(root){
       if(saving)return false;
