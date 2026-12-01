@@ -216,6 +216,23 @@ function createOrderButton(documentRef){
 }
 
 
+function createBaselineComparisonButton(documentRef){
+  const button = documentRef.createElement('button');
+  button.type = 'button';
+  button.className = 'wbs-gantt-header-tool wbs-gantt-baseline-compare';
+  button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
+  button.innerHTML = materialIconMarkup(LEVEL_ICON);
+  button.addEventListener('click', () => {
+    if(!activeProject()?.baselineFinish){
+      window.alert('ابتدا برنامهٔ مبنا را ثبت کنید.');
+      return;
+    }
+    setGanttConfig('baseline', !ganttConfig().baseline);
+    refreshWbs();
+  });
+  return button;
+}
+
 function createBaselineButton(documentRef){
   const button = documentRef.createElement('button');
   button.type = 'button';
@@ -282,6 +299,14 @@ export function ensureViewToolbar(root, viewId){
   let baseline = root.querySelector('.wbs-gantt-baseline-set');
   if(!baseline && timelineByElement.get(gantt)?.canCaptureBaseline) baseline = createBaselineButton(root.ownerDocument);
 
+  const compare = root.querySelector('.wbs-gantt-baseline-compare')
+    || createBaselineComparisonButton(root.ownerDocument);
+  const showingBaseline = Boolean(project?.baselineFinish && ganttConfig().baseline);
+  if(compare.getAttribute('aria-pressed') !== String(showingBaseline)){
+    compare.setAttribute('aria-pressed', String(showingBaseline));
+  }
+  compare.title = 'مقایسه با برنامهٔ مصوب';
+
   let order = root.querySelector('.wbs-gantt-order-toggle');
   if(!order) order = createOrderButton(root.ownerDocument);
 
@@ -294,7 +319,7 @@ export function ensureViewToolbar(root, viewId){
   // Keep toolbar setup idempotent. Timeline enhancement is driven by a
   // MutationObserver; replacing/re-appending the same controls on every pass
   // would create a self-sustaining mutation loop and keep the Gantt unstable.
-  [timescale, baseline, levelWrap, configWrap, order, expand].filter(Boolean).forEach(control => {
+  [timescale, baseline, compare, levelWrap, configWrap, order, expand].filter(Boolean).forEach(control => {
     if(control.parentElement !== actions) actions.appendChild(control);
   });
 
