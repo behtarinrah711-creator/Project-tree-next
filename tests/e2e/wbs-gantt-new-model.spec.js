@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 
 for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
   test(`Gantt settings render final works under new stages in ${mode}`,async ({page})=>{
+    await page.clock.setFixedTime(new Date('2026-09-15T09:00:00Z'));
     await page.addInitScript(({mode,depth})=>{
       let leaf={id:'leaf',kind:mode==='multiple'?'stage':'work',text:'مرحله نهایی',subtasks:[],workTasks:[
         {id:'source',workId:'leaf',title:'خرید کابل',type:'',weight:1,progress:100,completed:true,scheduleStart:'1405/06/20',scheduleEnd:'1405/06/22',amount:100},
@@ -20,15 +21,18 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
         page.locator('.wbs-gantt-order-toggle'),
         page.locator('.wbs-tree-toggle'),
       ];
-      const x=[];
+      const boxes=[];
       for(const control of controls){
         await expect(control).toBeVisible();
         await control.scrollIntoViewIfNeeded();
         const box=await control.boundingBox();
         expect(box).not.toBeNull();
-        x.push(box.x);
+        boxes.push(box);
       }
-      expect(x).toEqual([...x].sort((a,b)=>a-b));
+      for(let index=1;index<boxes.length;index++){
+        const previous=boxes[index-1], current=boxes[index];
+        expect(current.y>=previous.y+previous.height-1 || current.x>=previous.x+previous.width-1).toBe(true);
+      }
       for(const [control, menu] of [
         [controls[1], page.locator('#wbsGanttLevelMenu')],
         [controls[2], page.locator('#wbsGanttConfigMenu')],
@@ -47,7 +51,11 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
     await expect(target.locator('.wbs-gantt-detail-date.is-start')).toHaveText('۶/۲۳');
     await expect(target.locator('.wbs-gantt-detail-date.is-finish')).toHaveText('۶/۲۵');
     await expect(target.locator('.wbs-gantt-detail-actual')).toHaveText('٪۵۰');
-    await expect(target.locator('.wbs-gantt-planned-marker')).toBeVisible();
+    const marker=target.locator('.wbs-gantt-planned-marker');
+    await expect(marker).toBeVisible();
+    const markerX=Number((await marker.getAttribute('points')).split(',')[0]);
+    const todayX=Number(await target.locator('.wbs-gantt-today-line').getAttribute('x1'));
+    expect(markerX).toBeCloseTo(todayX,4);
     await expect(page.locator('.wbs-gantt-line')).toHaveCount(depth+3);
     const configure=page.getByRole('button',{name:'کانفیگور نمودار گانت'});
     await configure.click();
