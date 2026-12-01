@@ -1,6 +1,6 @@
 import { projectContext } from '../../core/projectContext.js';
 import { projectRepository } from '../../data/projectRepository.js';
-import { captureBaseline } from '../../domain/wbs/baseline.js';
+import { captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import {
   advanceExpansionLevel,
@@ -132,7 +132,7 @@ function createConfigTool(documentRef, root){
       title.textContent = 'نمایش در نمودار';
       menu.appendChild(title);
       const state = ganttConfig();
-      const hasBaseline = Boolean(activeProject()?.baselineFinish);
+      const hasBaseline = hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries);
       CONFIG_ITEMS.forEach(([key, label]) => {
         menu.appendChild(checkboxRow(documentRef, label, state[key], checked => {
           setGanttConfig(key, checked);
@@ -216,15 +216,15 @@ function createOrderButton(documentRef){
 }
 
 
-function createBaselineComparisonButton(documentRef){
+function createBaselineComparisonButton(documentRef, root){
   const button = documentRef.createElement('button');
   button.type = 'button';
   button.className = 'wbs-gantt-header-tool wbs-gantt-baseline-compare';
   button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
-  button.textContent = 'مقایسه';
+  button.innerHTML = `${materialIconMarkup(WBS_ORDER_ICON)}<span>مقایسه</span>`;
   button.addEventListener('click', () => {
-    if(!activeProject()?.baselineFinish){
-      window.alert('ابتدا برنامهٔ مبنا را ثبت کنید.');
+    if(!hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries)){
+      window.alert('شما برنامه مبنایی جهت مقایسه نداری.');
       return;
     }
     setGanttConfig('baseline', !ganttConfig().baseline);
@@ -300,8 +300,8 @@ export function ensureViewToolbar(root, viewId){
   if(!baseline && timelineByElement.get(gantt)?.canCaptureBaseline) baseline = createBaselineButton(root.ownerDocument);
 
   const compare = root.querySelector('.wbs-gantt-baseline-compare')
-    || createBaselineComparisonButton(root.ownerDocument);
-  const showingBaseline = Boolean(project?.baselineFinish && ganttConfig().baseline);
+    || createBaselineComparisonButton(root.ownerDocument, root);
+  const showingBaseline = ganttConfig().baseline && hasComparableBaseline(timelineByElement.get(gantt)?.entries);
   if(compare.getAttribute('aria-pressed') !== String(showingBaseline)){
     compare.setAttribute('aria-pressed', String(showingBaseline));
   }
