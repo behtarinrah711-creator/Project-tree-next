@@ -8,7 +8,7 @@ import { applyTimelineDependencies } from './timelineDependencies.js';
 import { applyTimelineStickyHeader } from './timelineStickyHeader.js';
 import { ensureViewToolbar } from './viewToolbar.js';
 import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
-import { actualProgress, baselineFinishDay, jalaliDayNumber, plannedProgressOf, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { actualProgress, baselineFinishDay, jalaliDayNumber, plannedProgressOf, scheduleRangeOf, tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { ganttConfig } from './timelineViewOptions.js';
 import { applyTimelineCpm } from './timelineCpm.js';
 
@@ -390,7 +390,15 @@ function paintProgress(gantt, entries){
     const progress = displayedProgress(entry.item);
     const progressText = formatProgress(progress);
     bar.dataset.progress = String(progress);
-    const planned = plannedProgressOf(entry.item);
+    const segments=entry.segments;
+    let planned=plannedProgressOf(entry.item);
+    if(segments?.length){
+      const today=tehranTodayDayNumber();
+      const total=segments.reduce((sum,segment)=>sum+segment.end-segment.start+1,0);
+      const elapsed=segments.reduce((sum,segment)=>sum+
+        Math.max(0,Math.min(today,segment.end+1)-segment.start),0);
+      planned=total>0?100*elapsed/total:null;
+    }
     bar.dataset.planned = planned === null ? '' : String(planned);
     bar.setAttribute('aria-label', `${entry.item.text || ''}، پیشرفت ${faNumber(progress)} درصد`);
 
