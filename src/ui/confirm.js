@@ -2,11 +2,14 @@
 let confirmCallback = null;
 let installed = false;
 
-export function openConfirm(text, onOk, okLabel, { documentRef = document, cancelLabel = 'انصراف' } = {}){
+export function openConfirm(text, onOk, okLabel, { documentRef = document, cancelLabel = 'انصراف', content = null } = {}){
   const textEl = documentRef.getElementById('confirmText');
   const okBtn = documentRef.getElementById('confirmOkBtn');
   const overlay = documentRef.getElementById('confirmOverlay');
-  if(textEl) textEl.textContent = text;
+  if(textEl){
+    textEl.textContent = text;
+    if(content)textEl.append(content);
+  }
   const cancelBtn = documentRef.getElementById('confirmCancelBtn');
   if(cancelBtn) cancelBtn.textContent = cancelLabel;
   if(okBtn) okBtn.textContent = okLabel || 'تایید';
