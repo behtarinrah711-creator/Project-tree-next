@@ -319,7 +319,7 @@ function previousExecutionDays(documentRef,item,day,refresh,editContext){
       }
       for(const entry of events.filter(value=>value.day===date)){
         const label=entry.type==='planned_pause'?'انتظار':entry.type==='execution_obstacle'?(entry.multiday?'متوقف':'مانع اجرا'):DAILY_EXECUTION_LABELS[entry.status];
-        section.append(detailRow(documentRef,label,[entry.reason,entry.description,entry.resumeOn?formatDate(entry.resumeOn):''].filter(Boolean).join(' · ')));
+        section.append(detailRow(documentRef,label,[entry.reason,entry.description,entry.resumedOn?'ازسرگیری '+formatDate(entry.resumedOn):entry.resumeOn?'ادامهٔ برنامه‌ریزی‌شده '+formatDate(entry.resumeOn):''].filter(Boolean).join(' · ')));
         appendReportPhotos(section,entry.photos);
       }
       const notes=comments.filter(comment=>executionReportDay(comment)===date);
@@ -560,7 +560,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const current=dailyExecutionStatus(entity,today);
   const status=current.reasonId==='officialHoliday'?'holiday':current.status;
   const activeStop=executionInterruption(entity,today);
-  const stopReport=activeStop||interruptionReportOf(entity,today);
+  const dayStop=interruptionReportOf(entity,today);
+  const stopReport=activeStop||(dayStop && !dayStop.resumedOn ? dayStop : null);
   const reportBlocked=!!stopReport && stopReport.resumedOn!==today;
   const saved=!!todayReportOf(entity,today);
   const canEditToday=!approval && today===tehranTodayJalali() && canWriteProjectModule(project.id,'execution:today');
@@ -609,7 +610,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
             openExecutionInterruption(project,item,actor,onChanged,returnToCalendar,{editing:stopReport});
           };
         }
-        if(stopReport.resumedOn || (!activeStop && stopReport.type!=='planned_pause'))return;
+        if(stopReport.resumedOn || stopReport.day>today)return;
         const resume=linkButton(documentRef,'wbs-input','ازسرگیری کار');
         const feedback=documentRef.createElement('p');
         feedback.setAttribute('role','alert');
