@@ -13,7 +13,7 @@ import { accountStatements, approvedStatement, statementAccount, statementAddend
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { currentExecutionActor } from '../wbs/executionActor.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from '../wbs/wbsSheet.js';
-import { todayJalaliStr, formatJalaliDisplay, openJalaliPicker } from '../../ui/jalali.js';
+import { todayJalaliStr, formatJalaliDisplay, jalaliMonthLength, openJalaliPicker } from '../../ui/jalali.js';
 import { makeQuantityRow, numericValue, renderQuantityRows, rowAmount } from './contractPricing.js';
 import { ftAmountSummary, ftNumberRow, ftSelectRow } from './realContractFormModule.js';
 import { openStaticChoicePicker } from './contractPickers.js';
@@ -291,6 +291,11 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
               ['کارکرد تجمیعی با این دوره',display(cumulative)],
               ['مانده پس از این دوره',row.limit===null?'تعیین نشده':display(Math.max(0,row.limit-cumulative))],
             ]));
+            if(row.limit!==null && row.previous>=row.limit && !item){
+              card.append(element('p','wbs-note','کارکرد این ردیف در دوره‌های قبل تکمیل شده است.'));
+              fields.append(card);
+              continue;
+            }
             const equivalent=element('div','contract-statement-operation-result');
             if(operation && row.measured)equivalent.append(element('span','',display(operation.quantity)+' | '));
             equivalent.append(element('strong','',money(operation?rowAmount(operation):0)));
@@ -362,7 +367,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         const destination=element('div');
         const renderDestination=()=>{
           destination.replaceChildren();
-          const choose=button(paymentDestination?'تغییر حساب مقصد':'انتخاب حساب مقصد',()=>{
+          const choose=button('انتخاب حساب مقصد',()=>{
             const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
             const accounts=selectablePaymentAccounts(contractor);
             if(!accounts.length){showSaveError('برای پیمانکار در بخش مخاطبین حساب پرداخت ثبت کنید.');return;}
@@ -371,22 +376,25 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
               preserveOrder:true,showStar:false,showAdd:false,
               items:accounts.map((bank,index)=>({
                 id:String(index),name:[bank.ownerName,bank.bankName].filter(Boolean).join(' · ') || 'حساب '+format.format(index+1),
-                detailLines:paymentAccountFields.slice(0,3).filter(([key])=>bank[key]).map(([key,label])=>label+' '+bank[key]),
+                searchText:paymentAccountFields.map(([key])=>bank[key]).join(' '),
+                renderContent:()=>paymentAccountCard(bank),
               })),
               onSelect:item=>{
                 const bank=accounts[Number(item.id)];
-                const details=paymentAccountFields.filter(([key])=>bank[key]).map(([key,label])=>label+' '+bank[key]).join(' · ');
-                openConfirm('این حساب برای سند تأیید شود؟ '+details,()=>{
+                openConfirm('این حساب برای سند تأیید شود؟',()=>{
                   paymentDestination=bank;
                   saveError.hidden=true;
                   renderDestination();
-                });
+                },'تأیید حساب',{content:paymentAccountCard(bank)});
               },
             });
           });
-          if(paymentDestination)destination.append(table(paymentAccountFields.filter(([key])=>paymentDestination[key])
-            .map(([key,label])=>[label,paymentDestination[key]])));
-          destination.append(choose);
+          if(paymentDestination)destination.append(paymentAccountCard(paymentDestination,()=>{
+            paymentDestination=null;
+            renderDestination();
+            destination.querySelector('button')?.focus();
+          }));
+          else destination.append(choose);
         };
         renderDestination();
         root.append(destination);
@@ -425,6 +433,21 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
     },
   });
   sheet.classList.add('contract-addendum-form');
+}
+
+function paymentAccountCard(account,remove){
+  const card=element('div','statement-payment-account-card');
+  if(remove){
+    const dismiss=button('×',remove,'statement-payment-account-remove');
+    dismiss.setAttribute('aria-label','حذف حساب مقصد از صورت‌وضعیت');
+    card.append(dismiss);
+  }
+  card.append(table(paymentAccountFields.filter(([key])=>account[key]).map(([key,label])=>{
+    const value=element('bdi','',account[key]);
+    if(['card','iban','account'].includes(key))value.dir='ltr';
+    return [label,value];
+  })));
+  return card;
 }
 
 function contractorPaymentDetails(project,contract,record){
@@ -562,18 +585,62 @@ function statementPreviewContent(project,contract,record,signature=null){
       return amount;
     };
     const progressStatement=record.statementType!=='retention-release';
+    const cumulative=Number(record.cumulativeAmount??record.stageAmount??0);
+    const currentWork=record.statementType==='final'?0:Number(record.stageAmount??record.statementAmount??0);
+    const currentNet=Number(record.netAmount??record.approvedAmount??record.stageAmount??0);
+    const currentPaid=Number(record.paidAmount||0);
+    const order=(left,right)=>Number(left.createdAt||0)-Number(right.createdAt||0) ||
+      Number(left.sequence||0)-Number(right.sequence||0);
+    const earlier=accountStatements(project,account).filter(item=>item.id!==record.id &&
+      item.statementType!=='advance' && approvedStatement(item) && order(item,record)<0);
+    const previousWork=earlier.filter(item=>!item.statementType || item.statementType==='interim');
+    const sum=(records,value)=>records.reduce((total,item)=>total+(Number(value(item))||0),0);
+    const priorGross=sum(previousWork,item=>item.approvedAmount??item.stageAmount??item.statementAmount);
+    const priorNet=sum(previousWork,item=>item.netAmount??(Number(item.approvedAmount??item.stageAmount??0)-Number(item.retentionAmount||0)));
+    const priorPaid=sum(previousWork,item=>item.paidAmount);
+    const retainedBefore=sum(previousWork,item=>Math.max(0,Number(item.retentionAmount||0)));
+    const retainedNow=Math.max(0,Number(record.retentionAmount||0));
+    const released=sum(earlier.filter(item=>item.statementType==='retention-release'),item=>item.paidAmount)
+      +(record.statementType==='retention-release'?currentPaid:0);
+    const retentionBalance=Math.max(0,retainedBefore+retainedNow-released);
+    const retentionValue=element('div');
+    retentionValue.append(summaryMoney(retentionBalance));
+    const completion=[...previousWork,record].sort(order).find(item=>basis>0 && Number(item.cumulativeAmount)>=basis);
+    if(retentionBalance>0 && completion && account.retentionDuration){
+      const duration=account.retentionDuration;
+      const [year,month,day]=String(completion.date||'').split('/').map(Number);
+      let due='';
+      if(duration==='یک ماه' && year>0 && month>=1 && month<=12 && day>=1 && day<=31){
+        const nextYear=year+(month===12?1:0);
+        const nextMonth=month%12+1;
+        const nextDay=Math.min(day,jalaliMonthLength(nextYear,nextMonth));
+        due=formatJalaliDisplay([nextYear,nextMonth,nextDay].join('/'));
+      }
+      const when=due?'در تاریخ '+due:duration+' پس از تاریخ صدور صورت‌وضعیت تکمیل کار';
+      retentionValue.append(element('div','',
+        'در صورت تأیید کیفیت کار، مبلغ '+money(retentionBalance)+' باید '+when+' به پیمانکار پرداخت شود.'));
+    }
     const note=String(record.note??'').trim();
     const details=table(note?[['توضیحات',note]]:[]);
     const totals=table([
       [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',summaryMoney(basis)],
-      ['کارکرد این سند',summaryMoney(record.statementAmount??record.stageAmount??0)],
-      ['کارکرد تجمیعی',summaryMoney(record.cumulativeAmount||0)],
-      ...(progressStatement?[['پیشرفت تجمیعی تا این صورت‌وضعیت',progress(record.cumulativeAmount??record.stageAmount??0)]]:[]),
-      ['کسر حسن انجام کار',summaryMoney(record.retentionAmount||0)],
-      ...(Number(record.advanceDeduction)?[['کسر پیش‌پرداخت',summaryMoney(record.advanceDeduction)]]:[]),
-      ...(Number(record.onAccountDeduction)?[['کسر علی‌الحساب',summaryMoney(record.onAccountDeduction)]]:[]),
-      ['خالص قابل پرداخت',summaryMoney(record.netAmount??record.approvedAmount??record.stageAmount??0)],
-      ['پرداخت‌شده',summaryMoney(record.paidAmount||0)],
+      ['کارکرد تأییدشدهٔ دوره‌های قبل',summaryMoney(priorGross)],
+      ['کارکرد این دوره',summaryMoney(currentWork)],
+      ['کارکرد تجمیعی تا این صورت‌وضعیت',summaryMoney(cumulative)],
+      ...(progressStatement?[['درصد پیشرفت تجمیعی',progress(cumulative)]]:[]),
+      ['ماندهٔ کارکرد قرارداد',summaryMoney(basis===null?null:Math.max(0,basis-cumulative))],
+      ['خالص تأییدشدهٔ دوره‌های قبل',summaryMoney(priorNet)],
+      ['مبلغ واریزشده بابت دوره‌های قبل',summaryMoney(priorPaid)],
+      ['ماندهٔ پرداخت دوره‌های قبل',summaryMoney(Math.max(0,priorNet-priorPaid))],
+      ['کسر حسن انجام کار این دوره',summaryMoney(retainedNow)],
+      ...(Number(record.advanceDeduction)?[['کسر پیش‌پرداخت این دوره',summaryMoney(record.advanceDeduction)]]:[]),
+      ...(Number(record.onAccountDeduction)?[['کسر علی‌الحساب این دوره',summaryMoney(record.onAccountDeduction)]]:[]),
+      ['خالص قابل پرداخت این صورت‌وضعیت',summaryMoney(currentNet)],
+      ['مبلغ واریزشده بابت این صورت‌وضعیت',summaryMoney(currentPaid)],
+      ['ماندهٔ قابل پرداخت این صورت‌وضعیت',summaryMoney(Math.max(0,currentNet-currentPaid))],
+      ['حسن انجام کار کسرشده در دوره‌های قبل',summaryMoney(retainedBefore)],
+      ['حسن انجام کار آزادشده تا این صورت‌وضعیت',summaryMoney(released)],
+      ['ماندهٔ حسن انجام کار',retentionValue],
     ]);
     for(const section of [details,totals])section.classList.add('contract-document-quantities','contract-document-statement-pairs');
     if(details.tBodies[0].rows.length){
@@ -628,7 +695,6 @@ function statementPreviewContent(project,contract,record,signature=null){
       }
       body.append(element('h3','contract-document-statement-band','شرح عملیات انجام‌شده'),template.content);
     }
-    const cumulative=Number(record.cumulativeAmount??record.stageAmount??0);
     const financial=element('div','contract-document-statement-financial');
     financial.append(totals);
     if(progressStatement && basis>0 && Number.isFinite(cumulative)){
@@ -642,7 +708,7 @@ function statementPreviewContent(project,contract,record,signature=null){
       const previous=Math.max(0,cumulative-current);
       const parts=[
         {label:'دوره‌های قبل',amount:previous,color:'#326854',ink:'#fff'},
-        {label:'این صورت‌وضعیت',amount:current,color:'#9fceae',ink:'#143b2a'},
+        {label:'این صورت‌وضعیت',amount:current,color:cumulative>=basis?'#326854':'#9fceae',ink:cumulative>=basis?'#fff':'#143b2a'},
         {label:'ماندهٔ کار',amount:Math.max(0,basis-cumulative),color:'none',ink:'#222'},
       ].filter(part=>part.amount>0);
       const total=parts.reduce((sum,part)=>sum+part.amount,0);
@@ -682,12 +748,12 @@ function statementPreviewContent(project,contract,record,signature=null){
       for(const cut of cuts){
         const line=document.createElementNS(svg.namespaceURI,'path');
         line.setAttribute('d',`M 50 50 L ${point(cut,48).join(' ')}`);
-        line.setAttribute('stroke','#333');
+        line.setAttribute('stroke','#000');
         line.setAttribute('stroke-width','1.6');
         svg.append(line);
       }
       const outline=document.createElementNS(svg.namespaceURI,'circle');
-      for(const [key,value] of Object.entries({cx:50,cy:50,r:48,fill:'none',stroke:'#333','stroke-width':2.6})){
+      for(const [key,value] of Object.entries({cx:50,cy:50,r:48,fill:'none',stroke:'#000','stroke-width':2.6})){
         outline.setAttribute(key,String(value));
       }
       svg.append(outline,...labels);

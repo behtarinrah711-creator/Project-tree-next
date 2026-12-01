@@ -243,7 +243,10 @@ function makeSearchTemplateRow(item){
     const reason=document.createElement('div');reason.className='stpl-disabled-reason';
     reason.textContent=item.disabledReason;name.appendChild(reason);
   }
-  row.append(av, name);
+  if(item._raw.renderContent){
+    row.classList.add('stpl-custom-content');
+    row.append(item._raw.renderContent());
+  }else row.append(av, name);
 
   if(searchTemplateState.showStar){
     const star=document.createElement('button');
