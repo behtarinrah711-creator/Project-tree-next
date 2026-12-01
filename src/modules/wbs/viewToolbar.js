@@ -221,7 +221,7 @@ function createBaselineComparisonButton(documentRef){
   button.type = 'button';
   button.className = 'wbs-gantt-header-tool wbs-gantt-baseline-compare';
   button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
-  button.innerHTML = materialIconMarkup(LEVEL_ICON);
+  button.textContent = 'مقایسه';
   button.addEventListener('click', () => {
     if(!activeProject()?.baselineFinish){
       window.alert('ابتدا برنامهٔ مبنا را ثبت کنید.');
