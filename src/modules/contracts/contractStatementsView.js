@@ -66,6 +66,25 @@ function table(rows){
   return node;
 }
 
+function pairTableRows(node,itemsPerRow,labelClass){
+  const rows=[...node.tBodies[0].rows];
+  const columns=element('colgroup');
+  for(let index=0;index<itemsPerRow;index++){
+    columns.append(element('col',labelClass),element('col'));
+  }
+  node.prepend(columns);
+  for(let index=0;index<rows.length;index+=itemsPerRow){
+    const row=rows[index];
+    const items=rows.slice(index+1,index+itemsPerRow);
+    for(const item of items){
+      row.append(...item.cells);
+      item.remove();
+    }
+    const missing=itemsPerRow-items.length-1;
+    if(missing)row.lastElementChild.colSpan=1+missing*2;
+  }
+}
+
 export function renderContractFinancialSummary(project,contract){
   const totals=contractStatementTotals(project,contract,{combined:true});
   const summary=element('div','contract-financial-groups');
@@ -515,23 +534,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     body.append(...header);
     const paymentDetails=contractorPaymentDetails(project,contract,record);
     if(paymentDetails){
-      const rows=[...paymentDetails.tBodies[0].rows];
-      const itemsPerRow=3;
-      const columns=element('colgroup');
-      for(let index=0;index<itemsPerRow;index++){
-        columns.append(element('col','contract-document-payment-label'),element('col'));
-      }
-      paymentDetails.prepend(columns);
-      for(let index=0;index<rows.length;index+=itemsPerRow){
-        const row=rows[index];
-        const items=rows.slice(index+1,index+itemsPerRow);
-        for(const item of items){
-          row.append(...item.cells);
-          item.remove();
-        }
-        const missing=itemsPerRow-items.length-1;
-        if(missing)row.lastElementChild.colSpan=1+missing*2;
-      }
+      pairTableRows(paymentDetails,3,'contract-document-payment-label');
       paymentDetails.classList.add('contract-document-quantities','contract-document-payment-pairs');
     }
     const appendPaymentDetails=()=>{
@@ -622,27 +625,30 @@ function statementPreviewContent(project,contract,record,signature=null){
     }
     const note=String(record.note??'').trim();
     const details=table(note?[['توضیحات',note]]:[]);
+    const remainingWork=basis===null?null:Math.max(0,basis-cumulative);
+    const priorRemaining=Math.max(0,priorNet-priorPaid);
     const totals=table([
       [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',summaryMoney(basis)],
       ['کارکرد تأییدشدهٔ دوره‌های قبل',summaryMoney(priorGross)],
       ['کارکرد این دوره',summaryMoney(currentWork)],
       ['کارکرد تجمیعی تا این صورت‌وضعیت',summaryMoney(cumulative)],
-      ...(progressStatement?[['درصد پیشرفت تجمیعی',progress(cumulative)]]:[]),
-      ['ماندهٔ کارکرد قرارداد',summaryMoney(basis===null?null:Math.max(0,basis-cumulative))],
-      ['خالص تأییدشدهٔ دوره‌های قبل',summaryMoney(priorNet)],
-      ['مبلغ واریزشده بابت دوره‌های قبل',summaryMoney(priorPaid)],
-      ['ماندهٔ پرداخت دوره‌های قبل',summaryMoney(Math.max(0,priorNet-priorPaid))],
-      ['کسر حسن انجام کار این دوره',summaryMoney(retainedNow)],
+      ...(remainingWork!==0?[['ماندهٔ کارکرد قرارداد',summaryMoney(remainingWork)]]:[]),
+      ...(priorRemaining>0?[['ماندهٔ پرداخت دوره‌های قبل',summaryMoney(priorRemaining)]]:[]),
+      ...(retainedNow>0?[['کسر حسن انجام کار این دوره',summaryMoney(retainedNow)]]:[]),
       ...(Number(record.advanceDeduction)?[['کسر پیش‌پرداخت این دوره',summaryMoney(record.advanceDeduction)]]:[]),
       ...(Number(record.onAccountDeduction)?[['کسر علی‌الحساب این دوره',summaryMoney(record.onAccountDeduction)]]:[]),
-      ['خالص قابل پرداخت این صورت‌وضعیت',summaryMoney(currentNet)],
-      ['مبلغ واریزشده بابت این صورت‌وضعیت',summaryMoney(currentPaid)],
-      ['ماندهٔ قابل پرداخت این صورت‌وضعیت',summaryMoney(Math.max(0,currentNet-currentPaid))],
-      ['حسن انجام کار کسرشده در دوره‌های قبل',summaryMoney(retainedBefore)],
-      ['حسن انجام کار آزادشده تا این صورت‌وضعیت',summaryMoney(released)],
-      ['ماندهٔ حسن انجام کار',retentionValue],
+      ...(currentPaid>0?[
+        ['مبلغ واریزشده بابت این صورت‌وضعیت',summaryMoney(currentPaid)],
+        ['ماندهٔ قابل پرداخت این صورت‌وضعیت',summaryMoney(Math.max(0,currentNet-currentPaid))],
+      ]:[]),
     ]);
-    for(const section of [details,totals])section.classList.add('contract-document-quantities','contract-document-statement-pairs');
+    pairTableRows(totals,2,'contract-document-statement-financial-label');
+    const closingTotals=table([
+      ['ماندهٔ حسن انجام کار',retentionValue],
+      ['خالص قابل پرداخت این صورت‌وضعیت',summaryMoney(currentNet)],
+    ]);
+    closingTotals.classList.add('contract-document-statement-closing-totals');
+    for(const section of [details,totals,closingTotals])section.classList.add('contract-document-quantities','contract-document-statement-pairs');
     if(details.tBodies[0].rows.length){
       details.classList.add('contract-document-statement-note');
     }
@@ -764,11 +770,11 @@ function statementPreviewContent(project,contract,record,signature=null){
         (inMillions?' میلیون تومان':' تومان');
       const caption=element('figcaption','',comparison);
       caption.dir='rtl';
-      figure.append(element('strong','','پیشرفت تجمیعی '+progress(cumulative)),graphic,legend,caption);
+      figure.append(graphic,element('strong','','پیشرفت تجمیعی '+progress(cumulative)),legend,caption);
       financial.classList.add('contract-document-statement-financial--with-ring');
       financial.append(figure);
     }
-    body.append(element('h3','contract-document-statement-band contract-document-statement-summary','خلاصه مالی'),financial);
+    body.append(element('h3','contract-document-statement-band contract-document-statement-summary','خلاصه مالی'),financial,closingTotals);
     appendPaymentDetails();
     if(details.tBodies[0].rows.length)body.append(details);
     return documentNode;
