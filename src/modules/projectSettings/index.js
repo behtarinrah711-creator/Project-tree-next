@@ -1,4 +1,3 @@
-import {renderProjectAssistant} from './projectAssistant.js';
 import { projectPermissionState } from '../roleManagement/permissionState.js';
 import { STAGE_EXAMPLES } from '../../domain/wbs/stagePresentation.js';
 import { projectRepository } from '../../data/projectRepository.js';
@@ -126,8 +125,6 @@ export default {
       row.append(text,select);delays.append(row);
     }
     list.append(group,delays);
-    const assistant=renderProjectAssistant(projectId);
-    if(assistant)list.append(assistant);
     body.appendChild(list);
     return { projectId, moduleId:this.id };
   },
