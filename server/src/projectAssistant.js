@@ -140,10 +140,10 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
       let result;
       if(ownerOperation){
         const current=(await client.query(
-          'SELECT enabled,expires_at,permissions,duration_days,expires_at>now() AS valid FROM project_assistant_access WHERE project_id=$1',[projectId]
+          'SELECT enabled,expires_at,permissions,duration_days,contact_id,expires_at>now() AS valid FROM project_assistant_access WHERE project_id=$1',[projectId]
         )).rows[0];
         const settings=row=>({active:Boolean(row?.enabled && row?.valid),expiresAt:row?.expires_at,
-          durationDays:row?.duration_days??7,permissions:row?.permissions??{}});
+          durationDays:row?.duration_days??7,permissions:row?.permissions??{},contactId:row?.contact_id??null});
         if(method==='PUT'){
           const {active,durationDays,permissions,rotate=false}=input||{};
           if(typeof active!=='boolean' || !Number.isInteger(durationDays) || durationDays<1 || durationDays>365 ||
@@ -151,16 +151,20 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
             Object.entries(permissions).length>100 || Object.entries(permissions).some(([key,value])=>
              !/^[a-z][a-z0-9:-]{0,80}$/.test(key) || !['none','view','edit','create','full'].includes(value)))
             fail('invalid_assistant_access_settings');
+          const contactId=input.contactId===undefined?(current?.contact_id??null):input.contactId;
+          if(input.contactId!==undefined && contactId!==null && (typeof contactId!=='string' ||
+            !(row.payload.contacts||[]).some(contact=>contact && !contact.trashed && String(contact.id)===contactId)))
+            fail('invalid_assistant_contact');
           const issue=active && (rotate || !current?.enabled || !current.valid || current.duration_days!==durationDays);
           const issued=issue?'saosa_assistant_'+randomBytes(32).toString('hex'):null;
           const hash=issued || !current?hashToken(issued??randomUUID(),sessionSecret):null;
-          const saved=await client.query(`INSERT INTO project_assistant_access(project_id,token_hash,expires_at,enabled,duration_days,permissions)
-            VALUES ($1,COALESCE($2::text,''),now()+make_interval(days=>$3),$4,$3,$5::jsonb)
+          const saved=await client.query(`INSERT INTO project_assistant_access(project_id,token_hash,expires_at,enabled,duration_days,permissions,contact_id)
+            VALUES ($1,COALESCE($2::text,''),now()+make_interval(days=>$3),$4,$3,$5::jsonb,$6)
             ON CONFLICT(project_id) DO UPDATE SET token_hash=COALESCE($2,project_assistant_access.token_hash),
             expires_at=CASE WHEN $2 IS NULL THEN project_assistant_access.expires_at ELSE excluded.expires_at END,
-            enabled=excluded.enabled,duration_days=excluded.duration_days,permissions=excluded.permissions
-            RETURNING enabled,expires_at,expires_at>now() AS valid,duration_days,permissions`,
-          [projectId,hash,durationDays,active,JSON.stringify(permissions)]);
+            enabled=excluded.enabled,duration_days=excluded.duration_days,permissions=excluded.permissions,contact_id=excluded.contact_id
+            RETURNING enabled,expires_at,expires_at>now() AS valid,duration_days,permissions,contact_id`,
+          [projectId,hash,durationDays,active,JSON.stringify(permissions),contactId]);
           result={...settings(saved.rows[0]),...(issued?{token:issued}:{})};
         }else if(method==='DELETE'){
           await client.query('UPDATE project_assistant_access SET enabled=false WHERE project_id=$1',[projectId]);
