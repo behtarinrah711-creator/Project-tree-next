@@ -121,7 +121,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
   return {project:next,added};
 }
 
-function planningRows(nodes){
+export function planningRows(nodes){
   return (nodes||[]).filter(node=>node && !node.trashed).map(node=>({
     id:node.id,kind:node.kind,title:node.text||node.title||'',
     children:planningRows(node.subtasks),
