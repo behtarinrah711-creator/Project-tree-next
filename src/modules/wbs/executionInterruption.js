@@ -96,7 +96,7 @@ export function interruptionTimeline(documentRef,item,project,container,{draft,l
   return true;
 }
 
-export function openExecutionInterruption(project,item,actor,refresh,onReturn,{plannedOnly=false,editing=null}={}){
+export function openExecutionInterruption(project,item,actor,refresh,onReturn,{editing=null}={}){
   if(item.kind!=='standalone' && !editing && (!project.baselineSetAt || !baselineRange(item.entity))){
     window.KarhaUI?.showToast?.('شما هنوز بیس‌لاین این کار را ثبت نکرده‌اید');
     return;
@@ -309,7 +309,6 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     onClose:()=>{uploader?.destroy();if(saved)onReturn?.();},
     body(root){
       formRoot=root;
-      if(plannedOnly)return;
       for(const [planned,title,description] of [
         [true,'توقف مجاز','وقفه‌ای که از قبل هماهنگ شده است.'],
         [false,'توقف غیرمجاز','توقف ناشی از مانع یا تخلف خارج از برنامه.'],
@@ -381,7 +380,6 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     },
   });
   if(editing)renderForm(formRoot,true,'ویرایش توقف مجاز');
-  else if(plannedOnly)renderForm(formRoot,true,'ثبت توقف مجاز');
   else sheet.querySelector('.wbs-sheet-save').hidden=true;
 }
 
