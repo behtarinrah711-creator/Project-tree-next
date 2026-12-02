@@ -723,6 +723,16 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         const currentPayload=existing.rows[0]?.payload||{};
         const permissions=membership.rows[0].permissions||{};
+        const policy=project.settings?.delayFloatPolicy;
+        const priorPolicy=currentPayload.settings?.delayFloatPolicy;
+        const policyChanged=policy && !isDeepStrictEqual(policy,priorPolicy);
+        if(policyChanged && (String(existing.rows[0].owner_account_id)!==String(accountId) ||
+          Object.entries(policy).some(([key,value])=>!['planned_pause','execution_obstacle'].includes(key) ||
+            !['consume','protect'].includes(value)))){
+          const error=new Error('تنظیمات تأخیرات فقط توسط مالک پروژه قابل تغییر است');
+          error.statusCode=403;
+          throw error;
+        }
         const requestedStageMode=stageModeOf(project);
         const stageModeChanged=project.settings && requestedStageMode!==stageModeOf(currentPayload);
         if(stageModeChanged){
@@ -807,6 +817,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         let savedProject=onlyStandalone?{...currentPayload,standaloneWorks}:assignedExecution?.ok?{...assignedExecution.project,...(standaloneChanged?{standaloneWorks}:{})}:mergeSharedProjectPayload(currentPayload,project,permissions,{id:String(accountId),name:membership.rows[0].phone});
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
+        if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         savedProject=withStageMode(savedProject);
         if(breaksActiveWorkContract(currentPayload,savedProject)){
           const error=new Error('این کار یا یکی از زیرمجموعه‌های آن قرارداد ثبت‌شده دارد');
