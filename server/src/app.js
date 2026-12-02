@@ -14,6 +14,7 @@ import {createHash, randomBytes, randomInt, randomUUID} from 'node:crypto';
 import {constantTimeEqual, hashToken} from './auth.js';
 import {normalizeAccountNotebook, readAccountNotebook, saveAccountNotebook} from './accountNotebook.js';
 import {createFileUploadHandler} from './fileUploads.js';
+import {createProjectAssistantHandler} from './projectAssistant.js';
 import {createProjectFinancialSettingsHandler} from './projectFinancialSettings.js';
 import {DAILY_EXECUTION_LABELS, INACTIVE_REASONS, START_DELAY_REASONS, tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 
@@ -724,6 +725,14 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         const currentPayload=existing.rows[0]?.payload||{};
         const permissions=membership.rows[0].permissions||{};
+        if(project.assistantPlanVersion!==currentPayload.assistantPlanVersion){
+          if(currentPayload.assistantPlanVersion && projectTasksChanged(currentPayload,project)){
+            const error=new Error('برنامهٔ پروژه تغییر کرده است. پروژه را دوباره بارگذاری کنید.');
+            error.statusCode=409;
+            throw error;
+          }
+          project={...project,assistantPlanVersion:currentPayload.assistantPlanVersion};
+        }
         if(Array.isArray(project.baselineVersions) && !isDeepStrictEqual(project.baselineVersions,currentPayload.baselineVersions)){
           const existingVersions=currentPayload.baselineVersions||[];
           const nextVersions=project.baselineVersions;
@@ -875,12 +884,14 @@ async function saveWorkspace(pool, accountId, snapshot){
 export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms=async()=>{}, sendInvitationEmail=async()=>({skipped:true}), invitationBaseUrl='https://saosa.ir', fileStorage=null, logger = console}){
   const handleHandoff=createContractHandoffHandler({pool,sessionSecret,storage:fileStorage});
   const handleFiles=createFileUploadHandler({pool,sessionSecret,storage:fileStorage});
+  const handleProjectAssistant=createProjectAssistantHandler({pool,sessionSecret});
   const handleFinancialSettings=createProjectFinancialSettingsHandler({pool,sessionSecret});
   return async function app(request, response){
     try{
       const url = route(request);
       if(await handleHandoff(request,response,url))return;
       if(await handleFiles(request,response,url))return;
+      if(await handleProjectAssistant(request,response,url))return;
       if(await handleFinancialSettings(request,response,url))return;
       if(request.method === 'GET' && url.pathname === '/api/health'){
         await pool.query('SELECT 1');
