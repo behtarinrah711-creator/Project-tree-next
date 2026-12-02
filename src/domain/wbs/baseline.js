@@ -28,6 +28,17 @@ export function baselineVersions(project){
   return [{number:1,at:project.baselineSetAt||0,finish:project.baselineFinish||'',ranges}];
 }
 
+export function visibleBaselineVersions(project){
+  const removed=new Set(project?.deletedBaselineNumbers||[]);
+  return baselineVersions(project).filter(version=>!removed.has(version.number));
+}
+
+export function removeBaselineVersion(project,number){
+  const versions=visibleBaselineVersions(project);
+  if(!versions.some(version=>version.number===number) || number===versions.at(-1)?.number)return null;
+  return {...project,deletedBaselineNumbers:[...new Set([...(project.deletedBaselineNumbers||[]),number])]};
+}
+
 function stampItem(item, at, ranges){
   if(!item || item.trashed) return item;
   const next = { ...item };
