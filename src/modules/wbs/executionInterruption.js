@@ -1,3 +1,4 @@
+import { baselineRange } from '../../domain/wbs/baseline.js';
 import { flattenDependencyCandidates, interruptionImpact, projectWithInterruptionEntity } from '../../domain/wbs/scheduling.js';
 import {executionObstacleWindow,interruptionScheduleLookup,jalaliDayNumber,plannedPauseProjection,previewPlannedPause,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
 import {appendReportPhotos} from './dailyExecutionReport.js';
@@ -95,7 +96,11 @@ export function interruptionTimeline(documentRef,item,project,container,{draft,l
   return true;
 }
 
-export function openExecutionInterruption(project,item,actor,refresh,onReturn,{plannedOnly=false,editing=null}={}){
+export function openExecutionInterruption(project,item,actor,refresh,onReturn,{editing=null}={}){
+  if(item.kind!=='standalone' && !editing && (!project.baselineSetAt || !baselineRange(item.entity))){
+    window.KarhaUI?.showToast?.('شما هنوز بیس‌لاین این کار را ثبت نکرده‌اید');
+    return;
+  }
   const current=tehranTodayJalali();
   const draft={multiday:true,day:current,role:'unknown',...editing,
     contactIds:editing?.attributedContacts?.map(person=>String(person.id))||[]};
@@ -137,6 +142,11 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
   };
   const renderForm=(root,planned,title)=>{
     draft.type=planned?'planned_pause':'execution_obstacle';
+    const policy=document.createElement('input');
+    policy.type='checkbox';
+    policy.checked=(editing?.floatPolicy || project.settings?.delayFloatPolicy?.[draft.type])!=='protect';
+    draft.floatPolicy=policy.checked?'consume':'protect';
+    policy.onchange=()=>{draft.floatPolicy=policy.checked?'consume':'protect';};
     const count=(item.entity.executionHistory||[]).filter(entry=>entry?.type==='planned_pause').length;
     sheet.querySelector('.sheet-caption').textContent=planned&&!editing?title+' '+new Intl.NumberFormat('fa-IR').format(count+1):title;
     sheet.querySelector('.wbs-sheet-save').hidden=false;
@@ -183,7 +193,8 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
       modes.append(manual,automatic);root.append(modes);
       registerField('mode',modes,manual);
       draft.resumeMode ||= draft.resumePredecessorId?'auto':'manual';
-      const range=scheduleRangeOf({...item.entity,kind:item.kind==='task'||item.kind==='standalone'?'workTask':item.kind});
+      const range=project.activeBaselineNumber && baselineRange(item.entity) || scheduleRangeOf({...item.entity,kind:item.kind==='task'||item.kind==='standalone'?'workTask':item.kind});
+      const schedulingEntity=project.activeBaselineNumber?{...item.entity,executionHistory:(item.entity.executionHistory||[]).filter(event=>event.baselineNumber===project.activeBaselineNumber)}:item.entity;
       const duration=button('',()=>openNumpadGeneric(draft.resumeDurationDays??'',value=>{
         durationOverride=Number(value);
         fieldError('duration','');
@@ -212,14 +223,14 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
         dependency.element.classList.toggle('today-resume-manual',!auto);
         const stop=jalaliDayNumber(draft.day);
         const pause={...draft,resumeOn:manualResume};
-        const baseline=stop===null?null:previewPlannedPause(item.entity,range,{
+        const baseline=stop===null?null:previewPlannedPause(schedulingEntity,range,{
           ...pause,resumeMode:'manual',resumeOn:scheduleDate(stop+1),resumeDurationDays:null,
         },lookup).window;
         draft.resumeDurationOverride=durationOverride!==null;
         draft.resumeDurationDays=durationOverride??baseline?.remaining??null;
         duration.textContent=draft.resumeDurationDays
           ?new Intl.NumberFormat('fa-IR').format(draft.resumeDurationDays)+' روز':'انتخاب کنید';
-        const preview=previewPlannedPause(item.entity,range,{...pause,resumeDurationDays:draft.resumeDurationDays},lookup);
+        const preview=previewPlannedPause(schedulingEntity,range,{...pause,resumeDurationDays:draft.resumeDurationDays},lookup);
         draft.resumeOn=auto?(relation && preview.window?scheduleDate(preview.window.resume):''):manualResume;
         resumeButton.disabled=auto;
         resumeRow.hidden=auto;
@@ -246,7 +257,7 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     description.value=draft.description||'';
     description.addEventListener('input',()=>{draft.description=description.value;fieldError('description','');});
     const descriptionRow=fieldRow('توضیحات (الزامی)',description);
-    root.append(descriptionRow);
+    root.append(descriptionRow,fieldRow('از شناوری کم شود',policy));
     registerField('description',descriptionRow,description);
     {
       const selected=document.createElement('div');
@@ -298,7 +309,6 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     onClose:()=>{uploader?.destroy();if(saved)onReturn?.();},
     body(root){
       formRoot=root;
-      if(plannedOnly)return;
       for(const [planned,title,description] of [
         [true,'توقف مجاز','وقفه‌ای که از قبل هماهنگ شده است.'],
         [false,'توقف غیرمجاز','توقف ناشی از مانع یا تخلف خارج از برنامه.'],
@@ -335,6 +345,7 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
       const result=todayApi.saveInterruption(project.id,ref,{...draft,photos,isDailyReport:editing?.isDailyReport??true},actor);
       if(!result.ok){
         const issue=({
+          baseline_required:['day','شما هنوز بیس‌لاین این کار را ثبت نکرده‌اید.'],
           reason_required:['reason','دلیل توقف را دوباره انتخاب کنید.'],
           description_required:['description','شرح توقف را وارد کنید.'],
           invalid_start:['day','تاریخ شروع توقف باید در بازهٔ اجرای کار باشد.'],
@@ -369,7 +380,6 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     },
   });
   if(editing)renderForm(formRoot,true,'ویرایش توقف مجاز');
-  else if(plannedOnly)renderForm(formRoot,true,'ثبت توقف مجاز');
   else sheet.querySelector('.wbs-sheet-save').hidden=true;
 }
 
@@ -453,7 +463,7 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
           detail.textContent=[entry.type==='planned_pause'?'توقف مجاز':'توقف غیرمجاز',entry.reviewed?'بررسی‌شده':'در انتظار بررسی',
             resume!==null && stop!==null?'مدت توقف: '+Math.max(0,resume-stop)+' روز':'',
             entry.floatPolicy==='protect'?'قاعده: شناوری محفوظ':'قاعده: کسر از شناوری',
-            Number.isFinite(effect?.float)&&Number.isFinite(effect?.afterFloat)?'مصرف شناوری قراردادی: '+(entry.floatPolicy==='protect'?0:Math.max(0,effect.float-effect.afterFloat))+' روز':'',
+            effect?.floatAccount?'شناوری قراردادی: '+effect.floatAccount.before+' ← '+effect.floatAccount.after+' روز · مصرف '+effect.floatAccount.used+' روز':'',
             effect?.before?.scheduleEnd && effect?.after?.scheduleEnd?'پایان کار: '+effect.before.scheduleEnd+' ← '+effect.after.scheduleEnd:'',
             effect?.projectDelay!=null?'اثر پیش‌بینی‌شده بر پایان پروژه: '+effect.projectDelay+' روز':'',
             Number.isFinite(effect?.float)&&Number.isFinite(effect?.afterFloat)?'شناوری برنامه قبل و بعد: '+effect.float+' ← '+effect.afterFloat+' روز':'',

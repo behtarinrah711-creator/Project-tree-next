@@ -1,3 +1,4 @@
+import { baselineVersions } from '../../domain/wbs/baseline.js';
 import { projectInterruptionForecast } from '../../domain/wbs/scheduling.js';
 import { workMilestoneField } from './stageMilestoneSheet.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
@@ -248,6 +249,12 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   }
   const path = [workPath(projectDefaults?.tasks, work.id), ...parentTitles].filter(Boolean).join(' ← ');
   const editing = Boolean(task);
+  const scheduleRevisions=editing?flattenDependencyCandidates(projectDefaults?.tasks).flatMap(row=>
+    (row.item.executionHistory||[]).flatMap(event=>
+      [...(event.scheduleImpactHistory||[]),event.scheduleImpact].filter(Boolean).flatMap(revision=>{
+        const dates=row.id===String(task.id)?revision:revision.affectedRows?.find(value=>value.id===String(task.id));
+        return dates?[{...dates,at:revision.at||event.at,reason:event.reason}]:[];
+      }))).sort((a,b)=>b.at-a.at):[];
   const forecast=editing && !saveStandalone?projectInterruptionForecast(projectDefaults):null;
   const projected=forecast && flattenDependencyCandidates(forecast.project.tasks).find(row=>row.id===String(task.id))?.item;
   const locked=Boolean(projected && (task.updatedSchedule || forecast.starts.has(String(task.id)) ||
@@ -442,7 +449,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       }
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
-      section(locked?'زمان‌بندی اولیه':'زمان‌بندی');
+      section(locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
       if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
       manualDates.append(startRow,endRow);
       root.append(manualDates);
@@ -454,6 +461,12 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         root._taskDependency=dependency;
       }
       if(locked){
+        if(task.baselineStart && task.baselineEnd){
+          setDate(start,task.baselineStart);
+          setDate(end,task.baselineEnd);
+          const baseDays=jalaliDayNumber(task.baselineEnd)-jalaliDayNumber(task.baselineStart)+1;
+          durationButton.textContent=new Intl.NumberFormat('fa-IR').format(baseDays)+' روز';
+        }
         for(const control of [...mode.querySelectorAll('button'),...manualDates.querySelectorAll('button'),durationButton])control.disabled=true;
         section('زمان‌بندی به‌روز');
         const automatic=preferredMode==='auto';
@@ -581,6 +594,29 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           });
           root.appendChild(remove);
         }
+      }
+      const taskBaselines=editing?baselineVersions(projectDefaults).filter(version=>version.ranges?.[String(task.id)]):[];
+      if(scheduleRevisions.length || taskBaselines.length){
+        const history=documentRef.createElement('details');
+        const summary=documentRef.createElement('summary');
+        summary.textContent='تاریخچهٔ تغییرات زمان‌بندی';
+        history.append(summary);
+        for(const version of taskBaselines.slice().reverse()){
+          const range=version.ranges[String(task.id)];
+          const line=documentRef.createElement('p');
+          line.textContent=['بیس‌لاین '+new Intl.NumberFormat('fa-IR').format(version.number),range.start+' تا '+range.end,
+            version.at?new Intl.DateTimeFormat('fa-IR').format(version.at):'',version.actor?.name].filter(Boolean).join(' · ');
+          history.append(line);
+        }
+        for(const entry of scheduleRevisions){
+          const line=documentRef.createElement('p');
+          const previous=entry.before, next=entry.after;
+          line.textContent=[new Intl.DateTimeFormat('fa-IR').format(entry.at),entry.reason,
+            previous?.scheduleStart && previous?.scheduleEnd?previous.scheduleStart+' تا '+previous.scheduleEnd:'',
+            next?.scheduleStart && next?.scheduleEnd?'زمان‌بندی به‌روز: '+next.scheduleStart+' تا '+next.scheduleEnd:''].filter(Boolean).join(' · ');
+          history.append(line);
+        }
+        root.append(history);
       }
       if(editing){
         const interruptions=(task.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle','start_delayed'].includes(event?.type));

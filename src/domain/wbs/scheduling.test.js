@@ -1,7 +1,7 @@
 import {mergeTaskRecords} from '../../sync/taskRecordMerge.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectInterruptionForecast, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
+import { previewPlannedPause, scheduleRangeOf, buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectInterruptionForecast, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
 
 test('planned progress is calendar-day based and bounded', () => {
   assert.equal(plannedProgress('1405/01/01', '1405/01/10', 20532), 0);
@@ -222,4 +222,12 @@ test('a stop at the start keeps all five days and propagates through the depende
     assert.equal(fixed,tasks[5]);
     assert.equal(tasks[0].scheduleStart,'1405/09/09');
   }
+});
+
+test('planned stop preview uses the execution window after an unallowed stop',()=>{
+  const task={"kind":"workTask","scheduleStart":"1405/09/09","scheduleEnd":"1405/09/13","executionHistory":[{"id":"first","type":"execution_obstacle","multiday":true,"day":"1405/09/09","resumedOn":"1405/09/15"}]};
+  const next={"type":"planned_pause","multiday":true,"day":"1405/09/17","resumeOn":"1405/09/20","resumeMode":"manual"};
+  const result=previewPlannedPause(task,scheduleRangeOf(task),next,()=>null);
+  assert.equal(result.conflicts,false);
+  assert.equal(result.window.remaining,3);
 });
