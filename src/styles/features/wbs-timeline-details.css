@@ -76,3 +76,6 @@
 .wbs-gantt-delay-button.is-allowed{color:#1764ae}
 .wbs-gantt-delay-button.is-unallowed{color:#b42318}
 .wbs-gantt-delay-button::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 0 1px #fff}
+
+.wbs-gantt-baseline-row-label{pointer-events:none;overflow:visible}
+.wbs-gantt-baseline-row-label>div{transform:scaleX(-1);font-family:inherit;font-size:8px;font-weight:600;line-height:10px;color:#544e48;text-align:center;white-space:nowrap}
