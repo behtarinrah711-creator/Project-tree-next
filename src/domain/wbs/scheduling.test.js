@@ -174,7 +174,7 @@ test('a stage milestone limits float to its own delivery deadline',()=>{
   assert.ok(analysis.rows.get('split').totalFloat>2);
 });
 
-test('interruption forecast shifts dependent automatic work without changing the saved schedule', () => {
+test('interruption forecast shifts dependent manual and automatic work without changing the saved schedule', () => {
   const task = (id, start, end, extra={}) => ({
     id, scheduleStart:'1405/01/'+start, scheduleEnd:'1405/01/'+end, ...extra,
   });
@@ -190,8 +190,36 @@ test('interruption forecast shifts dependent automatic work without changing the
   assert.equal(interrupted.scheduleEnd,'1405/01/07');
   assert.equal(forecast.segments.get('a').length,2);
   assert.equal(dependent.scheduleStart,'1405/01/08');
-  assert.equal(manual,c);
+  assert.equal(manual.scheduleStart,'1405/01/08');
+  assert.equal(manual.scheduleEnd,'1405/01/09');
+  assert.equal(manual.scheduleMode,'manual');
   assert.equal(independent,d);
   assert.equal(a.scheduleEnd,'1405/01/04');
   assert.equal(b.scheduleStart,'1405/01/05');
+});
+
+test('a stop at the start keeps all five days and propagates through the dependency chain', () => {
+  for(const type of ['planned_pause','execution_obstacle']){
+    const tasks=[
+      {id:'a',scheduleStart:'1405/09/09',scheduleEnd:'1405/09/13',executionHistory:[
+        {id:'stop',type,multiday:true,day:'1405/09/09',resumeOn:'1405/09/15'}]},
+      {id:'b',scheduleMode:'manual',scheduleStart:'1405/09/16',scheduleEnd:'1405/09/20',
+        dependencies:[{predecessorId:'a',type:'FS',lagDays:2}]},
+      {id:'c',scheduleMode:'auto',scheduleDuration:3,scheduleStart:'1405/09/22',scheduleEnd:'1405/09/24',
+        dependencies:[{predecessorId:'b',type:'FS',lagDays:1}]},
+      {id:'d',scheduleMode:'manual',scheduleStart:'1405/09/25',scheduleEnd:'1405/09/25',predecessorIds:['c']},
+      {id:'e',scheduleMode:'manual',scheduleStart:'1405/09/26',scheduleEnd:'1405/09/26',predecessorIds:['d']},
+      {id:'fixed',scheduleStart:'1405/09/15',scheduleEnd:'1405/09/17'},
+    ];
+    const project={tasks:[{id:'work',kind:'work',workTasks:tasks}]};
+    const forecast=projectInterruptionForecast(project);
+    const [a,b,c,d,e,fixed]=forecast.project.tasks[0].workTasks;
+    assert.deepEqual([a.scheduleStart,a.scheduleEnd],['1405/09/15','1405/09/19']);
+    assert.deepEqual([b.scheduleStart,b.scheduleEnd],['1405/09/22','1405/09/26']);
+    assert.deepEqual([c.scheduleStart,c.scheduleEnd],['1405/09/28','1405/09/30']);
+    assert.equal(d.scheduleStart,'1405/10/01');
+    assert.equal(e.scheduleStart,'1405/10/02');
+    assert.equal(fixed,tasks[5]);
+    assert.equal(tasks[0].scheduleStart,'1405/09/09');
+  }
 });
