@@ -38,9 +38,9 @@ export function assistantProjectIdentity(request,projectId){
 
 export async function readAssistantProjectMembership(db,projectId,identity,secret){
   const result=await db.query(
-    'SELECT permissions FROM project_assistant_access WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()',
+    'SELECT permissions,contact_id FROM project_assistant_access WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()',
     [projectId,hashToken(identity.token,secret)]);
   return result.rows[0]?{
-    assistantAccountId:identity.id,membership_status:'active',permissions:{modules:result.rows[0].permissions||{}},
+    assistantAccountId:identity.id,assistantContactId:result.rows[0].contact_id??null,membership_status:'active',permissions:{modules:result.rows[0].permissions||{}},
   }:null;
 }
