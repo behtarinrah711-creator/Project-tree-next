@@ -699,7 +699,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   dates.append(start,end);
   const stopTimeline=documentRef.createElement('div');
   stopTimeline.className='today-stop-timeline';
-  if(stopReport && interruptionTimeline(documentRef,item,project,stopTimeline)){
+  if(stopReport && interruptionTimeline(documentRef,{...item,entity:item.kind==='task'?
+    project.tasks && flattenDependencyCandidates(project.tasks).find(row=>row.id===String(item.id))?.item || entity:entity},project,stopTimeline)){
     schedule.append(stopTimeline);
   }else if(timing){
     const axis=documentRef.createElement('span');
