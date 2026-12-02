@@ -1,3 +1,4 @@
+import { formatJalaliWithWeekday } from '../../ui/jalali.js';
 import { openWbsSheet } from './wbsSheet.js';
 import { baselineRange } from '../../domain/wbs/baseline.js';
 import { jalaliDayNumber, scheduleDate } from '../../domain/wbs/scheduling.js';
@@ -92,7 +93,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
     canvas.appendChild(marker);
     canvas.appendChild(detailForeignObject(documentRef,{
       className:'wbs-gantt-detail-planned is-left-of-marker',
-      x:clamp(position+radius+2,0,Math.max(0,canvasWidth-42)),y:baseline?y-5:Math.min(rowHeight-11,barY+BAR_HEIGHT+1),width:42,height:11,text,
+      x:clamp(position-21,0,Math.max(0,canvasWidth-42)),y:Math.min(rowHeight-11,y+radius+1),width:42,height:11,text,
     }));
   }
   paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline);
@@ -124,7 +125,7 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
   const y=barY+BAR_HEIGHT/2;
   const marker=(start,end,kind,title,event,finishDelay=0)=>{
     if(end<=start)return;
-    const x=position(start);
+    const x=clamp(position(start),5,width-5);
     canvas.appendChild(svgElement(documentRef,'line',{
       class:`wbs-gantt-delay-dash is-${kind}`,x1:x,x2:position(end),y1:y,y2:y,
     }));
@@ -141,8 +142,9 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
         const list=documentRef.createElement('dl');
         for(const [label,value] of [
           ['کار',entry.item.text||entry.item.title],
-          ['شروع بازه',scheduleDate(start)],['پایان بازه',scheduleDate(end)],
-          ['مدت',fa.format(end-start)+' روز'],['دلیل',event?.reason||'دلیل ثبت نشده'],
+          ['بازه', (kind==='variance'?'تأخیر از ':'توقف از ')+formatJalaliWithWeekday(scheduleDate(start))+' تا '+formatJalaliWithWeekday(scheduleDate(end-1))+'، معادل '+fa.format(end-start)+' روز'],
+          [kind==='variance'?'تاریخ به‌روز':'شروع مجدد کار',formatJalaliWithWeekday(scheduleDate(end))],
+          ['دلیل',event?.reason||'دلیل ثبت نشده'],
           ['توضیحات',event?.description],
           ['تأخیر پایان نسبت به مبنا',finishDelay?fa.format(finishDelay)+' روز':''],
         ]){
@@ -167,7 +169,7 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
   const segments=entry.segments||[];
   let hasGap=false;
   for(const [index,segment] of segments.entries()){
-    const start=index?segments[index-1].end+1:entry.range.start;
+    const start=index?segments[index-1].end+1:entry.interruptionStart??entry.range.start;
     if(segment.start<=start)continue;
     hasGap=true;
     const event=interruptions.find(value=>jalaliDayNumber(value.day)===start);
