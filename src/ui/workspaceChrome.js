@@ -32,6 +32,7 @@ const MENU_TITLES = Object.freeze({
 const ACCOUNTING_SUBPAGE_TITLES = Object.freeze({
   'contract-addenda': 'الحاقیه‌ها',
   'daily-execution-reports': 'گزارش‌های روزانهٔ اجرا',
+  'baseline-reports': 'برنامه‌های مبنا',
   'done-works': 'کارهای انجام‌شده',
   'work-delays': 'دیرکردها',
   'accounting-contracts': 'قراردادها',
