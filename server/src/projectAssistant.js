@@ -1,4 +1,4 @@
-import {executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
+import {executionFollowUpIds,executionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {canDeleteTask,breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
 import {canDeletePermission,canWritePermission} from '../../src/modules/roleManagement/permissionState.js';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
@@ -8,6 +8,10 @@ import {stageAddKinds, stageModeOf} from '../../src/domain/wbs/branchingPolicy.j
 import {flattenDependencyCandidates, jalaliDayNumber, requiredScheduleStart, scheduleDate, scheduleRangeOf} from '../../src/domain/wbs/scheduling.js';
 
 const actor={id:'project-assistant',name:'دستیار'};
+const responsibilityFields={
+  assigneeContactIds:'followUp',executionApproverContactIds:'workApproval',
+  contractApproverContactIds:'contractApproval',financeContactIds:'finance',
+};
 const keyPattern=/^[a-zA-Z0-9_-]{1,64}$/;
 const fail=(code,statusCode=400)=>{throw Object.assign(new Error(code),{statusCode});};
 
@@ -42,19 +46,32 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     }
     if(item?.action==='edit'){
       const record=existing.get(item.id);
-      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined && item.assigneeContactIds===undefined))
+      const responsibilityChanges=Object.entries(responsibilityFields).filter(([field])=>Object.hasOwn(item,field));
+      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined && !responsibilityChanges.length))
         fail('invalid_assistant_edit');
       const target=record.item;
-      if(item.assigneeContactIds!==undefined){
-        const ids=item.assigneeContactIds;
-        const activeContacts=new Set((next.contacts||[]).filter(contact=>contact && !contact.trashed).map(contact=>String(contact.id)));
-        if(record.kind!=='workTask' || target.isSubwork || !Array.isArray(ids) ||
-          ids.some(id=>typeof id!=='string' || !activeContacts.has(id)) || new Set(ids).size!==ids.length)
-          fail('invalid_assistant_assignee');
-        target.assigneeContactIds=ids;
-        target.assigneeContactId=ids[0]||'';
-        const roles=(target.clearedResponsibilityRoles||[]).filter(role=>role!=='followUp');
-        target.clearedResponsibilityRoles=ids.length?roles:[...roles,'followUp'];
+      if(responsibilityChanges.length){
+        const contacts=new Set((next.contacts||[]).filter(contact=>contact && !contact.trashed).map(contact=>String(contact.id)));
+        if(record.kind!=='workTask' || target.isSubwork)fail('invalid_assistant_assignee');
+        const contract=(next.contracts||[]).find(row=>row && !row.trashed && String(row.workTaskId)===record.id);
+        const roles=new Set(target.clearedResponsibilityRoles||[]);
+        for(const [field,role] of responsibilityChanges){
+          const ids=item[field];
+          if(!Array.isArray(ids) || ids.some(id=>typeof id!=='string' || !contacts.has(id)) || new Set(ids).size!==ids.length)
+            fail('invalid_assistant_assignee');
+          if(role==='workApproval' && target.completionState==='pending_approval' &&
+            JSON.stringify(executionApproverIds(target))!==JSON.stringify(ids))fail('assistant_approvers_locked',409);
+          if(role==='contractApproval' && ['pending','approved'].includes(contract?.approvalStatus) &&
+            JSON.stringify([...(target[field]||[])].sort())!==JSON.stringify([...ids].sort()))fail('assistant_approvers_locked',409);
+          target[field]=ids;
+          if(role==='followUp')target.assigneeContactId=ids[0]||'';
+          if(role==='workApproval')target.approvalContactId=ids[0]||'';
+          if(role==='contractApproval' && contract && !['pending','approved'].includes(contract.approvalStatus) &&
+            !Array.isArray(contract.contractReviewerOverride))contract.contractApproverContactIds=[...ids];
+          if(ids.length)roles.delete(role);
+          else roles.add(role);
+        }
+        target.clearedResponsibilityRoles=[...roles];
       }
       if(item.title!==undefined){
         if(typeof item.title!=='string' || !item.title.trim() || item.title.trim().length>160)
@@ -140,6 +157,8 @@ export function planningRows(nodes){
     work:(node.workTasks||[]).filter(task=>task && !task.trashed).map(task=>({
       id:task.id,title:task.title,start:task.scheduleStart,end:task.scheduleEnd,
       mode:task.scheduleMode,dependencies:task.dependencies||[],assigneeContactIds:executionFollowUpIds(task),
+      executionApproverContactIds:executionApproverIds(task),contractApproverContactIds:task.contractApproverContactIds||[],
+      financeContactIds:task.financeContactIds||[],
     })),
   }));
 }
@@ -213,7 +232,7 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
           result={projectId,stageMode:stageModeOf(row.payload),revision:Number(row.revision),tasks:planningRows(row.payload.tasks)};
         }else{
           if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='delete' ? !canDeletePermission(tree) : item?.action==='edit'
-            ? ((item.title!==undefined||item.assigneeContactIds!==undefined)&&!canWrite(tree)) ||
+            ? ((item.title!==undefined||Object.keys(responsibilityFields).some(field=>Object.hasOwn(item,field)))&&!canWrite(tree)) ||
               ((item.start!==undefined||item.duration!==undefined)&&!canWrite(timeline))
             : !['create','full'].includes(tree) || (item?.kind==='work'&&!canWrite(timeline))))
             fail('assistant_access_denied',403);
