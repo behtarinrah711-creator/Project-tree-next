@@ -131,3 +131,16 @@ test('assistant writes assigned execution through the member guard and reads onl
   permissions={'execution:today':'view'};
   assert.equal((await request({tasks:[{id:'work',progress:30}]})).status,403);
 });
+
+test('assistant planning edits persist an explicit project follow-up contact',()=>{
+  const project={contacts:[{id:'assistant'},{id:'removed',trashed:true}],tasks:[
+    {id:'stage',kind:'work',workTasks:[{id:'work',title:'کار'}]},
+  ]};
+  const change=ids=>appendAssistantPlan(project,{items:[{action:'edit',id:'work',assigneeContactIds:ids}]});
+  const task=change(['assistant']).project.tasks[0].workTasks[0];
+  assert.equal(task.assigneeContactId,'assistant');
+  assert.deepEqual(task.assigneeContactIds,['assistant']);
+  assert.deepEqual(change([]).project.tasks[0].workTasks[0].clearedResponsibilityRoles,['followUp']);
+  assert.throws(()=>change(['removed']),/invalid_assistant_assignee/);
+  assert.throws(()=>change(['external']),/invalid_assistant_assignee/);
+});
