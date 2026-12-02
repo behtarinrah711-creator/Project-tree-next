@@ -524,7 +524,7 @@ test('Gantt comparison requires a baseline and keeps Expand accessible', async (
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
   const toolbar=page.locator('.wbs-timeline-view-header');
   const compare=toolbar.getByRole('button',{name:'مقایسه با برنامهٔ مصوب'});
-  const expand=toolbar.locator('.wbs-tree-toggle');
+  const expand=page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle');
   const gantt=page.locator('.wbs-gantt');
   const baselineBars=gantt.locator('.wbs-gantt-baseline-bar');
   await expect(expand).toBeInViewport();
@@ -548,4 +548,24 @@ test('Gantt comparison requires a baseline and keeps Expand accessible', async (
   await expect(baselineBars).toHaveCount(0);
   await expand.click();
   await expect(expand).toHaveAttribute('aria-pressed','true');
+});
+
+test('selecting several baseline versions draws newer ones above older ones', async ({page})=>{
+  await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+  const capture=page.getByRole('button',{name:'ثبت بیس‌لاین'});
+  await capture.click();
+  const gantt=page.locator('.wbs-gantt');
+  await expect(gantt.locator('.wbs-gantt-baseline-bar[data-baseline-number="1"]').first()).toBeVisible();
+  await capture.click();
+  await page.getByRole('button',{name:'جایگزین',exact:true}).click();
+  await expect(gantt.locator('.wbs-gantt-baseline-bar[data-baseline-number="2"]').first()).toBeVisible();
+  await page.locator('.wbs-gantt-branch-filter').getByRole('button',{name:'بیس‌لاین‌ها'}).click();
+  await page.getByLabel('بیس‌لاین ۱',{exact:true}).check();
+  await page.locator('.wbs-sheet-save').click();
+  const row=gantt.locator('.wbs-gantt-line').filter({has:page.locator('.wbs-gantt-baseline-bar[data-baseline-number="1"]')}).first();
+  const older=row.locator('.wbs-gantt-baseline-bar[data-baseline-number="1"]');
+  const newer=row.locator('.wbs-gantt-baseline-bar[data-baseline-number="2"]');
+  await expect(older).toBeVisible();
+  await expect(newer).toBeVisible();
+  expect(Number(await older.getAttribute('y'))).toBeGreaterThan(Number(await newer.getAttribute('y')));
 });
