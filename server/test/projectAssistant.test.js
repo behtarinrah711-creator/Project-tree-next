@@ -95,3 +95,39 @@ test('assistant workspace scopes reads to the granted project and blocks view-on
   assert.deepEqual(project.contracts,[{id:'private'}]);
   assert.equal((await request('PUT','zeytoon',patch)).status,409);
 });
+
+test('assistant writes assigned execution through the member guard and reads only permitted modules',async()=>{
+  let project={id:'olive',contacts:[{id:'assistant-contact'}],contracts:[{id:'private'}],
+    tasks:[{id:'work',kind:'work',text:'کار',assigneeContactId:'assistant-contact',progress:0}],fundingReceipts:[]};
+  let revision=1;
+  let permissions={'execution:today':'full','planning:costline':'view'};
+  const client={async query(sql,params){
+    if(sql.includes('FROM projects'))return {rows:[{payload:project,revision}]};
+    if(sql.includes('FROM project_assistant_access'))return {rows:[{permissions,contact_id:'assistant-contact'}]};
+    if(sql.includes('UPDATE projects')){
+      project=JSON.parse(params[1]);
+      return {rows:[{revision:++revision}]};
+    }
+    return {rows:[]};
+  },release(){}};
+  const app=createApp({pool:{connect:async()=>client},sessionSecret:'test'});
+  const request=async patch=>{
+    let status,data;
+    const req=Readable.from([Buffer.from(JSON.stringify({expectedRevision:revision,patch}))]);
+    Object.assign(req,{method:'PUT',url:'/api/v1/workspace?projectId=olive',
+      headers:{authorization:'Bearer saosa_assistant_'+'a'.repeat(64)}});
+    await app(req,{writeHead(code){status=code;},end(raw){data=JSON.parse(raw);}});
+    return {status,data};
+  };
+  assert.equal((await request({tasks:[{id:'work',assigneeContactId:'other'}]})).status,400);
+  assert.equal((await request({fundingReceipts:[{id:'f'}]})).status,403);
+  const updated=await request({tasks:[{id:'work',progress:20}]});
+  assert.equal(updated.status,200);
+  assert.equal(updated.data.snapshot.projects[0].executionItems[0].progress,20);
+  assert.equal(updated.data.snapshot.projects[0].contracts,undefined);
+  assert.equal(project.tasks[0].assigneeContactId,'assistant-contact');
+  project.contacts[0].trashed=true;
+  assert.equal((await request({tasks:[{id:'work',progress:30}]})).status,403);
+  permissions={'execution:today':'view'};
+  assert.equal((await request({tasks:[{id:'work',progress:30}]})).status,403);
+});

@@ -10,7 +10,7 @@ import {createContractHandoffHandler} from './contractHandoff.js';
 import {preserveContractHandoff} from '../../src/domain/contractHandoff.js';
 import {assignContractNumbers} from './contractNumbering.js';
 import {readJson, route, sendJson} from './http.js';
-import {authenticate, bearerToken} from './auth.js';
+import {authenticate, bearerToken, assistantProjectIdentity, readAssistantProjectMembership} from './auth.js';
 import {createHash, randomBytes, randomInt, randomUUID} from 'node:crypto';
 import {constantTimeEqual, hashToken} from './auth.js';
 import {normalizeAccountNotebook, readAccountNotebook, saveAccountNotebook} from './accountNotebook.js';
@@ -346,8 +346,7 @@ function canWriteExecutionItem(permissions,item){
   return ['edit','create','full'].includes(modules[scope]);
 }
 
-export function hasDeniedExecutionChanges(current,incoming,permissions,phone,accountId){
-  const contactIds=executionContactIds(current,phone);
+export function hasDeniedExecutionChanges(current,incoming,permissions,phone,accountId,contactIds=executionContactIds(current,phone)){
   const restrictedHistory=new Set(['start_delayed','daily_status','planned_pause','execution_obstacle','progress_updated']);
   const deniedDailyHistory=(previous,item)=>{
     const prior=new Map((previous?.executionHistory||[])
@@ -566,10 +565,17 @@ function normalizeWorkspaceSnapshot(raw){
 
 // Bearer keys establish a project member identity independently of account sessions.
 const assistantWorkspaceFields=Object.freeze({
-  contacts:'people',activityTemplates:'activities',
+  contacts:'people',
+  activityTemplates:'activities',
+  contracts:'contracts',
+  contractTemplates:'contracts',
+  standaloneWorks:'execution:today',
+  fundingReceipts:'planning:costline',
+  fundingAllocations:'planning:costline',
+  tasks:['execution:today','execution:shopping'],
 });
 const assistantWorkspacePermissions=new Set(['view','edit','create','full']);
-async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,token){
+async function handleAssistantWorkspace(pool,sessionSecret,request,response,url){
   const projectId=url.searchParams.get('projectId');
   if(!projectId || !PROJECT_ID_PATTERN.test(projectId))return sendJson(response,400,{error:'assistant_project_required'});
   if(!['GET','PUT'].includes(request.method))return sendJson(response,405,{error:'method_not_allowed'});
@@ -579,17 +585,19 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,
     await client.query('BEGIN');
     const {rows:[row]}=await client.query(
       'SELECT payload,revision FROM projects WHERE id=$1 FOR UPDATE',[projectId]);
-    const {rows:[grant]}=await client.query(
-      'SELECT permissions FROM project_assistant_access WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()',
-      [projectId,hashToken(token,sessionSecret)]);
+    const identity=assistantProjectIdentity(request,projectId);
+    const grant=await readAssistantProjectMembership(client,projectId,identity,sessionSecret);
     if(!row || row.payload.trashed || row.payload.archived || !grant){
       await client.query('ROLLBACK');
       return sendJson(response,403,{error:'assistant_access_denied'});
     }
-    const permissions={modules:grant.permissions};
+    const permissions=grant.permissions;
     const levels=permissions.modules||{};
     const readable=key=>assistantWorkspacePermissions.has(levels[key]);
     const current=row.payload;
+    const contactId=(current.contacts||[]).some(contact=>contact && !contact.trashed && String(contact.id)===grant.assistantContactId)
+      ? grant.assistantContactId : null;
+    const actor={id:identity.id,name:'دستیار',contactId:contactId||''};
     let project=current,revision=Number(row.revision);
     if(request.method==='PUT'){
       const patch=input?.patch;
@@ -599,7 +607,7 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,
         await client.query('ROLLBACK');
         return sendJson(response,400,{error:'invalid_assistant_patch'});
       }
-      if(Object.keys(patch).some(field=>!['edit','create','full'].includes(levels[assistantWorkspaceFields[field]]))){
+      if(Object.keys(patch).some(field=>[assistantWorkspaceFields[field]].flat().every(key=>!['edit','create','full'].includes(levels[key])))){
         await client.query('ROLLBACK');
         return sendJson(response,403,{error:'assistant_access_denied'});
       }
@@ -607,9 +615,51 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,
         await client.query('ROLLBACK');
         return sendJson(response,409,{error:'revision_conflict',revision});
       }
-      const merged=mergeSharedProjectPayload(current,{...current,...patch},permissions,{id:'project-assistant',name:'دستیار'});
+      const candidate={...current,...patch};
+      if(patch.tasks){
+        const edits=new Map(patch.tasks.map(({id,...fields})=>[id,fields]));
+        const overlay=items=>items.map(item=>{
+          const fields=edits.get(String(item.id));
+          edits.delete(String(item.id));
+          const next={...item,...fields};
+          if(Array.isArray(item.subtasks))next.subtasks=overlay(item.subtasks);
+          if(Array.isArray(item.workTasks))next.workTasks=overlay(item.workTasks);
+          return next;
+        });
+        if(edits.size!==patch.tasks.length || [...edits.values()].some(fields=>
+          Object.keys(fields).some(key=>!ASSIGNED_EXECUTION_FIELDS.has(key)))){
+          await client.query('ROLLBACK');
+          return sendJson(response,400,{error:'invalid_assistant_patch'});
+        }
+        candidate.tasks=overlay(current.tasks||[]);
+        if(edits.size){
+          await client.query('ROLLBACK');
+          return sendJson(response,400,{error:'invalid_assistant_patch'});
+        }
+      }
+      const identityContacts=contactId?new Set([contactId]):new Set();
+      if((patch.tasks || patch.standaloneWorks) &&
+        hasDeniedExecutionChanges(current,candidate,permissions,null,identity.id,identityContacts)){
+        await client.query('ROLLBACK');
+        return sendJson(response,403,{error:'forbidden_execution_write'});
+      }
+      const merged=mergeSharedProjectPayload(current,candidate,permissions,actor);
+      if(patch.tasks){
+        const state={changed:false,invalid:false,permissions};
+        merged.tasks=mergeAssignedExecutionItems(current.tasks||[],candidate.tasks,identityContacts,state);
+        if(state.invalid){
+          await client.query('ROLLBACK');
+          return sendJson(response,403,{error:'forbidden_execution_write'});
+        }
+      }
+      if(patch.contracts){
+        stampContractCreation(merged,current,identity.id,'دستیار');
+        const owner=(await client.query('SELECT owner_account_id FROM projects WHERE id=$1',[projectId])).rows[0];
+        await assignContractNumbers(client,merged,owner.owner_account_id);
+      }
       for(const field of Object.keys(patch)){
-        const guard=field==='contacts'?canDeleteContact:canDeleteActivity;
+        const guard=field==='contacts'?canDeleteContact:field==='activityTemplates'?canDeleteActivity:null;
+        if(!guard)continue;
         const priorIds=new Set((current[field]||[]).filter(item=>!item.trashed).map(item=>item.id));
         if((merged[field]||[]).some(item=>item.trashed && priorIds.has(item.id) && !guard([current],item.id).ok)){
           await client.query('ROLLBACK');
@@ -625,9 +675,46 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,
     }
     const scoped={id:projectId,name:project.name};
     for(const [field,key] of Object.entries(assistantWorkspaceFields)){
-      if(readable(key))scoped[field]=project[field]||[];
+      if(field!=='tasks' && readable(key))scoped[field]=project[field]||[];
+    }
+    const contractAccess=readable('contracts');
+    const addendumAccess=readable('contract-addenda');
+    const financeAccess=['accounting','accounting-contracts','accounting-statements','pending-payments',
+      'account-ledger','party-ledgers','payment-forecast'].some(readable);
+    if(contractAccess || addendumAccess || financeAccess){
+      scoped.contractAddenda=(project.contractAddenda||[]).filter(record=>!record.trashed &&
+        (contractAccess || addendumAccess || ['sent','accepted','rejected'].includes(record.accountingStatus)));
+    }
+    if(contractAccess || financeAccess){
+      scoped.contractStatusReports=(project.contractStatusReports||[]).filter(record=>!record.trashed &&
+        (contractAccess || ['sent','accepted','rejected'].includes(record.accountingStatus)));
+    }
+    if(readable('baseline-reports') || readable('planning:timeline')){
+      scoped.baselineVersions=baselineVersions(project)
+        .filter(version=>!(project.deletedBaselineNumbers||[]).includes(version.number))
+        .map(({number,at,finish})=>({number,at,finish}));
     }
     if(readable('planning:tree') || readable('planning:timeline'))scoped.tasks=planningRows(project.tasks);
+    const executionRead=['execution:today','execution:shopping','reports:reports','daily-execution-reports','done-works',
+      'reports:delay','work-delays'].some(readable);
+    if(executionRead){
+      const rows=[];
+      const visit=items=>{
+        for(const item of items||[]){
+          if(!item || item.trashed)continue;
+          const scope=item.type==='خرید'?'execution:shopping':'execution:today';
+          const reports=scope==='execution:today' && ['reports:reports','daily-execution-reports','done-works',
+            'reports:delay','work-delays'].some(readable);
+          if(readable(scope) || reports)rows.push({
+            id:item.id,title:item.title||item.text,assigneeContactId:item.assigneeContactId,
+            ...Object.fromEntries([...ASSIGNED_EXECUTION_FIELDS].filter(key=>Object.hasOwn(item,key)).map(key=>[key,item[key]])),
+          });
+          visit(item.subtasks);visit(item.workTasks);
+        }
+      };
+      visit(project.tasks);
+      scoped.executionItems=rows;
+    }
     await client.query('COMMIT');
     return sendJson(response,200,{revision,accountId:'project-assistant',
       snapshot:{schemaVersion:8,projects:[scoped],activeTab:projectId},
@@ -1343,7 +1430,7 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
       if(url.pathname === '/api/v1/workspace'){
         const token=bearerToken(request);
         if(/^saosa_assistant_[a-f0-9]{64}$/.test(token||'')){
-          return await handleAssistantWorkspace(pool,sessionSecret,request,response,url,token);
+          return await handleAssistantWorkspace(pool,sessionSecret,request,response,url);
         }
         const accountId = await authenticate(request, pool, sessionSecret);
         if(!accountId) return sendJson(response, 401, {error: 'unauthorized'});
