@@ -2,7 +2,7 @@ import {baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
-import {executionApproverIds,pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
+import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import {findInTree} from '../../src/domain/wbs/normalize.js';
 import {configuredContractReviewers, contractRevisionContent, routeCompletedContract} from '../../src/domain/contractApproval.js';
@@ -354,7 +354,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     return (item.executionHistory||[]).some(entry=>{
       if(!restrictedHistory.has(entry?.type) || JSON.stringify(prior.get(entry.id))===JSON.stringify(entry))return false;
       const at=new Date(entry.at);
-      if(item.type==='خرید' || !previous?.assigneeContactId || !contactIds.has(String(previous.assigneeContactId))
+      if(item.type==='خرید' || !executionFollowUpIds(previous).some(id=>contactIds.has(id))
         || !Number.isFinite(at.getTime()) || !canWriteExecutionItem(permissions,item))return true;
       if(entry.type==='planned_pause'||entry.type==='execution_obstacle'){
         const date=value=>typeof value==='string' && /^\d{4}\/\d{2}\/\d{2}$/.test(value);
@@ -447,7 +447,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       || item.expenseApprovedAt!==previous?.expenseApprovedAt))return true;
     if(deniedDailyHistory(previous,scopeItem) || deniedCommentEdit(previous,item))return true;
     const reportsChanged=JSON.stringify(comparable(previous,'executionReports'))!==JSON.stringify(comparable(item,'executionReports'));
-    return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || !contactIds.has(String(previous?.assigneeContactId)));
+    return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || !executionFollowUpIds(previous).some(id=>contactIds.has(id)));
   });
   return deniedStandalone || check(current?.tasks||[],incoming?.tasks||[]);
 }
@@ -469,7 +469,7 @@ function mergeAssignedExecutionItems(currentItems,incomingItems,contactIds,state
     const incoming=incomingById.get(String(current.id));
     if(!incoming){state.invalid=true;return current;}
     const permitted=canWriteExecutionItem(state.permissions,current);
-    const assigned=permitted && Boolean(current.assigneeContactId)&&contactIds.has(String(current.assigneeContactId));
+    const assigned=permitted && executionFollowUpIds(current).some(id=>contactIds.has(id));
     const approver=permitted && pendingExecutionApproverIds(current).some(id=>contactIds.has(id));
     const allowed=new Set([...(assigned?ASSIGNED_EXECUTION_FIELDS:[]),...(approver?APPROVER_EXECUTION_FIELDS:[])]);
     const next={...current};
@@ -706,7 +706,7 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url)
           const reports=scope==='execution:today' && ['reports:reports','daily-execution-reports','done-works',
             'reports:delay','work-delays'].some(readable);
           if(readable(scope) || reports)rows.push({
-            id:item.id,title:item.title||item.text,assigneeContactId:item.assigneeContactId,
+            id:item.id,title:item.title||item.text,assigneeContactId:item.assigneeContactId,assigneeContactIds:executionFollowUpIds(item),
             ...Object.fromEntries([...ASSIGNED_EXECUTION_FIELDS].filter(key=>Object.hasOwn(item,key)).map(key=>[key,item[key]])),
           });
           visit(item.subtasks);visit(item.workTasks);
