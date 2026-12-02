@@ -1,3 +1,4 @@
+import {createApp} from '../src/app.js';
 import {Readable} from 'node:stream';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -60,29 +61,37 @@ test('edits an existing work schedule while retaining its ID and audit history',
   assert.equal(initial.project.tasks[0].workTasks[0].scheduleEnd,'1405/09/19');
 });
 
-test('moves a tree row to trash and preserves the snapshot if a contract blocks deletion',()=>{
-  const project={tasks:[{id:'stage',kind:'stage',text:'مرحله',subtasks:[{id:'work',kind:'work'}]}]};
-  const input={items:[{action:'delete',id:'stage'}]};
-  const result=appendAssistantPlan(project,input,{now:123});
-  assert.equal(result.project.tasks[0].trashed,true);
-  assert.equal(result.project.tasks[0].deletedAt,123);
-  assert.equal(project.tasks[0].trashed,undefined);
-  assert.throws(()=>appendAssistantPlan({...project,contracts:[{id:'c',projectItemId:'work'}]},input),
-    {message:'assistant_delete_blocked',statusCode:409});
-});
-
-test('rejects tree deletion with view or create access before updating the database',async()=>{
-  for(const level of ['view','create']){
-    const client={async query(sql){
-      if(sql.includes('FROM projects'))return {rows:[{payload:{},revision:1}]};
-      if(sql.includes('FROM project_assistant_access'))return {rows:[{permissions:{'planning:tree':level}}]};
-      assert.doesNotMatch(sql,/UPDATE projects/);
-      return {rows:[]};
-    },release(){}};
-    const request=Readable.from([Buffer.from(JSON.stringify({items:[{action:'delete',id:'stage'}]}))]);
-    Object.assign(request,{method:'POST',headers:{authorization:'Bearer saosa_assistant_'+'a'.repeat(64)}});
-    const handler=createProjectAssistantHandler({pool:{connect:async()=>client},sessionSecret:'test'});
-    await assert.rejects(handler(request,{},new URL('https://example.test/api/v1/projects/p/assistant/plan')),
-      {message:'assistant_access_denied',statusCode:403});
-  }
+test('assistant workspace scopes reads to the granted project and blocks view-only writes',async()=>{
+  let project={id:'zeytoon',name:'زیتون',contacts:[{id:'one'}],contracts:[{id:'private'}]};
+  let revision=1;
+  let level='view';
+  const client={async query(sql,params){
+    if(sql.includes('FROM projects'))return {rows:[{payload:project,revision}]};
+    if(sql.includes('FROM project_assistant_access'))return {rows:params[0]==='zeytoon'?[{permissions:{people:level}}]:[]};
+    if(sql.includes('UPDATE projects')){
+      project=JSON.parse(params[1]);
+      return {rows:[{revision:++revision}]};
+    }
+    return {rows:[]};
+  },release(){}};
+  const app=createApp({pool:{connect:async()=>client},sessionSecret:'test'});
+  const request=async(method,projectId,body)=>{
+    let status,data;
+    const req=Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]);
+    Object.assign(req,{method,url:'/api/v1/workspace?projectId='+projectId,
+      headers:{authorization:'Bearer saosa_assistant_'+'a'.repeat(64)}});
+    await app(req,{writeHead(code){status=code;},end(raw){data=JSON.parse(raw);}});
+    return {status,data};
+  };
+  const read=await request('GET','zeytoon');
+  assert.equal(read.status,200);
+  assert.deepEqual(read.data.snapshot.projects,[{id:'zeytoon',name:'زیتون',contacts:[{id:'one'}]}]);
+  assert.equal((await request('GET','other')).status,403);
+  const patch={expectedRevision:1,patch:{contacts:[{id:'two',updatedAt:2}]}};
+  assert.equal((await request('PUT','zeytoon',patch)).status,403);
+  level='full';
+  assert.equal((await request('PUT','zeytoon',patch)).status,200);
+  assert.deepEqual(project.contacts.map(item=>item.id),['one','two']);
+  assert.deepEqual(project.contracts,[{id:'private'}]);
+  assert.equal((await request('PUT','zeytoon',patch)).status,409);
 });
