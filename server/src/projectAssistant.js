@@ -1,3 +1,4 @@
+import {executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {canDeleteTask,breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
 import {canDeletePermission,canWritePermission} from '../../src/modules/roleManagement/permissionState.js';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
@@ -41,9 +42,20 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     }
     if(item?.action==='edit'){
       const record=existing.get(item.id);
-      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined))
+      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined && item.assigneeContactIds===undefined))
         fail('invalid_assistant_edit');
       const target=record.item;
+      if(item.assigneeContactIds!==undefined){
+        const ids=item.assigneeContactIds;
+        const activeContacts=new Set((next.contacts||[]).filter(contact=>contact && !contact.trashed).map(contact=>String(contact.id)));
+        if(record.kind!=='workTask' || target.isSubwork || !Array.isArray(ids) ||
+          ids.some(id=>typeof id!=='string' || !activeContacts.has(id)) || new Set(ids).size!==ids.length)
+          fail('invalid_assistant_assignee');
+        target.assigneeContactIds=ids;
+        target.assigneeContactId=ids[0]||'';
+        const roles=(target.clearedResponsibilityRoles||[]).filter(role=>role!=='followUp');
+        target.clearedResponsibilityRoles=ids.length?roles:[...roles,'followUp'];
+      }
       if(item.title!==undefined){
         if(typeof item.title!=='string' || !item.title.trim() || item.title.trim().length>160)
           fail('invalid_assistant_item');
@@ -127,7 +139,7 @@ export function planningRows(nodes){
     children:planningRows(node.subtasks),
     work:(node.workTasks||[]).filter(task=>task && !task.trashed).map(task=>({
       id:task.id,title:task.title,start:task.scheduleStart,end:task.scheduleEnd,
-      mode:task.scheduleMode,dependencies:task.dependencies||[],
+      mode:task.scheduleMode,dependencies:task.dependencies||[],assigneeContactIds:executionFollowUpIds(task),
     })),
   }));
 }
@@ -201,7 +213,7 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
           result={projectId,stageMode:stageModeOf(row.payload),revision:Number(row.revision),tasks:planningRows(row.payload.tasks)};
         }else{
           if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='delete' ? !canDeletePermission(tree) : item?.action==='edit'
-            ? (item.title!==undefined&&!canWrite(tree)) ||
+            ? ((item.title!==undefined||item.assigneeContactIds!==undefined)&&!canWrite(tree)) ||
               ((item.start!==undefined||item.duration!==undefined)&&!canWrite(timeline))
             : !['create','full'].includes(tree) || (item?.kind==='work'&&!canWrite(timeline))))
             fail('assistant_access_denied',403);
