@@ -430,10 +430,11 @@ export function interruptionImpact(beforeProject,afterProject,itemId){
   const newRows=new Map(flattenDependencyCandidates(after.tasks).map(row=>[row.id,row]));
   const dateFields=row=>row?{scheduleStart:row.item.scheduleStart,scheduleEnd:row.item.scheduleEnd}:null;
   const id=String(itemId);
-  const affected=[...newRows].filter(([key,row])=>row.kind==='workTask' && key!==id && oldRows.has(key) &&
+  const affectedRows=[...newRows].filter(([key,row])=>row.kind==='workTask' && key!==id && oldRows.has(key) &&
     (row.item.scheduleStart!==oldRows.get(key).item.scheduleStart || row.item.scheduleEnd!==oldRows.get(key).item.scheduleEnd))
-    .map(([,row])=>row.title);
-  return {before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
+    .map(([key,row])=>({id:key,title:row.title,before:dateFields(oldRows.get(key)),after:dateFields(row)}));
+  const affected=affectedRows.map(row=>row.title);
+  return {affectedRows,before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
     float:previous.rows.get(id)?.totalFloat??null,afterFloat:current.rows.get(id)?.totalFloat??null,
     projectDelay:Number.isFinite(previous.calculatedFinish) && Number.isFinite(current.calculatedFinish)
       ? Math.max(0,current.calculatedFinish-previous.calculatedFinish):null};
@@ -459,7 +460,16 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
     const row=byId.get(id);
     if(!row)return null;
     visiting.add(id);
-    const {item,kind}=row;
+    let {item}=row;
+    const {kind}=row;
+    if(forecast && project.activeBaselineNumber && item.baselineStart && item.baselineEnd){
+      const history=(item.executionHistory||[]).filter(event=>event.baselineNumber===project.activeBaselineNumber);
+      if(history.some(event=>['planned_pause','execution_obstacle'].includes(event.type))){
+        item={...item,scheduleStart:item.baselineStart,scheduleEnd:item.baselineEnd,executionHistory:history};
+      }else if((item.executionHistory||[]).some(event=>['planned_pause','execution_obstacle'].includes(event.type))){
+        item={...item,scheduleStart:item.baselineStart,scheduleEnd:item.baselineEnd,executionHistory:[]};
+      }
+    }
     let range;
     if(kind==='workTask' && item.subworkChildren?.length){
       const childRanges=item.subworkChildren.map(child=>resolve(String(child.id)));
@@ -502,7 +512,8 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         forecast.set(id,segments);
         if(windows.size)interruptionStarts?.set(id,range.start);
         range={start:segments[0].start,end:segments.at(-1).end};
-        if(!nominal || range.start!==nominal.start || range.end!==nominal.end){
+        const original=scheduleRangeOf({...row.item,kind:'workTask'});
+        if(!original || range.start!==original.start || range.end!==original.end){
           changes.set(id,{scheduleStart:scheduleDate(range.start),scheduleEnd:scheduleDate(range.end)});
         }
       }
@@ -582,7 +593,7 @@ export function interruptionScheduleLookup(items){
     if(!row || visiting.has(id))return null;
     visiting.add(id);
     const range=scheduleRangeOf({...row.item,kind:row.kind});
-    const segments=plannedPauseSegments(row.item,range,lookup);
+    const {segments}=plannedPauseProjection(row.item,range,lookup,{includeExecutionStops:true});
     const result=segments.length?{start:segments[0].start,end:segments.at(-1).end}:range;
     visiting.delete(id);
     cache.set(id,result);
@@ -600,9 +611,9 @@ export function executionObstacleWindow(entry){
 
 export function previewPlannedPause(item,range,pause,lookup){
   const history=(item.executionHistory||[]).filter(entry=>!pause.id || entry.id!==pause.id);
-  const projection=plannedPauseProjection({...item,executionHistory:[...history,pause]},range,lookup);
+  const projection=plannedPauseProjection({...item,executionHistory:[...history,pause]},range,lookup,{includeExecutionStops:true});
   const window=projection.windows.get(pause);
-  const original=plannedPauseProjection(item,range,lookup).windows;
+  const original=plannedPauseProjection(item,range,lookup,{includeExecutionStops:true}).windows;
   const conflicts=history.some(entry=>{
     if(entry?.type==='execution_obstacle'){
       const obstacle=executionObstacleWindow(entry);
