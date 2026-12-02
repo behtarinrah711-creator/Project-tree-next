@@ -569,7 +569,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const stopReport=activeStop||(dayStop && !dayStop.resumedOn ? dayStop : null);
   const reportBlocked=!!stopReport && stopReport.resumedOn!==today;
   const saved=!!todayReportOf(entity,today);
-  const canEditToday=!approval && today===tehranTodayJalali() && canWriteProjectModule(project.id,'execution:today');
+  const canEditToday=!approval && canWriteProjectModule(project.id,'execution:today');
   const actor=canEditToday?currentExecutionActor(project):null;
   const canReport=canEditToday && isExecutionAssignee(entity,actor) && !['approved','pending_approval'].includes(executionStatus(entity));
   const report=documentRef.createElement(canReport || stopReport?'button':'span');
@@ -656,13 +656,13 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     progress.setAttribute('aria-label','ویرایش پیشرفت، '+progressLabel);
     progress.onclick=event=>{
       event.stopPropagation();
-      openNumpadGeneric(String(Number(entity.progress)||0),raw=>{
+      window.KarhaUI?.openJalaliPicker?.(today,selectedDay=>openNumpadGeneric(String(Number(entity.progress)||0),raw=>{
         const value=Number(raw);
         if(!raw||!Number.isInteger(value)||value<0||value>100){window.KarhaUI?.showToast?.('درصد پیشرفت باید بین صفر تا صد باشد');return false;}
-        const result=todayApi.setProgress(project.id,refOf(item),value,currentExecutionActor(project));
+        const result=todayApi.setProgress(project.id,refOf(item),value,currentExecutionActor(project),Date.now,selectedDay);
         if(!result.ok){window.KarhaUI?.showToast?.('ثبت درصد پیشرفت انجام نشد');return false;}
         onChanged?.();
-      },{suffix:'٪',group:false,maxLen:3,allowPaste:false});
+      },{suffix:'٪',group:false,maxLen:3,allowPaste:false}));
     };
   }
   heading.append(menuCell,titles);
@@ -751,7 +751,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     update.append(textEl);
   }
   const reports=reportsOf(entity);
-  const reportWithPhotos=reports.find(report=>report.photos?.some(photo=>photo?.hasThumbnail));
+  const displayedReport=todayReportOf(entity,today)||reports[0];
+  const reportWithPhotos=displayedReport?.photos?.some(photo=>photo?.hasThumbnail)?displayedReport:null;
   if(reportWithPhotos){
     const photos=reportWithPhotos.photos.filter(photo=>photo?.hasThumbnail).slice(0,3);
     const thumbs=documentRef.createElement('span');
@@ -766,7 +767,13 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     }
     update.append(thumbs);
   }
-  const description=String(reports[0]?.description||'').trim();
+  const description=String(displayedReport?.description||'').trim();
+  if(displayedReport){
+    const date=documentRef.createElement('span');
+    date.className='today-table-report-summary';
+    date.textContent='تاریخ گزارش '+formatDate(executionReportDay(displayedReport));
+    update.append(date);
+  }
   if(description){
     const summary=documentRef.createElement('span');
     summary.className='today-table-report-summary';
