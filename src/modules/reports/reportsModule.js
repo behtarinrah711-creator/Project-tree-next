@@ -1,3 +1,5 @@
+import {visibleBaselineVersions,removeBaselineVersion} from '../../domain/wbs/baseline.js';
+import {markDirty,persist} from '../../sync/persistAdapter.js';
 import {openExecutionDelayReport} from '../wbs/executionInterruption.js';
 import {collectTodayItems,collectStandaloneWorks,tehranTodayJalali} from '../../domain/wbs/todayDomain.js';
 import {currentExecutionActor} from '../wbs/executionActor.js';
@@ -14,6 +16,7 @@ export const REPORT_SECTIONS = Object.freeze([
   { id:'contract-addenda', title:'الحاقیه‌ها', meta:'ثبت و پیگیری الحاقیه‌های قرارداد' },
   { id:'daily-execution-reports', title:'گزارش‌های روزانهٔ اجرا', meta:'آمار روزانه و سوابق گزارش هر کار' },
   { id:'done-works', title:'کارهای انجام‌شده', meta:'مشاهده گزارش کارهای تکمیل‌شده پروژه' },
+  { id:'baseline-reports', title:'برنامه‌های مبنا', meta:'مشاهده و مدیریت نسخه‌های ثبت‌شده' },
   { id:'work-delays', title:'دیرکردها', meta:'مشاهده کارهای عقب‌افتاده پروژه' },
 ]);
 
@@ -63,6 +66,63 @@ export const reportsModule = {
       return;
     }
 
+    const baselineAccess=projectPermissionState(activeProjectId,['planning:timeline']);
+    if(viewId==='baseline-reports'){
+      if(!baselineAccess.visible)return;
+      const list=document.createElement('div');
+      list.className='workspace-option-list';
+      const versions=visibleBaselineVersions(project);
+      const latest=versions.at(-1)?.number;
+      const formatter=new Intl.NumberFormat('fa-IR');
+      for(const version of versions.slice().reverse()){
+        const row=document.createElement('section');
+        row.className='workspace-option';
+        const details=document.createElement('span');
+        details.className='workspace-option-main';
+        const title=document.createElement('span');
+        title.className='workspace-option-title';
+        const name='برنامهٔ مبنا '+formatter.format(version.number);
+        title.textContent=name+(version.number===latest?' · مبنای فعال':'');
+        const meta=document.createElement('span');
+        meta.className='workspace-option-meta';
+        meta.textContent=[
+          version.at?'ثبت '+new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran'}).format(version.at):'',
+          version.finish?'پایان '+version.finish:'',
+        ].filter(Boolean).join(' · ');
+        details.append(title,meta);
+        row.append(details);
+        if(baselineAccess.levels['planning:timeline']==='full'){
+          const remove=document.createElement('button');
+          remove.type='button';
+          remove.textContent='حذف';
+          remove.setAttribute('aria-label','حذف '+name);
+          remove.disabled=version.number===latest;
+          if(remove.disabled){
+            const hint=document.createElement('span');
+            hint.className='workspace-option-meta';
+            hint.textContent='برای حذف این نسخه، ابتدا یک برنامهٔ مبنای جدید ثبت کنید.';
+            details.append(hint);
+          }
+          remove.onclick=()=>{
+            if(projectPermissionState(activeProjectId,['planning:timeline']).levels['planning:timeline']!=='full')return;
+            if(!window.confirm(name+' حذف شود؟'))return;
+            const saved=projectRepository.updateProject(activeProjectId,current=>removeBaselineVersion(current,version.number));
+            if(saved){markDirty(activeProjectId);persist();}
+            this.render(activeProjectId,viewId);
+          };
+          row.append(remove);
+        }
+        list.append(row);
+      }
+      if(!versions.length){
+        const empty=document.createElement('div');
+        empty.className='mgmt-empty';
+        empty.textContent='هنوز برنامهٔ مبنایی ثبت نشده است.';
+        list.append(empty);
+      }
+      body.append(list);
+      return;
+    }
     if(viewId === 'contract-addenda'){
       import('../contracts/contractAddendaView.js').then(({renderContractAddenda})=>{
         if(window.KarhaRoute?.moduleId==='contract-addenda' && String(window.KarhaRoute.projectId)===String(activeProjectId))renderContractAddenda(body,activeProjectId);
@@ -89,7 +149,7 @@ export const reportsModule = {
     const sections=[...REPORT_SECTIONS];
     if(canViewDailyReports)sections.push({id:'execution-delays',title:'گزارش تغییرات',meta:'توقف‌ها، تغییرات زمان‌بندی و اثر بر موعد پروژه'});
     sections.forEach(section => {
-      if(section.id==='contract-addenda') return;
+      if(section.id==='contract-addenda' || section.id==='baseline-reports' && !baselineAccess.visible) return;
       if(section.id==='daily-execution-reports' && !canViewDailyReports) return;
       const row = document.createElement('button');
       row.type = 'button';
