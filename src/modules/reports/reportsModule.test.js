@@ -30,7 +30,7 @@ test('report rows open independent destinations using the financial row design',
     const list = body.children[0];
     assert.equal(list.className, 'workspace-option-list');
     assert.equal(list.children.length, 5);
-    assert.match(list.children.at(-1).innerHTML,/گزارش تأخیرات/);
+    assert.match(list.children.at(-1).innerHTML,/گزارش تغییرات/);
     for(const row of list.children){
       assert.equal(row.className, 'workspace-option');
       assert.match(row.innerHTML, /workspace-option-title/);
@@ -48,7 +48,7 @@ test('report rows open independent destinations using the financial row design',
     window.KarhaSaosaWorkspaceAccess={p1:{role:'member',permissions:{modules:{'execution:today':'full','reports:reports':'none'}}}};
     reportsModule.mount({ projectId:'p1' });
     assert.ok(!body.children[0].children.some(row=>row.innerHTML.includes('گزارش‌های روزانهٔ اجرا')));
-    assert.ok(!body.children[0].children.some(row=>row.innerHTML.includes('گزارش تأخیرات')));
+    assert.ok(!body.children[0].children.some(row=>row.innerHTML.includes('گزارش تغییرات')));
     reportsModule.render('p1','daily-execution-reports');
     assert.equal(body.children.length,0);
     reportsModule.mount({ projectId:'missing' });
