@@ -36,6 +36,11 @@ let activeMode = 'today'; let activeProjectId = null;
 
 function esc(value){ return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
 function contactName(contact){ return [contact?.type, contact?.firstName, contact?.lastName].filter(Boolean).join(' ').trim() || contact?.name || ''; }
+function followUpContacts(project,entity){
+  const ids=[...new Set([...(entity.assigneeContactIds||[]),entity.assigneeContactId].filter(Boolean).map(String))];
+  const contacts=(project.contacts||[]).filter(contact=>contact && !contact.trashed);
+  return ids.map(id=>contacts.find(contact=>String(contact.id)===id)).filter(Boolean);
+}
 function refOf(item){ return { kind:item.kind, id:item.id, workId:item.workId }; }
 function formatDate(value){
   const parts = String(value || '').split('/');
@@ -360,10 +365,10 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
     if(timing.status?.tone==='late')remain.className='today-schedule-delay';
     schedule.append(timing.bar,detailRow(documentRef,'شروع '+formatDate(entity.scheduleStart),'پایان '+formatDate(entity.scheduleEnd)));
   }
-  const assignee=(project.contacts||[]).find(contact=>String(contact.id)===String(entity.assigneeContactId||''));
+  const assignees=followUpContacts(project,entity);
   const approvers=(project.contacts||[]).filter(contact=>executionApproverIds(entity).includes(String(contact.id)));
   const contractor=contractorForItem(project,item).contact;
-  summary.append(detailRow(documentRef,'مسئول کار',assignee?contactName(assignee):'—'),
+  summary.append(detailRow(documentRef,'مسئول کار',assignees.map(contactName).filter(Boolean).join('، ')||'—'),
     detailRow(documentRef,'مسئول تأیید',approvers.map(contactName).join('، ')||'—'));
   if(contractor)summary.append(detailRow(documentRef,'پیمانکار',contactName(contractor)));
   if(current.reason)summary.append(inactiveReasonRow(documentRef,current,todayReportOf(entity,day)));
@@ -554,7 +559,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const priorityLabel = PRIORITY_LABELS[priority] || PRIORITY_LABELS.normal;
   const priorityClass = PRIORITY_CLASSES[priority] || 'priority-normal';
   titles.innerHTML=`<strong>${esc(entity.title||entity.text||'')} <small class="wbs-task-priority ${priorityClass}">${esc(priorityLabel)}</small></strong>`;
-  const assignee=(project.contacts||[]).find(contact=>!contact.trashed && String(contact.id)===String(entity.assigneeContactId));
+  const assignees=followUpContacts(project,entity);
+  const assignee=assignees[0];
   const contractor=contractorForItem(project,item).contact;
   titles.onclick=()=>openTodayDetails(documentRef,project,item,today,onChanged,returnToCalendar,approval);
   const current=dailyExecutionStatus(entity,today);
