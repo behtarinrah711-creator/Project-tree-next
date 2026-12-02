@@ -8,7 +8,7 @@ import {canDeletePlanning,canWritePlanning,planningAccessLevel} from '../roleMan
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {openStageEditSheet} from './stageEditSheet.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
-import {openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete} from './workTaskView.js';
+import {openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
 import {createStandaloneWork,updateStandaloneWork,deleteStandaloneWork} from '../../domain/wbs/workTaskApi.js';
 import {contractActionsMenu} from '../contracts/contractActionsMenu.js';
 import {openConfirm} from '../../ui/confirm.js';
@@ -37,7 +37,7 @@ let activeMode = 'today'; let activeProjectId = null;
 function esc(value){ return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
 function contactName(contact){ return [contact?.type, contact?.firstName, contact?.lastName].filter(Boolean).join(' ').trim() || contact?.name || ''; }
 function followUpContacts(project,entity){
-  const ids=[...new Set([...(entity.assigneeContactIds||[]),entity.assigneeContactId].filter(Boolean).map(String))];
+  const ids=workFormResponsibleIds(project,entity).followUp.map(String);
   const contacts=(project.contacts||[]).filter(contact=>contact && !contact.trashed);
   return ids.map(id=>contacts.find(contact=>String(contact.id)===id)).filter(Boolean);
 }
@@ -560,7 +560,6 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const priorityClass = PRIORITY_CLASSES[priority] || 'priority-normal';
   titles.innerHTML=`<strong>${esc(entity.title||entity.text||'')} <small class="wbs-task-priority ${priorityClass}">${esc(priorityLabel)}</small></strong>`;
   const assignees=followUpContacts(project,entity);
-  const assignee=assignees[0];
   const contractor=contractorForItem(project,item).contact;
   titles.onclick=()=>openTodayDetails(documentRef,project,item,today,onChanged,returnToCalendar,approval);
   const current=dailyExecutionStatus(entity,today);
@@ -725,7 +724,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   avatar.innerHTML='<svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 18.5c1.2-2.8 3.4-4.2 6.5-4.2s5.3 1.4 6.5 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   const identity=documentRef.createElement('div');
   const name=documentRef.createElement('strong');
-  name.textContent=assignee?contactName(assignee):'—';
+  name.textContent=assignees.map(contactName).filter(Boolean).join('، ')||'—';
   identity.append(name);
   person.append(avatar,identity);
   activityBar.append(person);
