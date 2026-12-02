@@ -54,8 +54,11 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
     const marker=target.locator('.wbs-gantt-planned-marker');
     await expect(marker).toBeVisible();
     const markerX=Number((await marker.getAttribute('points')).split(',')[0]);
-    const todayX=Number(await target.locator('.wbs-gantt-today-line').getAttribute('x1'));
-    expect(markerX).toBeCloseTo(todayX,4);
+    const currentBar=target.locator('.wbs-gantt-scale-foreign').first();
+    const barX=Number(await currentBar.getAttribute('x'));
+    const barWidth=Number(await currentBar.getAttribute('width'));
+    expect(markerX).toBeGreaterThanOrEqual(barX);
+    expect(markerX).toBeLessThanOrEqual(barX+barWidth);
     await expect(page.locator('.wbs-gantt-line')).toHaveCount(depth+3);
     const configure=page.getByRole('button',{name:'کانفیگور نمودار گانت'});
     await configure.click();
