@@ -416,15 +416,54 @@ export function projectWithPlannedSchedule(project){
   return rescheduleAutomaticTasks(project,null);
 }
 
+function scheduleInputKey(project, rows){
+  const values=JSON.stringify([project.activeBaselineNumber,project.baselineSetAt,rows.map(({id,kind,item})=>[
+    id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,item.actualStart,
+    item.completed,item.done,item.completionState,item.baselineStart,item.baselineEnd,
+    item.updatedSchedule?.start,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
+    dependencyRows(item),item.subworkChildren?.map(child=>String(child.id)),
+    (item.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle'].includes(event?.type)).map(event=>[
+      event.id,event.type,event.day,event.multiday,event.resumeOn,event.resumedOn,event.resumeMode,
+      event.resumePredecessorId,event.resumeLagDays,event.resumeRelationType,event.resumeDurationDays,
+      event.resumeDurationOverride,event.baselineNumber,
+    ]),
+  ])]);
+  let first=2166136261,second=5381;
+  for(let index=0;index<values.length;index++){
+    const code=values.charCodeAt(index);
+    first=Math.imul(first^code,16777619);
+    second=Math.imul(second,33)^code;
+  }
+  return `1:${values.length}:${first>>>0}:${second>>>0}`;
+}
+
 export function projectInterruptionForecast(project){
+  const rows=flattenDependencyCandidates(project?.tasks);
+  if(project && rows.length){
+    const key=scheduleInputKey(project,rows);
+    let latest=null;
+    for(const {item} of rows){
+      for(const event of item.executionHistory||[]){
+        for(const revision of [...(event.scheduleImpactHistory||[]),event.scheduleImpact]){
+          if(revision?.checkpoint?.key===key && (!latest || revision.at>=latest.at))latest=revision;
+        }
+      }
+    }
+    if(latest){
+      const {dates,segments,starts}=latest.checkpoint;
+      return {project:applyScheduleChanges(project,new Map(dates)),
+        segments:new Map(segments),starts:new Map(starts)};
+    }
+  }
   const segments = new Map();
   const starts = new Map();
-  return {project:rescheduleAutomaticTasks(project, null, segments, starts),segments,starts};
+  return {project:rescheduleAutomaticTasks(project,null,segments,starts),segments,starts};
 }
 
 export function interruptionImpact(beforeProject,afterProject,itemId){
   const before=projectInterruptionForecast(beforeProject).project;
-  const after=projectInterruptionForecast(afterProject).project;
+  const forecast=projectInterruptionForecast(afterProject);
+  const after=forecast.project;
   const previous=projectScheduleAnalysis(before),current=projectScheduleAnalysis(after);
   const oldRows=new Map(flattenDependencyCandidates(before.tasks).map(row=>[row.id,row]));
   const newRows=new Map(flattenDependencyCandidates(after.tasks).map(row=>[row.id,row]));
@@ -434,7 +473,14 @@ export function interruptionImpact(beforeProject,afterProject,itemId){
     (row.item.scheduleStart!==oldRows.get(key).item.scheduleStart || row.item.scheduleEnd!==oldRows.get(key).item.scheduleEnd))
     .map(([key,row])=>({id:key,title:row.title,before:dateFields(oldRows.get(key)),after:dateFields(row)}));
   const affected=affectedRows.map(row=>row.title);
-  return {affectedRows,before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
+  const rawRows=flattenDependencyCandidates(afterProject.tasks);
+  const dates=rawRows.flatMap(row=>{
+    const revised=newRows.get(row.id);
+    if(row.kind!=='workTask' || !revised || (row.item.scheduleStart===revised.item.scheduleStart && row.item.scheduleEnd===revised.item.scheduleEnd))return [];
+    return [[row.id,dateFields(revised)]];
+  });
+  const checkpoint={key:scheduleInputKey(afterProject,rawRows),dates,segments:[...forecast.segments],starts:[...forecast.starts]};
+  return {checkpoint,affectedRows,before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
     float:previous.rows.get(id)?.totalFloat??null,afterFloat:current.rows.get(id)?.totalFloat??null,
     projectDelay:Number.isFinite(previous.calculatedFinish) && Number.isFinite(current.calculatedFinish)
       ? Math.max(0,current.calculatedFinish-previous.calculatedFinish):null};
@@ -527,14 +573,17 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
     return range;
   }
   for(const row of rows)resolve(row.id);
+  return applyScheduleChanges(project,changes,clock?.());
+}
+
+function applyScheduleChanges(project,changes,updatedAt){
   if(!changes.size)return project;
-  const updatedAt=clock?.();
   const apply=items=>items.map(item=>{
     if(!item||item.trashed)return item;
     const workTasks=item.workTasks?.map(task=>{
       const dates=changes.get(String(task?.id));
       if(!dates)return task;
-      if(!clock)return {...task,...dates};
+      if(updatedAt===undefined)return {...task,...dates};
       const previousRevision=Number(task.updatedAt) || Date.parse(task.updatedAt) || 0;
       return {...task,...dates,updatedAt:Math.max(updatedAt,previousRevision+1)};
     });
