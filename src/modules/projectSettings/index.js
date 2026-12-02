@@ -97,7 +97,34 @@ export default {
       row.append(main, input);
       group.appendChild(row);
     });
-    list.appendChild(group);
+    const delays=document.createElement('fieldset');
+    delays.className='project-stage-modes';
+    const delayTitle=document.createElement('legend');
+    delayTitle.className='workspace-option-title';
+    delayTitle.textContent='تنظیمات تأخیرات';
+    delays.append(delayTitle);
+    for(const [key,label] of [['planned_pause','توقف مجاز'],['execution_obstacle','توقف غیرمجاز']]){
+      const row=document.createElement('label');
+      row.className='workspace-option';
+      const text=document.createElement('span');
+      text.textContent=label;
+      const select=document.createElement('select');
+      select.setAttribute('aria-label',label);
+      for(const [value,title] of [['consume','از شناوری کم شود'],['protect','شناوری محفوظ بماند']]){
+        const option=document.createElement('option');
+        option.value=value;option.textContent=title;select.append(option);
+      }
+      select.value=project.settings?.delayFloatPolicy?.[key]==='protect'?'protect':'consume';
+      select.disabled=!isProjectOwner(projectId);
+      select.onchange=()=>{
+        if(!isProjectOwner(projectId))return;
+        const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,
+          delayFloatPolicy:{...current.settings?.delayFloatPolicy,[key]:select.value}}}));
+        if(saved){markDirty(projectId);persist();}
+      };
+      row.append(text,select);delays.append(row);
+    }
+    list.append(group,delays);
     body.appendChild(list);
     return { projectId, moduleId:this.id };
   },
