@@ -23,6 +23,39 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
   const resolve=key=>created.get(key)||existing.get(key);
   const added=[];
   for(const item of input.items){
+    if(item?.action==='edit'){
+      const record=existing.get(item.id);
+      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined))
+        fail('invalid_assistant_edit');
+      const target=record.item;
+      if(item.title!==undefined){
+        if(typeof item.title!=='string' || !item.title.trim() || item.title.trim().length>160)
+          fail('invalid_assistant_item');
+        target[record.kind==='workTask'?'title':'text']=item.title.trim();
+      }
+      if(item.start!==undefined || item.duration!==undefined){
+        if(record.kind!=='workTask' || target.updatedSchedule || target.subworkChildren?.length)
+          fail('invalid_assistant_schedule');
+        const range=scheduleRangeOf({...target,kind:record.kind});
+        const duration=item.duration??(range?range.end-range.start+1:null);
+        const links=target.dependencies||[];
+        const bound=requiredScheduleStart(target,duration,key=>{
+          const row=existing.get(key);
+          return row?scheduleRangeOf({...row.item,kind:row.kind}):null;
+        });
+        if(target.scheduleMode==='auto' && item.start!==undefined)fail('invalid_assistant_start');
+        const start=target.scheduleMode==='auto'?bound:item.start===undefined?range?.start:validDay(item.start);
+        if(!Number.isInteger(start) || !Number.isInteger(duration) || duration<1 || duration>3650 ||
+          (links.length && (bound===null || start<bound)))fail('invalid_assistant_schedule');
+        target.scheduleDuration=duration;
+        target.scheduleStart=scheduleDate(start);
+        target.scheduleEnd=scheduleDate(start+duration-1);
+      }
+      target.updatedAt=now;
+      target.formHistory=[...(target.formHistory||[]),{id:id(),action:'work_form_saved',at:now,actor,reason:'ویرایش توسط دستیار'}];
+      added.push({id:record.id,kind:record.kind,title:target.title||target.text,start:target.scheduleStart,end:target.scheduleEnd});
+      continue;
+    }
     const label=typeof item?.title==='string'?item.title.trim():'';
     if(!item || typeof item.key!=='string' || !keyPattern.test(item.key) || resolve(item.key) ||
       !['stage','work'].includes(item.kind) || !label || label.length>160)fail('invalid_assistant_item');
@@ -88,7 +121,7 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
     if(!path)return false;
     const projectId=decodeURIComponent(path[1]),operation=path[2],method=request.method;
     const ownerOperation=operation==='access';
-    if(!(ownerOperation?['GET','POST','DELETE']:['GET','POST']).includes(method)){
+    if(!(ownerOperation?['GET','PUT','DELETE']:['GET','POST']).includes(method)){
       sendJson(response,405,{error:'method_not_allowed'});return true;
     }
     const owner=ownerOperation?await authenticate(request,pool,sessionSecret):null;
@@ -96,7 +129,7 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
     if(ownerOperation?!owner:!/^saosa_assistant_[a-f0-9]{64}$/.test(token||'')){
       sendJson(response,401,{error:'authentication_required'});return true;
     }
-    const input=method==='POST'&&!ownerOperation?await readJson(request,64*1024):null;
+    const input=['POST','PUT'].includes(method)?await readJson(request,64*1024):null;
     const client=await pool.connect();
     try{
       await client.query('BEGIN');
@@ -106,27 +139,51 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
         fail('assistant_project_forbidden',403);
       let result;
       if(ownerOperation){
-        if(method==='POST'){
-          const issued='saosa_assistant_'+randomBytes(32).toString('hex');
-          const saved=await client.query(`INSERT INTO project_assistant_access(project_id,token_hash,expires_at)
-            VALUES ($1,$2,now()+interval '7 days') ON CONFLICT(project_id) DO UPDATE
-            SET token_hash=excluded.token_hash,expires_at=excluded.expires_at RETURNING expires_at`,
-          [projectId,hashToken(issued,sessionSecret)]);
-          result={active:true,token:issued,expiresAt:saved.rows[0].expires_at};
+        const current=(await client.query(
+          'SELECT enabled,expires_at,permissions,duration_days,expires_at>now() AS valid FROM project_assistant_access WHERE project_id=$1',[projectId]
+        )).rows[0];
+        const settings=row=>({active:Boolean(row?.enabled && row?.valid),expiresAt:row?.expires_at,
+          durationDays:row?.duration_days??7,permissions:row?.permissions??{}});
+        if(method==='PUT'){
+          const {active,durationDays,permissions,rotate=false}=input||{};
+          if(typeof active!=='boolean' || !Number.isInteger(durationDays) || durationDays<1 || durationDays>365 ||
+            !permissions || typeof permissions!=='object' || Array.isArray(permissions) ||
+            Object.entries(permissions).length>100 || Object.entries(permissions).some(([key,value])=>
+             !/^[a-z][a-z0-9:-]{0,80}$/.test(key) || !['none','view','edit','create','full'].includes(value)))
+            fail('invalid_assistant_access_settings');
+          const issue=active && (rotate || !current?.enabled || !current.valid || current.duration_days!==durationDays);
+          const issued=issue?'saosa_assistant_'+randomBytes(32).toString('hex'):null;
+          const hash=issued || !current?hashToken(issued??randomUUID(),sessionSecret):null;
+          const saved=await client.query(`INSERT INTO project_assistant_access(project_id,token_hash,expires_at,enabled,duration_days,permissions)
+            VALUES ($1,COALESCE($2::text,''),now()+make_interval(days=>$3),$4,$3,$5::jsonb)
+            ON CONFLICT(project_id) DO UPDATE SET token_hash=COALESCE($2,project_assistant_access.token_hash),
+            expires_at=CASE WHEN $2 IS NULL THEN project_assistant_access.expires_at ELSE excluded.expires_at END,
+            enabled=excluded.enabled,duration_days=excluded.duration_days,permissions=excluded.permissions
+            RETURNING enabled,expires_at,expires_at>now() AS valid,duration_days,permissions`,
+          [projectId,hash,durationDays,active,JSON.stringify(permissions)]);
+          result={...settings(saved.rows[0]),...(issued?{token:issued}:{})};
         }else if(method==='DELETE'){
-          await client.query('DELETE FROM project_assistant_access WHERE project_id=$1',[projectId]);
-          result={active:false};
+          await client.query('UPDATE project_assistant_access SET enabled=false WHERE project_id=$1',[projectId]);
+          result={...settings(current),active:false};
         }else{
-          const access=await client.query('SELECT expires_at FROM project_assistant_access WHERE project_id=$1 AND expires_at>now()',[projectId]);
-          result={active:!!access.rows[0],expiresAt:access.rows[0]?.expires_at};
+          result=settings(current);
         }
       }else{
-        const permission=await client.query(`SELECT 1 FROM project_assistant_access
-          WHERE project_id=$1 AND token_hash=$2 AND expires_at>now()`,[projectId,hashToken(token,sessionSecret)]);
+        const permission=await client.query(`SELECT permissions FROM project_assistant_access
+          WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()`,[projectId,hashToken(token,sessionSecret)]);
         if(!permission.rows[0])fail('assistant_access_denied',403);
+        const levels=permission.rows[0].permissions||{};
+        const tree=levels['planning:tree'], timeline=levels['planning:timeline'];
+        const canWrite=level=>['edit','create','full'].includes(level);
+        if(![tree,timeline].some(level=>level && level!=='none'))fail('assistant_access_denied',403);
         if(method==='GET'){
           result={projectId,stageMode:stageModeOf(row.payload),revision:Number(row.revision),tasks:planningRows(row.payload.tasks)};
         }else{
+          if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='edit'
+            ? (item.title!==undefined&&!canWrite(tree)) ||
+              ((item.start!==undefined||item.duration!==undefined)&&!canWrite(timeline))
+            : !['create','full'].includes(tree) || (item?.kind==='work'&&!canWrite(timeline))))
+            fail('assistant_access_denied',403);
           const key=input?.requestId;
           if(typeof key!=='string' || !keyPattern.test(key))fail('invalid_assistant_request_id');
           const digest=createHash('sha256').update(JSON.stringify(input.items??null)).digest('hex');
