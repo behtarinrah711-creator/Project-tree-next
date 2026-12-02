@@ -713,6 +713,11 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           if(confirmed.scheduleStart!==result.task.scheduleStart || confirmed.scheduleEnd!==result.task.scheduleEnd){
             throw new Error('HTTP 200 · work_schedule_not_confirmed');
           }
+          const actual=(confirmed.assigneeContactIds?.length?confirmed.assigneeContactIds:[confirmed.assigneeContactId]).filter(Boolean).map(String);
+          const expected=(result.task.assigneeContactIds?.length?result.task.assigneeContactIds:[result.task.assigneeContactId]).filter(Boolean).map(String);
+          if(JSON.stringify(actual)!==JSON.stringify(expected)){
+            throw new Error('مسئول پیگیری در سرور ذخیره نشد');
+          }
           if(overlay.isConnected)closeWbsSheet();
           onChanged?.();
         }).catch(error=>{
