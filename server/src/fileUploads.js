@@ -1,3 +1,4 @@
+import {executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import { isWork } from '../../src/domain/wbs/normalize.js';
 import {requiresSignedContractUpload,canAttachSignedContract,canReviseReturnedSignedContract,isAddendumVisibleInFinance,isContractInFinance} from '../../src/domain/contractHandoff.js';
@@ -100,15 +101,15 @@ function reportWork(nodes,recordId){
 }
 
 function isReportAssignee(row,work){
-  if(!work.assigneeContactId)return false;
-  const id=String(work.assigneeContactId);
-  if(row.assistantAccountId)return row.assistantContactId===id &&
-    (row.payload.contacts||[]).some(contact=>contact && !contact.trashed && String(contact.id)===id);
+  const ids=executionFollowUpIds(work);
+  if(!ids.length)return false;
+  if(row.assistantAccountId)return ids.includes(row.assistantContactId) &&
+    (row.payload.contacts||[]).some(contact=>contact && !contact.trashed && String(contact.id)===row.assistantContactId);
   if(!row.phone)return false;
-  return (row.payload.contacts||[]).some(contact=>!contact.trashed && String(contact.id)===id
+  return (row.payload.contacts||[]).some(contact=>!contact.trashed && ids.includes(String(contact.id))
     && (contact.phones||[contact.phone]).includes(row.phone))
     || (row.payload.projectMembers||[]).some(member=>member.status==='active' && member.mobile===row.phone
-      && String(member.contactId)===id);
+      && ids.includes(String(member.contactId)));
 }
 
 export function createFileUploadHandler({pool,sessionSecret,storage}){

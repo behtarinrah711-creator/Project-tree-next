@@ -119,3 +119,9 @@ export function normalizeWorkTask(task, workId = ''){
     executionHistory:Array.isArray(task.executionHistory) ? task.executionHistory.map(entry => ({ ...entry })) : [],
   };
 }
+
+export function executionFollowUpIds(entity){
+  const values=Array.isArray(entity?.assigneeContactIds) && entity.assigneeContactIds.length
+    ? entity.assigneeContactIds : [entity?.assigneeContactId];
+  return [...new Set(values.filter(Boolean).map(String))];
+}

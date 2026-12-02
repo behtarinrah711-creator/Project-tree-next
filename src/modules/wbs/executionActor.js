@@ -1,4 +1,4 @@
-import {executionApproverIds,pendingExecutionApproverIds} from '../../domain/wbs/workTaskModel.js';
+import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from '../../domain/wbs/workTaskModel.js';
 import { readSaosaSession } from '../../cloud/saosaWorkspaceSync.js';
 
 function phonesOf(contact){
@@ -26,8 +26,7 @@ export function currentExecutionActor(project, windowRef = window){
 }
 
 export function isExecutionAssignee(entity, actor){
-  return Boolean(entity?.assigneeContactId)
-    && String(entity.assigneeContactId) === String(actor?.contactId || '');
+  return executionFollowUpIds(entity).includes(String(actor?.contactId || ''));
 }
 
 export function isExecutionApprover(entity, actor){
