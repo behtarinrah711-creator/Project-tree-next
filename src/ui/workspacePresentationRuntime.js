@@ -407,7 +407,13 @@ function renderSettingsWorkspace(){
         const registry=window.KarhaApp?.modules;
         registry?.get('role-management')?.openAdminAccess?.(p.id,registry);
       };
-      wrap.appendChild(adminRow);
+      const assistantRow=adminRow.cloneNode(true);
+      assistantRow.querySelector('.workspace-option-title').textContent='دسترسی دستیار';
+      assistantRow.onclick=()=>{
+        const registry=window.KarhaApp?.modules;
+        registry?.get('role-management')?.openAssistantAccess?.(p.id,registry);
+      };
+      wrap.append(adminRow,assistantRow);
     }
   }
   if(access?.role==='owner'||access?.isOwner){
