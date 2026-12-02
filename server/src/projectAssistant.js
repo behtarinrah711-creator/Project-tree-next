@@ -5,7 +5,7 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {authenticate, bearerToken, hashToken} from './auth.js';
 import {readJson, sendJson} from './http.js';
 import {stageAddKinds, stageModeOf} from '../../src/domain/wbs/branchingPolicy.js';
-import {flattenDependencyCandidates, jalaliDayNumber, requiredScheduleStart, scheduleDate, scheduleRangeOf} from '../../src/domain/wbs/scheduling.js';
+import {flattenDependencyCandidates, jalaliDayNumber, requiredScheduleStart, scheduleDate, scheduleRangeOf, validatePredecessors, rescheduleAutomaticTasks} from '../../src/domain/wbs/scheduling.js';
 
 const actor={id:'project-assistant',name:'دستیار'};
 const responsibilityFields={
@@ -14,6 +14,22 @@ const responsibilityFields={
 };
 const keyPattern=/^[a-zA-Z0-9_-]{1,64}$/;
 const fail=(code,statusCode=400)=>{throw Object.assign(new Error(code),{statusCode});};
+
+function editsSchedule(item){
+  return ['start','duration','mode','dependencies'].some(field=>Object.hasOwn(item,field));
+}
+
+function resolveDependencies(links,resolve){
+  if(!Array.isArray(links) || links.length>20)fail('invalid_assistant_dependency');
+  const dependencies=links.map(link=>{
+    const predecessor=resolve(link?.predecessor);
+    if(!predecessor || predecessor.kind==='stage' || !['FS','SS','FF'].includes(link.type) ||
+      !Number.isSafeInteger(link.lagDays) || Math.abs(link.lagDays)>3650)fail('invalid_assistant_dependency');
+    return {predecessorId:predecessor.id,type:link.type,lagDays:link.lagDays};
+  });
+  if(new Set(dependencies.map(link=>link.predecessorId)).size!==dependencies.length)fail('duplicate_assistant_dependency');
+  return dependencies;
+}
 
 function validDay(value){
   if(typeof value!=='string' || !/^\d{4}\/\d{2}\/\d{2}$/.test(value))return null;
@@ -29,6 +45,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
   const created=new Map();
   const resolve=key=>created.get(key)||existing.get(key);
   const added=[];
+  let editedSchedule=false;
   for(const item of input.items){
     if(item?.action==='delete'){
       const record=flattenDependencyCandidates(next.tasks).find(row=>row.id===item.id);
@@ -47,7 +64,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     if(item?.action==='edit'){
       const record=existing.get(item.id);
       const responsibilityChanges=Object.entries(responsibilityFields).filter(([field])=>Object.hasOwn(item,field));
-      if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined && !responsibilityChanges.length))
+      if(!record || (item.title===undefined && !editsSchedule(item) && !responsibilityChanges.length))
         fail('invalid_assistant_edit');
       const target=record.item;
       if(responsibilityChanges.length){
@@ -78,20 +95,31 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
           fail('invalid_assistant_item');
         target[record.kind==='workTask'?'title':'text']=item.title.trim();
       }
-      if(item.start!==undefined || item.duration!==undefined){
+      if(editsSchedule(item)){
         if(record.kind!=='workTask' || target.updatedSchedule || target.subworkChildren?.length)
           fail('invalid_assistant_schedule');
         const range=scheduleRangeOf({...target,kind:record.kind});
         const duration=item.duration??(range?range.end-range.start+1:null);
+        const mode=item.mode??target.scheduleMode??'manual';
+        if(!['manual','auto'].includes(mode))fail('invalid_assistant_schedule');
+        if(Object.hasOwn(item,'dependencies')){
+          const dependencies=resolveDependencies(item.dependencies,resolve);
+          const ids=dependencies.map(link=>link.predecessorId);
+          if(!validatePredecessors(next.tasks,record.id,ids).ok)fail('invalid_assistant_dependency');
+          target.dependencies=dependencies;
+          target.predecessorIds=ids;
+        }
+        target.scheduleMode=mode;
         const links=target.dependencies||[];
         const bound=requiredScheduleStart(target,duration,key=>{
-          const row=existing.get(key);
+          const row=existing.get(key)||[...created.values()].find(record=>record.id===key);
           return row?scheduleRangeOf({...row.item,kind:row.kind}):null;
         });
         if(target.scheduleMode==='auto' && item.start!==undefined)fail('invalid_assistant_start');
         const start=target.scheduleMode==='auto'?bound:item.start===undefined?range?.start:validDay(item.start);
         if(!Number.isInteger(start) || !Number.isInteger(duration) || duration<1 || duration>3650 ||
           (links.length && (bound===null || start<bound)))fail('invalid_assistant_schedule');
+        editedSchedule=true;
         target.scheduleDuration=duration;
         target.scheduleStart=scheduleDate(start);
         target.scheduleEnd=scheduleDate(start+duration-1);
@@ -118,14 +146,8 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
       const duration=item.duration;
       if(!['manual','auto'].includes(mode) || !Number.isSafeInteger(duration) || duration<1 || duration>3650 ||
         !Array.isArray(links) || links.length>20)fail('invalid_assistant_schedule');
-      const dependencies=links.map(link=>{
-        const predecessor=resolve(link?.predecessor);
-        if(!predecessor || predecessor.kind==='stage' || !['FS','SS','FF'].includes(link.type) ||
-          !Number.isSafeInteger(link.lagDays) || Math.abs(link.lagDays)>3650)fail('invalid_assistant_dependency');
-        return {predecessorId:predecessor.id,type:link.type,lagDays:link.lagDays};
-      });
+      const dependencies=resolveDependencies(links,resolve);
       const predecessorIds=dependencies.map(link=>link.predecessorId);
-      if(new Set(predecessorIds).size!==predecessorIds.length)fail('duplicate_assistant_dependency');
       const lookup=key=>{
         const row=[...created.values()].find(record=>record.id===key)||existing.get(key);
         return row?scheduleRangeOf({...row.item,kind:row.kind}):null;
@@ -147,7 +169,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
       ...(item.kind==='work'?{start:target.item.scheduleStart,end:target.item.scheduleEnd}:{})});
   }
   if(breaksActiveWorkContract(project,next))fail('assistant_delete_blocked',409);
-  return {project:next,added};
+  return {project:editedSchedule?rescheduleAutomaticTasks(next,()=>now):next,added};
 }
 
 export function planningRows(nodes){
@@ -233,7 +255,7 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
         }else{
           if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='delete' ? !canDeletePermission(tree) : item?.action==='edit'
             ? ((item.title!==undefined||Object.keys(responsibilityFields).some(field=>Object.hasOwn(item,field)))&&!canWrite(tree)) ||
-              ((item.start!==undefined||item.duration!==undefined)&&!canWrite(timeline))
+              (editsSchedule(item)&&!canWrite(timeline))
             : !['create','full'].includes(tree) || (item?.kind==='work'&&!canWrite(timeline))))
             fail('assistant_access_denied',403);
           const key=input?.requestId;

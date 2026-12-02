@@ -159,3 +159,25 @@ test('assistant assigns work, contract and finance reviewers and respects pendin
   project.contracts=[{id:'c',workTaskId:'w',approvalStatus:'pending'}];
   assert.throws(()=>appendAssistantPlan(project,input),{statusCode:409});
 });
+
+test('schedules existing work in place and rejects cycles',()=>{
+  const project={tasks:[{id:'stage',kind:'work',workTasks:[
+    {id:'a',title:'اول'},{id:'b',title:'دوم'},{id:'c',title:'سوم'},
+  ]}]};
+  const link=predecessor=>({predecessor,type:'FS',lagDays:0});
+  const result=appendAssistantPlan(project,{items:[
+    {action:'edit',id:'a',mode:'manual',start:'1405/09/14',duration:5},
+    {action:'edit',id:'b',mode:'auto',duration:5,dependencies:[link('a')]},
+    {action:'edit',id:'c',mode:'auto',duration:5,dependencies:[link('b')]},
+  ]});
+  const work=result.project.tasks[0].workTasks;
+  assert.deepEqual(work.map(item=>[item.id,item.scheduleMode,item.scheduleStart,item.scheduleEnd]),[
+    ['a','manual','1405/09/14','1405/09/18'],
+    ['b','auto','1405/09/19','1405/09/23'],
+    ['c','auto','1405/09/24','1405/09/28'],
+  ]);
+  assert.equal(project.tasks[0].workTasks[0].scheduleStart,undefined);
+  assert.throws(()=>appendAssistantPlan(result.project,{items:[
+    {action:'edit',id:'a',dependencies:[link('c')]},
+  ]}),/invalid_assistant_dependency/);
+});
