@@ -269,7 +269,12 @@ function createBaselineComparisonButton(documentRef, root){
       window.alert('شما برنامه مبنایی جهت مقایسه نداری.');
       return;
     }
-    setGanttConfig('baseline', !ganttConfig().baseline);
+    const enabling=!ganttConfig().baseline;
+    const project=activeProject();
+    if(enabling && project && !selectedGanttBaselines(project).length){
+      comparisonByProject.delete(String(project.id));
+    }
+    setGanttConfig('baseline',enabling);
     refreshWbs();
   });
   return button;
