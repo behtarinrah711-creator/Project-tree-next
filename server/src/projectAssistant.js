@@ -1,3 +1,5 @@
+import {canDeleteTask,breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
+import {canDeletePermission,canWritePermission} from '../../src/modules/roleManagement/permissionState.js';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {authenticate, bearerToken, hashToken} from './auth.js';
 import {readJson, sendJson} from './http.js';
@@ -23,6 +25,20 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
   const resolve=key=>created.get(key)||existing.get(key);
   const added=[];
   for(const item of input.items){
+    if(item?.action==='delete'){
+      const record=flattenDependencyCandidates(next.tasks).find(row=>row.id===item.id);
+      if(!record || record.kind==='workTask')fail('invalid_assistant_delete');
+      if(!canDeleteTask([next],record.id).ok)fail('assistant_delete_blocked',409);
+      Object.assign(record.item,{trashed:true,deletedAt:now,deletedType:'task',updatedAt:now});
+      record.item.formHistory=[...(record.item.formHistory||[]),{
+        id:id(),action:'work_form_deleted',at:now,actor,reason:'حذف توسط دستیار',
+      }];
+      const liveIds=new Set(flattenDependencyCandidates(next.tasks).map(row=>row.id));
+      for(const key of existing.keys())if(!liveIds.has(key))existing.delete(key);
+      for(const [key,row] of created)if(!liveIds.has(row.id))created.delete(key);
+      added.push({id:record.id,kind:record.kind,deleted:true});
+      continue;
+    }
     if(item?.action==='edit'){
       const record=existing.get(item.id);
       if(!record || (item.title===undefined && item.start===undefined && item.duration===undefined))
@@ -101,6 +117,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     added.push({key:item.key,id:target.id,treeId:node.id,kind:item.kind,title:label,
       ...(item.kind==='work'?{start:target.item.scheduleStart,end:target.item.scheduleEnd}:{})});
   }
+  if(breaksActiveWorkContract(project,next))fail('assistant_delete_blocked',409);
   return {project:next,added};
 }
 
@@ -174,12 +191,12 @@ export function createProjectAssistantHandler({pool,sessionSecret}){
         if(!permission.rows[0])fail('assistant_access_denied',403);
         const levels=permission.rows[0].permissions||{};
         const tree=levels['planning:tree'], timeline=levels['planning:timeline'];
-        const canWrite=level=>['edit','create','full'].includes(level);
+        const canWrite=canWritePermission;
         if(![tree,timeline].some(level=>level && level!=='none'))fail('assistant_access_denied',403);
         if(method==='GET'){
           result={projectId,stageMode:stageModeOf(row.payload),revision:Number(row.revision),tasks:planningRows(row.payload.tasks)};
         }else{
-          if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='edit'
+          if(!Array.isArray(input?.items) || input.items.some(item=>item?.action==='delete' ? !canDeletePermission(tree) : item?.action==='edit'
             ? (item.title!==undefined&&!canWrite(tree)) ||
               ((item.start!==undefined||item.duration!==undefined)&&!canWrite(timeline))
             : !['create','full'].includes(tree) || (item?.kind==='work'&&!canWrite(timeline))))
