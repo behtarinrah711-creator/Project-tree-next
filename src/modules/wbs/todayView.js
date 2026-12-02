@@ -560,7 +560,6 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const priorityClass = PRIORITY_CLASSES[priority] || 'priority-normal';
   titles.innerHTML=`<strong>${esc(entity.title||entity.text||'')} <small class="wbs-task-priority ${priorityClass}">${esc(priorityLabel)}</small></strong>`;
   const assignees=followUpContacts(project,entity);
-  const assignee=assignees[0];
   const contractor=contractorForItem(project,item).contact;
   titles.onclick=()=>openTodayDetails(documentRef,project,item,today,onChanged,returnToCalendar,approval);
   const current=dailyExecutionStatus(entity,today);
