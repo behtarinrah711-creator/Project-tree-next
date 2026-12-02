@@ -34,14 +34,27 @@ test('rejects a service token for a project without its grant',async()=>{
   assert.equal(calls.at(-1),'ROLLBACK');
 });
 
-test('rejects issuance by an authenticated non-owner',async()=>{
+test('rejects access settings requested by an authenticated non-owner',async()=>{
   const client={async query(sql){
     if(sql.includes('FROM projects'))return {rows:[{payload:{},owner_account_id:'owner'}]};
     return {rows:[]};
   },release(){}};
   const pool={connect:async()=>client,query:async()=>({rows:[{account_id:'member'}]})};
   const handler=createProjectAssistantHandler({pool,sessionSecret:'test'});
-  const request={method:'POST',headers:{authorization:'Bearer user-session'}};
+  const request={method:'GET',headers:{authorization:'Bearer user-session'}};
   await assert.rejects(handler(request,{},new URL('https://example.test/api/v1/projects/example/assistant/access')),
     {message:'assistant_project_forbidden',statusCode:403});
+});
+
+test('edits an existing work schedule while retaining its ID and audit history',()=>{
+  const initial=appendAssistantPlan({settings:{stageMode:'base'},tasks:[]},{items:[
+    {key:'work',kind:'work',title:'کار اول',start:'1405/09/15',duration:5},
+  ]});
+  const id=initial.added[0].id;
+  const edited=appendAssistantPlan(initial.project,{items:[{action:'edit',id,title:'نام جدید',duration:7}]});
+  assert.equal(edited.added[0].id,id);
+  assert.equal(edited.added[0].title,'نام جدید');
+  assert.equal(edited.added[0].end,'1405/09/21');
+  assert.equal(edited.project.tasks[0].workTasks[0].formHistory.length,2);
+  assert.equal(initial.project.tasks[0].workTasks[0].scheduleEnd,'1405/09/19');
 });
