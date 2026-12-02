@@ -335,7 +335,7 @@ test('Planning contains tree, timeline and estimate while Execution and Reports 
 
   await page.locator('#workspaceContextBack').click();
   await expect(page).toHaveURL(/\/reports$/);
-  await expect(reportRows).toHaveCount(5);
+  await expect(reportRows).toHaveCount(6);
   await expect(reportRows.getByText('الحاقیه‌ها',{exact:true})).toHaveCount(0);
   await page.evaluate(()=>{window.KarhaApp.router.navigate('e2e-wbs-home','contract-addenda');});
   await expect(page).toHaveURL(/\/contract-addenda$/);
