@@ -1,3 +1,4 @@
+import { projectInterruptionForecast } from '../../domain/wbs/scheduling.js';
 import { workMilestoneField } from './stageMilestoneSheet.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
@@ -247,6 +248,11 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   }
   const path = [workPath(projectDefaults?.tasks, work.id), ...parentTitles].filter(Boolean).join(' ← ');
   const editing = Boolean(task);
+  const forecast=editing && !saveStandalone?projectInterruptionForecast(projectDefaults):null;
+  const projected=forecast && flattenDependencyCandidates(forecast.project.tasks).find(row=>row.id===String(task.id))?.item;
+  const locked=Boolean(projected && (task.updatedSchedule || forecast.starts.has(String(task.id)) ||
+    projected.scheduleStart!==task.scheduleStart || projected.scheduleEnd!==task.scheduleEnd));
+  const stopped=locked && forecast.starts.has(String(task.id));
   const subwork=task?.isSubwork===true;
   const documentRef = document;
   const linkedContract=task ? linkedContractForWork(projectId,work.id,task.id) : null;
@@ -352,6 +358,10 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       const preferredMode=editing?(task.scheduleMode||'manual'):'';
       let scheduleModeTouched=false;
       let duration=task?.scheduleDuration||0;
+      if(locked && !duration){
+        const from=jalaliDayNumber(task.scheduleStart),to=jalaliDayNumber(task.scheduleEnd);
+        if(from!==null && to!==null)duration=to-from+1;
+      }
       let selectedEnd=task?.scheduleEnd||'';
       let manualStart=task?.scheduleStart||'',manualEnd=selectedEnd;
       let wasAutomatic=preferredMode==='auto';
@@ -382,6 +392,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         button.repaintDate();
       };
       function updateSchedule(trigger){
+        if(locked)return;
         const relations=root._taskDependency?.relations()||[];
         if(!editing && !scheduleModeTouched)mode.querySelector('.wbs-task-option-select').setOption(relations.length?'auto':'manual');
         const auto=mode.querySelector('input').value==='auto';
@@ -431,7 +442,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       }
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
-      section('زمان‌بندی');
+      section(locked?'زمان‌بندی اولیه':'زمان‌بندی');
       if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
       manualDates.append(startRow,endRow);
       root.append(manualDates);
@@ -441,6 +452,33 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           :!activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
         root.append(dependency.element,calculatedDates);
         root._taskDependency=dependency;
+      }
+      if(locked){
+        for(const control of [...mode.querySelectorAll('button'),...manualDates.querySelectorAll('button'),durationButton])control.disabled=true;
+        section('زمان‌بندی به‌روز');
+        const automatic=preferredMode==='auto';
+        const updatedStart=dateField(documentRef,'updatedTaskStart','تاریخ شروع',projected.scheduleStart||'');
+        const updatedEnd=dateField(documentRef,'updatedTaskEnd','تاریخ پایان',projected.scheduleEnd||'');
+        const first=updatedStart.querySelector('button'),last=updatedEnd.querySelector('button');
+        const segment=forecast.segments.get(String(task.id))?.at(-1);
+        const initial=stopped?segment.end-segment.start+1:
+          jalaliDayNumber(projected.scheduleEnd)-jalaliDayNumber(projected.scheduleStart)+1;
+        let durationValue=initial;
+        const revisedDuration=numericButton('updatedTaskDuration',initial,{suffix:' روز',onChange:value=>{
+          durationValue=value;
+          const day=stopped?segment.start:jalaliDayNumber(first.dataset.value);
+          if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
+        }});
+        first.disabled=automatic || stopped;
+        last.disabled=automatic || stopped;
+        root.append(updatedStart,updatedEnd,fieldRow(stopped?'مدت باقی‌مانده':'مدت انجام کار',revisedDuration));
+        root._updatedSchedule=()=>{
+          if(stopped)return durationValue===initial?task.updatedSchedule:{...task.updatedSchedule,remainingDuration:durationValue};
+          if(automatic)return durationValue===initial?task.updatedSchedule:{duration:durationValue};
+          if(first.dataset.value===projected.scheduleStart && last.dataset.value===projected.scheduleEnd && durationValue===initial)return task.updatedSchedule;
+          const from=jalaliDayNumber(first.dataset.value),to=jalaliDayNumber(last.dataset.value);
+          return {start:first.dataset.value,duration:from===null || to===null?0:to-from+1};
+        };
       }
       if(!subwork)section('مسئولان');
 
@@ -607,6 +645,8 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
         isRental:!!root.querySelector('[name="isRental"]')?.checked,
       };
+      if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
+        scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
       if(draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
         root.querySelector('.wbs-sheet-hint')?.scrollIntoView?.({block:'nearest'});
         return false;
