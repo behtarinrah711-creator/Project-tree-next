@@ -260,7 +260,8 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
   return {
     ...current,
     ...(allowBaseline && incoming?.baselineSetAt
-      ? {baselineFinish:incoming.baselineFinish,baselineSetAt:incoming.baselineSetAt} : {}),
+      ? {baselineFinish:incoming.baselineFinish,baselineSetAt:incoming.baselineSetAt,
+        ...(Array.isArray(incoming.baselineVersions)?{baselineVersions:incoming.baselineVersions,activeBaselineNumber:incoming.activeBaselineNumber}:{})} : {}),
     tasks,
     ...(Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)?{standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)}:{}),
     ...Object.fromEntries([['contacts','people'],['activityTemplates','activities']]
@@ -723,6 +724,20 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         const currentPayload=existing.rows[0]?.payload||{};
         const permissions=membership.rows[0].permissions||{};
+        if(Array.isArray(project.baselineVersions) && !isDeepStrictEqual(project.baselineVersions,currentPayload.baselineVersions)){
+          const existingVersions=currentPayload.baselineVersions||[];
+          const nextVersions=project.baselineVersions;
+          const latest=nextVersions.at(-1);
+          const prefix=nextVersions.slice(0,existingVersions.length);
+          const expectedLength=existingVersions.length+1+(existingVersions.length===0 && currentPayload.baselineSetAt?1:0);
+          if(nextVersions.length!==expectedLength || !isDeepStrictEqual(prefix,existingVersions) ||
+            latest?.number!==expectedLength || latest.at!==project.baselineSetAt ||
+            project.activeBaselineNumber!==latest.number){
+            const error=new Error('تاریخچهٔ بیس‌لاین تغییر کرده است. پروژه را دوباره بارگذاری کنید.');
+            error.statusCode=409;
+            throw error;
+          }
+        }
         const policy=project.settings?.delayFloatPolicy;
         const priorPolicy=currentPayload.settings?.delayFloatPolicy;
         const policyChanged=policy && !isDeepStrictEqual(policy,priorPolicy);
