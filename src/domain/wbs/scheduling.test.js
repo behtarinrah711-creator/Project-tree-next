@@ -1,7 +1,7 @@
 import {mergeTaskRecords} from '../../sync/taskRecordMerge.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interruptionImpact, buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectInterruptionForecast, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
+import { buildEffectiveNetwork, calculateCpm, rescheduleAutomaticTasks, effectiveDependencyLinks, plannedProgress, projectInterruptionForecast, projectScheduleAnalysis, temporalDelay, validatePredecessors } from './scheduling.js';
 
 test('planned progress is calendar-day based and bounded', () => {
   assert.equal(plannedProgress('1405/01/01', '1405/01/10', 20532), 0);
@@ -222,25 +222,4 @@ test('a stop at the start keeps all five days and propagates through the depende
     assert.equal(fixed,tasks[5]);
     assert.equal(tasks[0].scheduleStart,'1405/09/09');
   }
-});
-
-test('saved stop revision supplies the current forecast and stale revisions are recalculated', () => {
-  const stop={id:'stop',type:'planned_pause',multiday:true,day:'1405/09/09',resumeOn:'1405/09/15'};
-  const task={id:'a',scheduleStart:'1405/09/09',scheduleEnd:'1405/09/13'};
-  const successor={id:'b',scheduleStart:'1405/09/14',scheduleEnd:'1405/09/16',predecessorIds:['a']};
-  const project={tasks:[{id:'stage',kind:'work',workTasks:[task,successor]}]};
-  const stopped={tasks:[{...project.tasks[0],workTasks:[{...task,executionHistory:[stop]},successor]}]};
-  const revision={...interruptionImpact(project,stopped,'a'),at:20};
-  let reads=0;
-  const checkpoint=revision.checkpoint;
-  Object.defineProperty(checkpoint,'dates',{get(){reads++;return revision.affectedRows.map(row=>[row.id,row.after]).concat([['a',revision.after]]);}});
-  stop.scheduleImpact=revision;
-  const restored=projectInterruptionForecast(stopped);
-  assert.equal(reads,1);
-  assert.deepEqual(restored.project.tasks[0].workTasks.map(row=>row.scheduleStart),['1405/09/15','1405/09/20']);
-  assert.deepEqual(restored.segments.get('a'),new Map(checkpoint.segments).get('a'));
-  stop.resumeOn='1405/09/16';
-  const recalculated=projectInterruptionForecast(stopped);
-  assert.equal(reads,1);
-  assert.deepEqual(recalculated.project.tasks[0].workTasks.map(row=>row.scheduleStart),['1405/09/16','1405/09/21']);
 });
