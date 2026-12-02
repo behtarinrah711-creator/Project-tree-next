@@ -87,7 +87,7 @@ export const reportsModule = {
     wrap.className = 'workspace-option-list';
 
     const sections=[...REPORT_SECTIONS];
-    if(canViewDailyReports)sections.push({id:'execution-delays',title:'گزارش تأخیرات',meta:'مشاهده و بررسی توقف‌ها و موانع اجرا'});
+    if(canViewDailyReports)sections.push({id:'execution-delays',title:'گزارش تغییرات',meta:'توقف‌ها، تغییرات زمان‌بندی و اثر بر موعد پروژه'});
     sections.forEach(section => {
       if(section.id==='contract-addenda') return;
       if(section.id==='daily-execution-reports' && !canViewDailyReports) return;
