@@ -10,7 +10,7 @@ import {saveAddendumDraft} from './contractAddendum.js';
 import {canDeleteAddendumRecord,canDeleteContractAddenda,parentContractOf} from '../../src/domain/contractAddenda.js';
 import {canEditAdvanceRequest,canWithdrawAdvanceRequest,contractApproverIds,hasAdvanceSubmission,saveContractReviewEdit,restoreRejectedStatement,transitionContractApproval} from '../../src/domain/contractApproval.js';
 import {syncContractPartyData} from '../../src/domain/contractPartyData.js';
-import {authenticate} from './auth.js';
+import {authenticate,assistantProjectIdentity,readAssistantProjectMembership} from './auth.js';
 import {readJson,sendJson} from './http.js';
 import {canAccessFiles} from './fileUploads.js';
 import {canReuseReturnedSignature,isContractSigned,transitionContractHandoff} from '../../src/domain/contractHandoff.js';
@@ -20,9 +20,11 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
     const match=/^\/api\/v1\/projects\/([^/]+)\/(contracts|addenda|statements|execution-approvals)\/([^/]+)\/handoff$/.exec(url.pathname);
     if(!match)return false;
     if(request.method!=='POST'){sendJson(response,405,{error:'method_not_allowed'});return true;}
-    const accountId=await authenticate(request,pool,sessionSecret);
+    const [projectId,kind,contractId]=match.slice(1).map(decodeURIComponent);
+    const assistant=assistantProjectIdentity(request,projectId);
+    const accountId=assistant?.id ?? await authenticate(request,pool,sessionSecret);
     if(!accountId){sendJson(response,401,{error:'unauthorized'});return true;}
-    const body=await readJson(request,128*1024),[projectId,kind,contractId]=match.slice(1).map(decodeURIComponent);
+    const body=await readJson(request,128*1024);
     const addendum=kind==='addenda', statement=kind==='statements';
     const collection=statement?'contractStatusReports':addendum?'contractAddenda':'contracts';
     if(statement && !/^statement-[0-9a-f-]{36}$/i.test(contractId)){sendJson(response,400,{message:'شناسه صورت‌وضعیت نامعتبر است'});return true;}
@@ -33,13 +35,15 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       const result=await client.query('SELECT owner_account_id,payload FROM projects WHERE id=$1 FOR UPDATE',[projectId]);
       const row=result.rows[0];
       if(!row){sendJson(response,404,{message:'پروژه پیدا نشد'});return true;}
-      const member=await client.query(`SELECT a.phone,CASE WHEN a.id=$3 OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions FROM accounts a
+      const member=assistant?null:await client.query(`SELECT a.phone,CASE WHEN a.id=$3 OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions FROM accounts a
         LEFT JOIN project_memberships m ON m.account_id=a.id AND m.project_id=$1
         LEFT JOIN project_roles r ON r.id=m.role_id AND r.project_id=$1 WHERE a.id=$2`,[projectId,accountId,row.owner_account_id]);
-      Object.assign(row,member.rows[0]);
-      const memberContact=(row.payload.projectMembers||[]).find(member=>member.mobile===row.phone && member.status==='active')?.contactId;
-      const person=(row.payload.contacts||[]).find(c=>!c.trashed && (String(c.id)===String(memberContact||'') || (c.phones||[c.phone]).includes(row.phone)));
-      const actor={id:String(accountId),contactId:String(person?.id || memberContact || ''),name:[person?.firstName,person?.lastName].filter(Boolean).join(' ')||person?.name||row.phone||'کاربر'};
+      const membership=assistant?await readAssistantProjectMembership(client,projectId,assistant,sessionSecret):member.rows[0];
+      if(assistant && !membership){sendJson(response,403,{error:'assistant_access_denied'});return true;}
+      Object.assign(row,membership);
+      const memberContact=assistant?null:(row.payload.projectMembers||[]).find(member=>member.mobile===row.phone && member.status==='active')?.contactId;
+      const person=assistant?null:(row.payload.contacts||[]).find(c=>!c.trashed && (String(c.id)===String(memberContact||'') || (c.phones||[c.phone]).includes(row.phone)));
+      const actor={id:String(accountId),contactId:String(person?.id || memberContact || ''),name:[person?.firstName,person?.lastName].filter(Boolean).join(' ')||person?.name||row.phone||(assistant?'دستیار':'کاربر')};
       if(kind==='execution-approvals'){
         const scope=body.scope;
         const rejecting=body.action==='reject_execution';
