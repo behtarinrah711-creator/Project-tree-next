@@ -69,6 +69,10 @@
 .wbs-gantt-baseline-mark{fill:#7a4e12;stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none;}
 
 .wbs-gantt-delay-dash{stroke:#655e54;stroke-width:2;stroke-dasharray:3 3;pointer-events:none}
+.wbs-gantt-delay-dash.is-allowed{stroke:#1764ae}
 .wbs-gantt-delay-dash.is-unallowed{stroke:#b42318}
-.wbs-gantt-detail-delay{pointer-events:none;overflow:visible}
-.wbs-gantt-detail-delay .wbs-gantt-detail-label{font-size:9px;color:#433d35;background:rgba(255,255,255,.92)}
+.wbs-gantt-delay-hit{overflow:visible}
+.wbs-gantt-delay-button{display:grid;place-items:center;width:100%;height:100%;padding:0;border:0;background:transparent;color:#655e54;cursor:pointer}
+.wbs-gantt-delay-button.is-allowed{color:#1764ae}
+.wbs-gantt-delay-button.is-unallowed{color:#b42318}
+.wbs-gantt-delay-button::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 0 1px #fff}
