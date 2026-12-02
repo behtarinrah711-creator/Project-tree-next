@@ -28,3 +28,19 @@ export async function authenticate(request, pool, secret){
   );
   return result.rows[0]?.account_id || null;
 }
+
+export function assistantProjectIdentity(request,projectId){
+  const token=bearerToken(request);
+  return /^saosa_assistant_[a-f0-9]{64}$/.test(token||'')
+    ? {id:'project-assistant:'+projectId,token}
+    : null;
+}
+
+export async function readAssistantProjectMembership(db,projectId,identity,secret){
+  const result=await db.query(
+    'SELECT permissions FROM project_assistant_access WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()',
+    [projectId,hashToken(identity.token,secret)]);
+  return result.rows[0]?{
+    assistantAccountId:identity.id,membership_status:'active',permissions:{modules:result.rows[0].permissions||{}},
+  }:null;
+}
