@@ -126,6 +126,7 @@ test('completion enters pending approval, rejection returns Today with typed new
   await page.locator('[name="reportDescription"]').fill('گزارش تکمیل قالب‌بندی');
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
   await card.getByRole('button',{name:/ویرایش پیشرفت/}).click();
+  await page.locator('#jalaliPop .jalali-days button.selected').click();
   await expect(page.locator('#numpadDisplay')).toContainText('۰');
   await page.locator('#numpadBackspace').click();
   for(const digit of '100') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
