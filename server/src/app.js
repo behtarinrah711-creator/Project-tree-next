@@ -1,3 +1,4 @@
+import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
 import {baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../../src/domain/deleteGuard.js';
@@ -357,7 +358,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       if(item.type==='خرید' || !executionFollowUpIds(previous).some(id=>contactIds.has(id))
         || !Number.isFinite(at.getTime()) || !canWriteExecutionItem(permissions,item))return true;
       if(entry.type==='planned_pause'||entry.type==='execution_obstacle'){
-        const date=value=>typeof value==='string' && /^\d{4}\/\d{2}\/\d{2}$/.test(value);
+        const date=validExecutionDay;
         const original=prior.get(entry.id);
         if(original && (original.type!==entry.type || original.day!==entry.day))return true;
         if(!date(entry.day)||typeof entry.reason!=='string'||!entry.reason.trim()||typeof entry.description!=='string'||!entry.description.trim())return true;
@@ -381,7 +382,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
         if(entry.eligibility!=null && (entry.type!=='execution_obstacle'||!['pending','eligible','ineligible'].includes(entry.eligibility)))return true;
         return entry.reviewed===true && (!Number.isInteger(entry.impactDays)||entry.impactDays<0);
       }
-      if(entry.day!==tehranTodayJalali(at))return true;
+      if(!validExecutionDay(entry.day) || (entry.type==='start_delayed' && entry.day!==tehranTodayJalali(at)))return true;
       if(entry.type==='progress_updated')return !Number.isInteger(entry.progress)||entry.progress<0||entry.progress>100;
       if(entry.type==='daily_status'){
         if(!Object.hasOwn(DAILY_EXECUTION_LABELS,entry.status))return true;

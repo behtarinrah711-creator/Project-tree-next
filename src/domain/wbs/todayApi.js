@@ -11,6 +11,12 @@ import { markDirty, persist } from '../../sync/persistAdapter.js';
 import { workTaskApi } from './workTaskApi.js';
 import { canRecordStartDelay, interruptionReportOf, dailyExecutionStatus, DAILY_EXECUTION_LABELS, INACTIVE_REASONS, executionReportDay, executionInterruption, START_DELAY_REASONS, tehranTodayJalali } from './todayDomain.js';
 
+export function validExecutionDay(value){
+  if(typeof value!=='string' || !/^\d{4}\/\d{2}\/\d{2}$/.test(value))return false;
+  const day=jalaliDayNumber(value);
+  return Number.isFinite(day) && scheduleDate(day)===value;
+}
+
 export const REPORT_MIN_LENGTH = 3;
 export const COMMENT_MIN_LENGTH = 2;
 export const REJECTION_MIN_LENGTH = 5;
@@ -169,7 +175,7 @@ export const todayApi = {
     const resumePredecessorId=planned?String(draft.resumePredecessorId??previous?.resumePredecessorId??''):'';
     const resumeMode=planned?(draft.resumeMode??previous?.resumeMode??''):'';
     const resumeLagDays=resumeMode==='auto'?Number(draft.resumeLagDays??previous?.resumeLagDays??0):0;
-    if(!date(start) || (!planned && start>day))return {ok:false,code:'invalid_start'};
+    if(!date(start))return {ok:false,code:'invalid_start'};
     if(resumeMode && !['manual','auto'].includes(resumeMode))return {ok:false,code:'invalid_resume_mode'};
     const resumeRelationType=planned?(draft.resumeRelationType??previous?.resumeRelationType??'FS'):'';
     const resumeDurationDays=planned?(draft.resumeDurationDays??previous?.resumeDurationDays??null):null;
@@ -248,14 +254,15 @@ export const todayApi = {
       return updated;
     });
   },
-  setProgress(projectId,ref,value,actor,clock=Date.now){
+  setProgress(projectId,ref,value,actor,clock=Date.now,selectedDay){
     const by=actorValue(actor);
     const entity=todayRepository.get(projectId,ref);
     const progress=Number(value);
     if(!Number.isInteger(progress)||progress<0||progress>100)return {ok:false,code:'invalid_progress'};
     if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
-    const at=clock(),day=tehranTodayJalali(new Date(at));
+    const at=clock(),day=selectedDay??tehranTodayJalali(new Date(at));
+    if(!validExecutionDay(day))return {ok:false,code:'invalid_date'};
     return mutate(projectId,ref,current=>{
       const updated={...current,progress,actualStart:progress>0?(current.actualStart||day):current.actualStart,
         workflowStatus:'in_progress',updatedAt:at,
@@ -263,12 +270,13 @@ export const todayApi = {
       return progress===100?completeExecution(updated,ref,by,at,day):updated;
     },{completion:ref.kind==='task' && progress===100 ? saved=>saved.completed || undefined:undefined});
   },
-  setDailyStatus(projectId,ref,status,reasonId,note,actor,clock=Date.now){
+  setDailyStatus(projectId,ref,status,reasonId,note,actor,clock=Date.now,selectedDay){
     const entity=todayRepository.get(projectId,ref);
     const by=actorValue(actor);
     if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
-    const at=clock(),day=tehranTodayJalali(new Date(at));
+    const at=clock(),day=selectedDay??tehranTodayJalali(new Date(at));
+    if(!validExecutionDay(day))return {ok:false,code:'invalid_date'};
     if(interruptionReportOf(entity,day) || executionInterruption(entity,day))return {ok:false,code:'interruption_exists'};
     const change=dailyStatusChange(entity,status,reasonId,note,by,at,day);
     if(!change.ok)return change;
@@ -278,10 +286,11 @@ export const todayApi = {
     }));
   },
 
-  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus}={}){
+  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day}={}){
     const text = String(description || '').trim();
     if(text.length < REPORT_MIN_LENGTH) return { ok:false, code:'report_too_short' };
-    const at = clock(); const by = actorValue(actor); const reportDay = tehranTodayJalali(new Date(at));
+    const at = clock(); const by = actorValue(actor); const reportDay = day??tehranTodayJalali(new Date(at));
+    if(!validExecutionDay(reportDay))return {ok:false,code:'invalid_date'};
     const entity = todayRepository.get(projectId, ref);
     if(completeAt100 || dailyStatus){
       if(!entity || entity.trashed || !entity.assigneeContactId || String(entity.assigneeContactId)!==by.contactId){

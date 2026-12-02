@@ -1,5 +1,5 @@
 import {projectRepository} from '../../data/projectRepository.js';
-import { REPORT_MIN_LENGTH, todayApi } from '../../domain/wbs/todayApi.js';
+import { REPORT_MIN_LENGTH, todayApi, validExecutionDay } from '../../domain/wbs/todayApi.js';
 import { collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali } from '../../domain/wbs/todayDomain.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
@@ -55,7 +55,7 @@ function statusFields(root,projectId,entity,day){
   const row=document.createElement('fieldset');
   row.className='today-report-status-row';
   const question=document.createElement('span');
-  question.textContent='امروز وضعیت این کار چگونه است؟';
+  question.textContent='وضعیت این کار در تاریخ انتخاب‌شده چگونه است؟';
   row.setAttribute('aria-label',question.textContent);
   row.append(question);
   const reasons=new Map(Object.entries(INACTIVE_REASONS));
@@ -110,8 +110,8 @@ function statusFields(root,projectId,entity,day){
 }
 
 export function openDailyExecutionReport({ projectId, item, actor, onChanged, onSubmitted, onReturn, statusControls=false, day=tehranTodayJalali(), subject='کار' }){
-  const current=todayReportOf(item.entity,day);
-  const photos=[...(current?.photos||[])];
+  let current=todayReportOf(item.entity,day);
+  let photos=[...(current?.photos||[])];
   const purchaseReport=item.entity.type==='خرید';
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   let uploader,dailyStatus;
@@ -124,22 +124,42 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
     keepParent:!!onReturn,
     onClose:()=>{if(saved)onReturn?.();},
     body(root){
-      if(statusControls)dailyStatus=statusFields(root,projectId,item.entity,day);
-      const description=textarea(document,current?.description||'');
-      description.rows=2;
-      root.append(fieldRow('شرح گزارش',description));
-      if(purchaseReport)root.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
-      const attachments=document.createElement('div');
-      const note=document.createElement('div');
-      note.className='today-upload-note';
-      note.innerHTML='<span>پیوست‌ها</span>';
-      note.appendChild(attachments);
-      root.appendChild(note);
-      uploader=mountFileUploader(attachments,{projectId,recordId:item.id,category:'reports',files:photos,
-        label:'افزودن عکس',buttonLabel:true,allowReplace:true,onError:toast});
+      const date=document.createElement('button');
+      date.type='button';
+      date.className='wbs-input';
+      date.setAttribute('aria-label','انتخاب تاریخ گزارش');
+      const fields=document.createElement('div');
+      root.append(fieldRow('تاریخ گزارش',date),fields);
+      const paint=()=>{
+        date.textContent=toPersianDigits(day);
+        fields.replaceChildren();
+        if(statusControls)dailyStatus=statusFields(fields,projectId,item.entity,day);
+        const description=textarea(document,current?.description||'');
+        description.rows=2;
+        fields.append(fieldRow('شرح گزارش',description));
+        if(purchaseReport)fields.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
+        const attachments=document.createElement('div');
+        const note=document.createElement('div');
+        note.className='today-upload-note';
+        note.innerHTML='<span>پیوست‌ها</span>';
+        note.appendChild(attachments);
+        fields.appendChild(note);
+        uploader=mountFileUploader(attachments,{projectId,recordId:item.id,category:'reports',files:photos,
+          label:'افزودن عکس',buttonLabel:true,allowReplace:true,onError:toast});
+      };
+      date.onclick=()=>window.KarhaUI?.openJalaliPicker?.(day,value=>{
+        if(!validExecutionDay(value) || value===day || uploader?.isBusy())return;
+        if((fields.querySelector('[name="reportDescription"]').value!==(current?.description||'') ||
+          JSON.stringify(photos)!==JSON.stringify(current?.photos||[])) && !window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟'))return;
+        uploader?.destroy();
+        day=value;
+        current=todayReportOf(item.entity,day);
+        photos=[...(current?.photos||[])];
+        paint();
+      });
+      paint();
     },
     onSave(root){
-      if(day!==tehranTodayJalali()){toast('روز تغییر کرده است. فرم گزارش امروز را دوباره باز کنید');return false;}
       if(uploader?.isBusy()){
         toast('ابتدا بارگذاری عکس‌ها را تمام کنید');
         return false;
@@ -148,11 +168,11 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         ? Number(root.querySelector('[name="reportProgress"]').dataset.value)
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
-      if(statusControls && !dailyStatus.status){toast('وضعیت امروز کار را انتخاب کنید');return false;}
+      if(statusControls && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
       const statusOnly=statusControls && !current && !description.trim() && !photos.length;
       const result=statusOnly
-        ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor)
-        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!statusControls || dailyStatus.status==='active',dailyStatus});
+        ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
+        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!statusControls || dailyStatus.status==='active',dailyStatus,day});
       if(!result.ok){
         if(result.code==='invalid_reason'){toast('دلیل غیرفعال بودن را انتخاب کنید');return false;}
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');

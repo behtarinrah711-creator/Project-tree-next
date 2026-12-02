@@ -329,7 +329,6 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{e
       const issues=[];
       if(!Object.hasOwn(INACTIVE_REASONS,draft.reasonId) && draft.reason!==editing?.reason)issues.push(['reason','دلیل توقف را انتخاب کنید.']);
       if(jalaliDayNumber(draft.day)===null)issues.push(['day','تاریخ شروع توقف را انتخاب کنید.']);
-      else if(!planned && jalaliDayNumber(draft.day)>jalaliDayNumber(current))issues.push(['day','تاریخ توقف غیرمجاز نمی‌تواند بعد از امروز باشد.']);
       if(!auto && planned && !draft.resumeOn)issues.push(['resumeOn','تاریخ شروع مجدد کار را انتخاب کنید.']);
       else if(!auto && draft.resumeOn && (planned?jalaliDayNumber(draft.resumeOn)<=jalaliDayNumber(draft.day):jalaliDayNumber(draft.resumeOn)<jalaliDayNumber(draft.day))){
         issues.push(['resumeOn',planned?'تاریخ شروع مجدد باید بعد از تاریخ شروع توقف باشد.':'تاریخ ادامه نمی‌تواند قبل از تاریخ شروع توقف باشد.']);
