@@ -240,3 +240,16 @@ test('purchase progress can be saved before and after scheduled dates despite a 
   assert.equal(entity(store).executionReports.length,2);
   assert.equal(save('a','2026-09-21T10:00:00Z',100).code,'locked');
 });
+
+test('a report can target a future date while its audit records actual save time',()=>{
+  const store=install();
+  const at=Date.parse('2026-11-09T20:30:00Z');
+  const actor={id:'a',contactId:'a'};
+  const day='1405/09/20';
+  assert.equal(todayApi.saveReport('p1',ref,'گزارش آینده',actor,()=>at,30,{day}).ok,true);
+  const saved=entity(store);
+  assert.equal(saved.executionReports[0].reportDay,day);
+  assert.equal(saved.executionReports[0].createdAt,at);
+  assert.equal(saved.executionHistory.at(-1).at,at);
+  assert.equal(todayApi.saveReport('p1',ref,'گزارش نامعتبر',actor,()=>at,30,{day:'1405/09/31'}).code,'invalid_date');
+});
