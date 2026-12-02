@@ -1,3 +1,4 @@
+import { currentExecutionActor } from './executionActor.js';
 import { projectContext } from '../../core/projectContext.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
@@ -239,13 +240,13 @@ function createBaselineButton(documentRef){
   button.className = 'wbs-gantt-header-tool wbs-gantt-baseline-set';
   const hasBaseline = Boolean(activeProject()?.baselineFinish);
   button.setAttribute('aria-label', 'ثبت بیس‌لاین');
-  button.setAttribute('title', hasBaseline ? 'بیس‌لاین ثبت شده؛ ثبت دوباره جایگزینش می‌کند' : 'ثبت بیس‌لاین از برنامه فعلی');
+  button.setAttribute('title', hasBaseline ? 'بیس‌لاین ثبت شده؛ ثبت دوباره نسخهٔ جدید می‌سازد' : 'ثبت بیس‌لاین از برنامه فعلی');
   button.innerHTML = `${materialIconMarkup(DATE_ORDER_ICON)}<span>بیس‌لاین</span>`;
   button.addEventListener('click', () => {
     const project = activeProject();
     if(!project) return;
     const apply = () => {
-      const captured = captureBaseline(project);
+      const captured = captureBaseline(project,{actor:currentExecutionActor(project)});
       if(!captured.ok){
         window.KarhaUI?.openConfirm?.('برای ثبت بیس‌لاین اول باید کارها تاریخ داشته باشند.', () => {}, 'باشه');
         return;
@@ -255,7 +256,7 @@ function createBaselineButton(documentRef){
       refreshWbs();
     };
     if(project.baselineFinish){
-      const message = 'بیس‌لاین فعلی جایگزین شود؟ تاریخ‌های قبلی مقایسه پاک می‌شوند.';
+      const message = 'بیس‌لاین جدید ثبت شود؟ نسخهٔ قبلی در تاریخچه می‌ماند.';
       if(typeof window.KarhaUI?.openConfirm === 'function') window.KarhaUI.openConfirm(message, apply, 'جایگزین');
       else if(window.confirm(message)) apply();
       return;

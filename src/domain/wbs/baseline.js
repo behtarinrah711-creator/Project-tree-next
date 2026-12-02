@@ -1,5 +1,5 @@
 import { gregorianToJalali } from '../../ui/jalali.js';
-import { jalaliDayNumber, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleRangeOf } from './scheduling.js';
+import { flattenDependencyCandidates, jalaliDayNumber, projectInterruptionForecast, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleRangeOf } from './scheduling.js';
 
 function jalaliFromDay(day){
   const date = new Date(day * 86400000);
@@ -20,36 +20,55 @@ export function baselineRange(item){
 
 export const hasComparableBaseline=entries=>Boolean(entries?.some(entry=>baselineRange(entry.item)));
 
-function stampItem(item, at){
+export function baselineVersions(project){
+  if(project?.baselineVersions?.length)return project.baselineVersions;
+  if(!project?.baselineSetAt && !project?.baselineFinish)return [];
+  const ranges=Object.fromEntries(flattenDependencyCandidates(project.tasks).flatMap(({id,item})=>
+    item.baselineStart && item.baselineEnd?[[id,{start:item.baselineStart,end:item.baselineEnd}]]:[]));
+  return [{number:1,at:project.baselineSetAt||0,finish:project.baselineFinish||'',ranges}];
+}
+
+function stampItem(item, at, ranges){
   if(!item || item.trashed) return item;
   const next = { ...item };
-  const range=scheduleRangeOf(item);
-  next.baselineStart=item.scheduleStart || range?.startDate || '';
-  next.baselineEnd=item.scheduleEnd || range?.endDate || '';
+  const range=ranges[item.id];
+  next.baselineStart=range?.start || '';
+  next.baselineEnd=range?.end || '';
   next.updatedAt=at;
   if(Array.isArray(item.workTasks)){
     next.workTasks = item.workTasks.map(task => {
       if(!task || task.trashed) return task;
-      const taskRange=scheduleRangeOf({...task,kind:'workTask'});
-      return {...task,baselineStart:taskRange?.startDate || '',baselineEnd:taskRange?.endDate || '',updatedAt:at};
+      const taskRange=ranges[task.id];
+      return {...task,baselineStart:taskRange?.start || '',baselineEnd:taskRange?.end || '',updatedAt:at};
     });
   }
-  if(Array.isArray(item.subtasks)) next.subtasks = item.subtasks.map(child=>stampItem(child,at));
+  if(Array.isArray(item.subtasks)) next.subtasks = item.subtasks.map(child=>stampItem(child,at,ranges));
   return next;
 }
 
 /** Copy the live schedule into baseline fields. New tasks added later stay unmarked. */
-export function captureBaseline(project){
-  const scheduled=projectWithPlannedSchedule(project);
+export function captureBaseline(project,{actor=null,at=Date.now()}={}){
+  const scheduled=projectInterruptionForecast(projectWithPlannedSchedule(project)).project;
   const analysis = projectScheduleAnalysis(scheduled);
   if(!Number.isFinite(analysis.calculatedFinish)) return { ok:false, code:'empty' };
-  const at=Date.now();
+  const ranges=Object.fromEntries(flattenDependencyCandidates(scheduled.tasks).flatMap(({id,kind,item})=>{
+    const range=scheduleRangeOf({...item,kind});
+    const start=item.scheduleStart || range?.startDate;
+    const end=item.scheduleEnd || range?.endDate;
+    return start && end?[[id,{start,end}]]:[];
+  }));
+  const versions=baselineVersions(project);
+  const number=(versions.at(-1)?.number||0)+1;
+  const finish=jalaliFromDay(analysis.calculatedFinish);
+  const version={number,at,finish,ranges,actor};
   return {
     ok:true,
     project:{
       ...project,
-      tasks:(scheduled.tasks || []).map(item=>stampItem(item,at)),
-      baselineFinish:jalaliFromDay(analysis.calculatedFinish),
+      tasks:(project.tasks || []).map(item=>stampItem(item,at,ranges)),
+      baselineVersions:[...versions,version],
+      activeBaselineNumber:number,
+      baselineFinish:finish,
       baselineSetAt:at,
     },
   };
