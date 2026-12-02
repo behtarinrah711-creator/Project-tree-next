@@ -42,8 +42,10 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(assistant && !membership){sendJson(response,403,{error:'assistant_access_denied'});return true;}
       Object.assign(row,membership);
       const memberContact=assistant?null:(row.payload.projectMembers||[]).find(member=>member.mobile===row.phone && member.status==='active')?.contactId;
-      const person=assistant?null:(row.payload.contacts||[]).find(c=>!c.trashed && (String(c.id)===String(memberContact||'') || (c.phones||[c.phone]).includes(row.phone)));
-      const actor={id:String(accountId),contactId:String(person?.id || memberContact || ''),name:[person?.firstName,person?.lastName].filter(Boolean).join(' ')||person?.name||row.phone||(assistant?'دستیار':'کاربر')};
+      const assistantContact=assistant && row.assistantContactId &&
+        (row.payload.contacts||[]).find(contact=>contact && !contact.trashed && String(contact.id)===row.assistantContactId);
+      const person=assistant?assistantContact:(row.payload.contacts||[]).find(c=>!c.trashed && (String(c.id)===String(memberContact||'') || (c.phones||[c.phone]).includes(row.phone)));
+      const actor={id:String(accountId),contactId:String(person?.id || memberContact || ''),name:assistant?'دستیار':[person?.firstName,person?.lastName].filter(Boolean).join(' ')||person?.name||row.phone||(assistant?'دستیار':'کاربر')};
       if(kind==='execution-approvals'){
         const scope=body.scope;
         const rejecting=body.action==='reject_execution';
