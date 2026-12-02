@@ -1,5 +1,6 @@
+import { openWbsSheet } from './wbsSheet.js';
 import { baselineRange } from '../../domain/wbs/baseline.js';
-import { jalaliDayNumber } from '../../domain/wbs/scheduling.js';
+import { jalaliDayNumber, scheduleDate } from '../../domain/wbs/scheduling.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
 import { viewTitle } from './viewFrame.js';
@@ -26,7 +27,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const bar = canvas?.querySelector('.wbs-gantt-bar');
   const barForeign = bar?.closest('.wbs-gantt-scale-foreign');
   if(!canvas || !bar || !barForeign || !entry?.range) return;
-  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-detail-delay').forEach(node => node.remove());
+  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-delay-hit').forEach(node => node.remove());
   const rowHeight = Number(canvas.getAttribute('height')) || (line.classList.contains('is-two-line') ? 46 : 36);
   const canvasWidth = Number(canvas.getAttribute('width')) || 1;
   const barX = Number(barForeign.getAttribute('x')) || 0;
@@ -42,7 +43,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   if(title){
     const titleWidth = Math.min(canvasWidth, Math.max(84, Math.min(180, Math.max(barWidth, title.length * 7))));
     const titleX = clamp(barX + (barWidth - titleWidth) / 2, 0, Math.max(0, canvasWidth - titleWidth));
-    canvas.appendChild(detailForeignObject(documentRef, { className:`wbs-gantt-detail-title${isStage(entry.item) ? ' is-stage' : ''}`, x:titleX, y:Math.max(0, barY - 13), width:titleWidth, height:12, text:title }));
+    canvas.appendChild(detailForeignObject(documentRef, { className:`wbs-gantt-detail-title${isStage(entry.item) ? ' is-stage' : ''}`, x:titleX, y:Math.max(6, barY - 11), width:titleWidth, height:12, text:title }));
   }
   const actual = Math.max(0, Math.min(100, Number(bar.dataset.progress) || 0));
   if(actual > 0){
@@ -71,71 +72,111 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const finishX = clamp(barX + barWidth - 4, 0, Math.max(0, canvasWidth - dateWidth));
   canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-start', x:startX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.startDate), dir:'ltr' }));
   canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-finish', x:finishX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.endDate), dir:'ltr' }));
-  const planned = Number(bar.dataset.planned);
-  const position=todayX(canvas,domain,today);
-  if(position!==null && today>=entry.range.start && today<=entry.range.end &&
-    bar.dataset.planned!=='' && Number.isFinite(planned)){
+  const compare=!line.closest('.wbs-gantt')?.classList.contains('hide-gantt-baseline');
+  const baseline=compare?baselineRange(entry.item):null;
+  const planned=plannedMarker(entry,bar,today,baseline);
+  if(domain && planned){
     const radius=4;
-    const y=Math.min(rowHeight-6,barY+BAR_HEIGHT+radius);
-    canvas.appendChild(svgElement(documentRef,'polygon',{
+    const position=(planned.day-domain.start)*canvasWidth/(domain.endExclusive-domain.start);
+    const baselineBar=canvas.querySelector('.wbs-gantt-baseline-bar');
+    const y=baselineBar && baseline?Number(baselineBar.getAttribute('y'))+Number(baselineBar.getAttribute('height'))/2
+      :barY+BAR_HEIGHT/2;
+    const text='٪'+new Intl.NumberFormat('fa-IR',{maximumFractionDigits:1}).format(planned.percent);
+    const marker=svgElement(documentRef,'polygon',{
       class:'wbs-gantt-planned-marker',
       points:`${position},${y-radius} ${position+radius},${y} ${position},${y+radius} ${position-radius},${y}`,
-    }));
+    });
+    const description=svgElement(documentRef,'title');
+    description.textContent=text+(baseline?' طبق برنامهٔ مبنا':' طبق برنامهٔ جاری');
+    marker.appendChild(description);
+    canvas.appendChild(marker);
     canvas.appendChild(detailForeignObject(documentRef,{
       className:'wbs-gantt-detail-planned is-left-of-marker',
-      x:clamp(position+radius+2,0,Math.max(0,canvasWidth-42)),y:y-5,width:42,height:11,
-      text:`٪${new Intl.NumberFormat('fa-IR',{maximumFractionDigits:1}).format(planned)}`,
+      x:clamp(position+radius+2,0,Math.max(0,canvasWidth-42)),y:baseline?y-5:Math.min(rowHeight-11,barY+BAR_HEIGHT+1),width:42,height:11,text,
     }));
   }
-  paintDelayDetails(documentRef,canvas,entry,domain,barY,rowHeight,
-    !line.closest('.wbs-gantt')?.classList.contains('hide-gantt-baseline'));
-
+  paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline);
 }
-function paintDelayDetails(documentRef,canvas,entry,domain,barY,rowHeight,compare){
+
+function plannedMarker(entry,bar,today,baseline){
+  const range=baseline||entry.range;
+  if(entry.item.kind==='milestone' || today<range.start || today>range.end)return null;
+  const percent=baseline?(range.end===range.start?100:100*(today-range.start)/(range.end-range.start)):
+    (bar.dataset.planned===''?NaN:Number(bar.dataset.planned));
+  if(!Number.isFinite(percent))return null;
+  const segments=!baseline && entry.segments?.length?entry.segments:[range];
+  let remaining=segments.reduce((total,part)=>total+part.end-part.start+1,0)*percent/100;
+  for(const part of segments){
+    const duration=part.end-part.start+1;
+    if(remaining<=duration)return {percent,day:part.start+remaining};
+    remaining-=duration;
+  }
+  return {percent,day:range.end+1};
+}
+
+function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
   if(!domain || entry.grouping)return;
   const width=Number(canvas.getAttribute('width'));
   const position=day=>(day-domain.start)*width/(domain.endExclusive-domain.start);
   const history=entry.item.executionHistory||[];
   const interruptions=history.filter(event=>['planned_pause','execution_obstacle'].includes(event?.type));
   const fa=new Intl.NumberFormat('fa-IR');
-  const label=(text,midpoint,y)=>{
-    const labelWidth=Math.min(width,Math.max(100,text.length*7+12));
-    const node=detailForeignObject(documentRef,{
-      className:'wbs-gantt-detail-delay',x:clamp(midpoint-labelWidth/2,0,width-labelWidth),
-      y,width:labelWidth,height:12,text,
-    });
-    node.classList.remove('wbs-gantt-detail');
-    canvas.appendChild(node);
-  };
-  const dash=(start,end,y,unallowed=false)=>{
+  const y=barY+BAR_HEIGHT/2;
+  const marker=(start,end,kind,title,event,finishDelay=0)=>{
+    if(end<=start)return;
+    const x=position(start);
     canvas.appendChild(svgElement(documentRef,'line',{
-      class:'wbs-gantt-delay-dash'+(unallowed?' is-unallowed':''),
-      x1:position(start),x2:position(end),y1:y,y2:y,
+      class:`wbs-gantt-delay-dash is-${kind}`,x1:x,x2:position(end),y1:y,y2:y,
     }));
+    const hit=svgElement(documentRef,'foreignObject',{
+      class:'wbs-gantt-delay-hit',x:x-14,y:y-14,width:28,height:28,
+    });
+    const button=documentRef.createElement('button');
+    button.type='button';
+    button.className=`wbs-gantt-delay-button is-${kind}`;
+    button.setAttribute('aria-label',title+' · '+(entry.item.text||entry.item.title||''));
+    button.addEventListener('click',click=>{
+      click.stopPropagation();
+      openWbsSheet({title,showSave:false,autoFocus:false,body(root){
+        const list=documentRef.createElement('dl');
+        for(const [label,value] of [
+          ['کار',entry.item.text||entry.item.title],
+          ['شروع بازه',scheduleDate(start)],['پایان بازه',scheduleDate(end)],
+          ['مدت',fa.format(end-start)+' روز'],['دلیل',event?.reason||'دلیل ثبت نشده'],
+          ['توضیحات',event?.description],
+          ['تأخیر پایان نسبت به مبنا',finishDelay?fa.format(finishDelay)+' روز':''],
+        ]){
+          if(!value)continue;
+          const name=documentRef.createElement('dt');
+          const detail=documentRef.createElement('dd');
+          name.textContent=label;detail.textContent=value;
+          list.append(name,detail);
+        }
+        root.appendChild(list);
+      }});
+    });
+    hit.appendChild(button);
+    canvas.appendChild(hit);
   };
-  const segments=entry.segments||[];
-  const gaps=segments.flatMap((segment,index)=>{
-    const start=index?segments[index-1].end+1:entry.range.start;
-    return segment.start>start?[{start,end:segment.start}]:[];
-  });
-  const baseline=compare?baselineRange(entry.item):null;
-  const startDelay=baseline?Math.max(0,entry.range.start-baseline.start):0;
   const endDelay=baseline?Math.max(0,entry.range.end-baseline.end):0;
-  if(startDelay || endDelay){
-    const reason=history.findLast(event=>event?.type==='start_delayed' &&
-      jalaliDayNumber(event.day)>=baseline.start && jalaliDayNumber(event.day)<=entry.range.start)?.reason
-      || interruptions.findLast(event=>gaps.some(gap=>jalaliDayNumber(event.day)===gap.start))?.reason
-      || 'دلیل ثبت نشده';
-    const starts=startDelay?`${fa.format(startDelay)} روز تأخیر شروع`:'';
-    const ends=endDelay && endDelay!==startDelay?`${fa.format(endDelay)} روز تأخیر پایان`:'';
-    if(startDelay)dash(baseline.start,entry.range.start,barY+BAR_HEIGHT/2);
-    label([starts,ends,reason].filter(Boolean).join(' · '),position(entry.range.start),0);
+  if(baseline && entry.range.start>baseline.start){
+    const event=history.findLast(value=>value?.type==='start_delayed' &&
+      jalaliDayNumber(value.day)>=baseline.start && jalaliDayNumber(value.day)<=entry.range.start);
+    marker(baseline.start,entry.range.start,'variance','تأخیر شروع',event,endDelay);
   }
-  for(const gap of gaps){
-    const event=interruptions.find(value=>jalaliDayNumber(value.day)===gap.start);
-    dash(gap.start,gap.end,barY+BAR_HEIGHT/2,event?.type==='execution_obstacle');
-    label(`${fa.format(gap.end-gap.start)} روز توقف · ${event?.reason || 'دلیل ثبت نشده'}`,
-      (position(gap.start)+position(gap.end))/2,rowHeight-12);
+  const segments=entry.segments||[];
+  let hasGap=false;
+  for(const [index,segment] of segments.entries()){
+    const start=index?segments[index-1].end+1:entry.range.start;
+    if(segment.start<=start)continue;
+    hasGap=true;
+    const event=interruptions.find(value=>jalaliDayNumber(value.day)===start);
+    const unallowed=event?.type==='execution_obstacle';
+    marker(start,segment.start,unallowed?'unallowed':event?'allowed':'variance',
+      unallowed?'توقف غیرمجاز':event?'توقف مجاز':'وقفهٔ اجرا',event,endDelay);
+  }
+  if(endDelay && !hasGap && entry.range.start<=baseline.start){
+    marker(baseline.end+1,entry.range.end+1,'variance','تأخیر پایان');
   }
 }
 function separatorRows(gantt, entries){
@@ -218,17 +259,17 @@ export function applyTimelineDetails(gantt, entries, documentRef = document){
     const bar = line.querySelector('.wbs-gantt-bar');
     return `${entry?.item?.id || ''}:${entry?.item?.text || entry?.item?.title || ''}:${bar?.dataset.progress || ''}:${bar?.dataset.planned || ''}`;
   }).join('|');
-  const signature = `${gantt.dataset.timescaleSignature}|${gantt.dataset.baselineDay || ''}|${detailState}|${entries.map(entry=>JSON.stringify(entry.item.executionHistory||[])).join('|')}`;
-  const domain = timelineDomainFromSignature(gantt.dataset.timescaleSignature);
   const today = localTodayDayNumber();
+  const signature = `${today}|${gantt.dataset.timescaleSignature}|${gantt.dataset.baselineDay || ''}|${detailState}|${entries.map(entry=>JSON.stringify(entry.item.executionHistory||[])).join('|')}`;
+  const domain = timelineDomainFromSignature(gantt.dataset.timescaleSignature);
   const expectedDetails = lines.reduce((sum, line, index) => {
     const entry = entries[index];
     if(!entry?.range) return sum;
     const bar = line.querySelector('.wbs-gantt-bar');
     if(!bar) return sum;
     const titleCount = String(entry.item?.text || entry.item?.title || '').trim() ? 1 : 0;
-    const plannedCount = domain && today>=domain.start && today<domain.endExclusive && today>=entry.range.start && today<=entry.range.end &&
-      bar.dataset.planned !== '' && Number.isFinite(Number(bar.dataset.planned)) ? 1 : 0;
+    const baseline=gantt.classList.contains('hide-gantt-baseline')?null:baselineRange(entry.item);
+    const plannedCount = domain && plannedMarker(entry,bar,today,baseline) ? 1 : 0;
     const actualCount = Number(bar.dataset.progress) > 0 ? 1 : 0;
     return sum + titleCount + (entry.item.kind==='milestone'?1:2) + plannedCount + actualCount;
   }, 0);
