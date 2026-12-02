@@ -4,7 +4,7 @@ import {requiresSignedContractUpload,canAttachSignedContract,canReviseReturnedSi
 import {randomUUID, createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {fileTypeFromBuffer} from 'file-type';
-import {authenticate} from './auth.js';
+import {authenticate,assistantProjectIdentity,readAssistantProjectMembership} from './auth.js';
 import {sendJson} from './http.js';
 import {contractorDocumentImages} from '../../src/domain/contactDocuments.js';
 
@@ -22,7 +22,7 @@ export function canAccessFiles(row,accountId,write=false,module='people'){
   const owner=String(row.owner_account_id)===String(accountId);
   const permissions=row.permissions||{};
   if(owner && permissions.adminAccess!==true)return true;
-  if(row.membership_status!=='active' || (!owner && !(row.payload?.projectMembers||[]).some(member=>member.mobile===row.phone && member.status==='active')))return false;
+  if(row.membership_status!=='active' || (!owner && row.assistantAccountId!==accountId && !(row.payload?.projectMembers||[]).some(member=>member.mobile===row.phone && member.status==='active')))return false;
   const level=permissions.modules?.[module] ?? (!permissions.modules ? permissions[module] : null);
   return write ? (level?['create','edit','full'].includes(level):!permissions.modules && permissions.edit===true)
     : (level?['view','create','edit','full'].includes(level):!permissions.modules && (permissions.view===true || permissions.edit===true));
@@ -119,13 +119,19 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     if(![projectId,recordId,...(id?[id]:[])].every(value=>SEGMENT.test(value) && value!=='.' && value!=='..')){sendJson(response,400,{error:'invalid_file_path'});return true;}
     const write=request.method==='POST' && !id;
     if(!write && !(request.method==='GET' && id)){sendJson(response,405,{error:'method_not_allowed'});return true;}
-    const accountId=await authenticate(request,pool,sessionSecret);
+    const assistant=assistantProjectIdentity(request,projectId);
+    const accountId=assistant?.id ?? await authenticate(request,pool,sessionSecret);
     if(!accountId){sendJson(response,401,{error:'unauthorized'});return true;}
-    const result=await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,a.phone
+    const membership=assistant?await readAssistantProjectMembership(pool,projectId,assistant,sessionSecret):null;
+    if(assistant && !membership){sendJson(response,403,{error:'assistant_access_denied'});return true;}
+    const result=assistant
+      ? await pool.query('SELECT owner_account_id,payload FROM projects WHERE id=$1',[projectId])
+      : await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,a.phone
       FROM projects p JOIN accounts a ON a.id=$2
       LEFT JOIN project_memberships m ON m.project_id=p.id AND m.account_id=a.id
       LEFT JOIN project_roles r ON r.id=m.role_id AND r.project_id=p.id WHERE p.id=$1`,[projectId,accountId]);
     const row=result.rows[0];
+    if(assistant && row)Object.assign(row,membership);
     const contract=category==='contracts'?[...(row?.payload?.contracts||[]),...(row?.payload?.contractAddenda||[]),...(row?.payload?.contractStatusReports||[])].find(c=>!c.trashed && String(c.id)===recordId):null;
     const financeFile=contract?.accountingStatus==='rejected'
       ? isAddendumVisibleInFinance(contract) && contract.accountingPackage.signedFiles?.some(file=>file.id===id)
