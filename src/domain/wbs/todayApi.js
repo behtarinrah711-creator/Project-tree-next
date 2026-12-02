@@ -1,4 +1,4 @@
-import {dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors} from './scheduling.js';
+import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors} from './scheduling.js';
 import {toEnglishDigits} from '../../ui/digits.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import {executionApproverIds,pendingExecutionApproverIds} from './workTaskModel.js';
@@ -109,8 +109,20 @@ export const todayApi = {
         !previous.resumePredecessorId && previous.resumeOn>day){
         return {ok:false,code:'resume_predecessor_pending',reason:'date_pending',resumeOn:previous.resumeOn};
       }
-      return mutate(projectId,ref,current=>({...current,returnedToTodayOn:day,updatedAt:at,
-        executionHistory:current.executionHistory.map(entry=>entry.id===previous.id?{...entry,resumedOn:day,resumedBy:by}:entry)}));
+      return mutate(projectId,ref,current=>{
+        const resumed={...previous,resumedOn:day,resumedBy:by};
+        const updated={...current,returnedToTodayOn:day,updatedAt:at,
+          executionHistory:current.executionHistory.map(entry=>entry.id===previous.id?resumed:entry)};
+        const project=projectRepository.find(projectId);
+        if(ref.kind!=='standalone' && project && resumed.multiday){
+          const without=projectWithInterruptionEntity(project,ref,{...current,
+            executionHistory:current.executionHistory.filter(entry=>entry.id!==previous.id)});
+          resumed.scheduleImpact=interruptionImpact(without,projectWithInterruptionEntity(project,ref,updated),ref.id);
+          resumed.scheduleImpactHistory=previous.scheduleImpact
+            ?[...(previous.scheduleImpactHistory||[]),previous.scheduleImpact]:[];
+        }
+        return updated;
+      });
     }
     if(draft.eligibility){
       if(!previous || previous.isDailyReport || previous.type!=='execution_obstacle' || !['pending','eligible','ineligible'].includes(draft.eligibility))
@@ -119,7 +131,7 @@ export const todayApi = {
         entry.id===previous.id?{...entry,eligibility:draft.eligibility,eligibilityBy:by,eligibilityAt:at}:entry)}));
     }
     if(draft.review){
-      if(!previous || previous.type!=='execution_obstacle' || !Number.isInteger(draft.impactDays) || draft.impactDays<0)
+      if(!previous || !Number.isInteger(draft.impactDays) || draft.impactDays<0)
         return {ok:false,code:'invalid_interruption'};
       return mutate(projectId,ref,current=>({...current,updatedAt:at,executionHistory:current.executionHistory.map(entry=>
         entry.id===previous.id?{...entry,reviewed:true,impactDays:draft.impactDays,reviewedBy:by,reviewedAt:at}:entry)}));
@@ -185,11 +197,13 @@ export const todayApi = {
     if(!previous && draft.isDailyReport && (!planned || !range) && (executionInterruption(entity,day) || (existingReport && !existingReport.resumedOn)
       || entries.some(entry=>entry.isDailyReport && !entry.resumedOn && entry.day>=start && (!planned || entry.day<resumeOn))))
       return {ok:false,code:'interruption_exists'};
-    const attributedContacts=planned?[]:contactIds.map(id=>{
+    const attributedContacts=contactIds.map(id=>{
       const person=contacts.find(contact=>String(contact.id)===id);
       return {id,name:[person.firstName,person.lastName].filter(Boolean).join(' ')||person.name||person.title||''};
     });
-    const details={day:start,reason,description,resumeOn,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays}:{}),multiday:!!draft.multiday,
+    const policyKey=planned?'planned_pause':'execution_obstacle';
+    const floatPolicy=previous?.floatPolicy || (projectRepository.find(projectId)?.settings?.delayFloatPolicy?.[policyKey]==='protect'?'protect':'consume');
+    const details={day:start,reason,description,resumeOn,floatPolicy,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays,resumeDurationOverride:draft.resumeDurationOverride!==false}:{}),multiday:!!draft.multiday,
       ...(draft.isDailyReport?{isDailyReport:true,reasonId:draft.reasonId,attributedContacts}:{}),
       role:planned?'':draft.role,contactId:planned?'':String(contact?.id||''),
       contactName:planned?'':String(contact?.name||contact?.title||''),
@@ -200,8 +214,21 @@ export const todayApi = {
       return {ok:false,code:'interruption_exists'};
     }
     const entry=previous?{...previous,...details,...(planned?{resumeRequiresConfirmation:true}:{}),updatedAt:at,updatedBy:by}:event(planned?'planned_pause':'execution_obstacle',by,at,details);
-    return mutate(projectId,ref,current=>({...current,updatedAt:at,
-      executionHistory:previous?(current.executionHistory||[]).map(value=>value.id===previous.id?entry:value):[...(current.executionHistory||[]),entry]}));
+    return mutate(projectId,ref,current=>{
+      const history=current.executionHistory||[];
+      const updated={...current,updatedAt:at,executionHistory:previous
+        ?history.map(value=>value.id===previous.id?entry:value):[...history,entry]};
+      const project=projectRepository.find(projectId);
+      if(ref.kind!=='standalone' && project && entry.multiday){
+        const without=projectWithInterruptionEntity(project,ref,{...current,executionHistory:history.filter(value=>value.id!==entry.id)});
+        const withStop=projectWithInterruptionEntity(project,ref,updated);
+        const snapshot=interruptionImpact(without,withStop,ref.id);
+        updated.executionHistory=updated.executionHistory.map(value=>value.id===entry.id?{...value,
+          scheduleImpact:snapshot,scheduleImpactHistory:previous?.scheduleImpact
+            ?[...(previous.scheduleImpactHistory||[]),previous.scheduleImpact]:[]}:value);
+      }
+      return updated;
+    });
   },
   setProgress(projectId,ref,value,actor,clock=Date.now){
     const by=actorValue(actor);
