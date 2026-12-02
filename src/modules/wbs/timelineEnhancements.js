@@ -143,7 +143,7 @@ function yearStart(day){
 
 function rawTimelineRange(entries, baselineDay = null){
   const points = entries.flatMap(entry => [
-    entry.range?.start,entry.range?.end,entry.item.due,entry.baseline?.start,entry.baseline?.end,
+    entry.range?.start,entry.range?.end,entry.interruptionStart,entry.item.due,entry.baseline?.start,entry.baseline?.end,
     ...(entry.segments||[]).flatMap(segment=>[segment.start,segment.end]),
   ].filter(Number.isFinite));
   if(Number.isFinite(baselineDay)) points.push(baselineDay);
