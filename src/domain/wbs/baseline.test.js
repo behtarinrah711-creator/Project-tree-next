@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { baselineRange, captureBaseline, hasComparableBaseline } from './baseline.js';
+import { baselineRange, baselineVersions, captureBaseline, hasComparableBaseline } from './baseline.js';
 
 test('captureBaseline copies live dates and leaves later tasks unmarked', () => {
   const captured = captureBaseline({
@@ -32,4 +32,20 @@ test('comparison requires a saved range and a stage inherits its task baseline',
   assert.equal(hasComparableBaseline([{item:saved}]),true);
   assert.deepEqual(baselineRange(saved),baselineRange(savedTask));
   assert.equal(savedTask.baselineEnd,'1405/01/04');
+});
+
+test('capturing a new baseline keeps the earlier version and the saved work dates',()=>{
+  const project={tasks:[{id:'work',kind:'work',workTasks:[
+    {id:'work-1',scheduleStart:'1405/09/09',scheduleEnd:'1405/09/13'},
+  ]}]};
+  const {project:first}=captureBaseline(project,{at:10});
+  const task=first.tasks[0].workTasks[0];
+  task.executionHistory=[{type:'planned_pause',baselineNumber:1,multiday:true,day:'1405/09/09',resumeOn:'1405/09/15'}];
+  const {project:second}=captureBaseline(first,{at:20});
+  assert.equal(second.activeBaselineNumber,2);
+  assert.deepEqual(baselineVersions(second).map(version=>version.ranges['work-1']),[
+    {start:'1405/09/09',end:'1405/09/13'},
+    {start:'1405/09/15',end:'1405/09/19'},
+  ]);
+  assert.equal(second.tasks[0].workTasks[0].scheduleStart,'1405/09/09');
 });
