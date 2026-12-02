@@ -3,7 +3,7 @@ import { uid } from '../../data/projectFactories.js';
 const fields = {
   title:'عنوان', text:'عنوان', type:'نوع کار', description:'توضیحات', priority:'اهمیت',
   scheduleMode:'روش زمان‌بندی', scheduleStart:'شروع برنامه‌ای', scheduleEnd:'پایان برنامه‌ای',
-  scheduleDuration:'مدت', dependencies:'پیش‌نیازها', assigneeContactIds:'مسئول پیگیری',
+  scheduleDuration:'مدت', updatedSchedule:'زمان‌بندی به‌روز', dependencies:'پیش‌نیازها', assigneeContactIds:'مسئول پیگیری',
   financeContactIds:'مسئول مالی', executionApproverContactIds:'مسئول تأیید کار',
   contractApproverContactIds:'مسئول تأیید قرارداد', counterpartyContactId:'طرف کار',
   activityId:'فعالیت', contractTemplateId:'قالب قرارداد', weight:'وزن',
@@ -19,6 +19,7 @@ export function workFormHistoryEntry(project, previous, patch, actor, at){
   const valueText = (key,value) => {
     if(value == null || value === '' || Array.isArray(value) && !value.length)return '—';
     if(key.includes('ContactId'))return [value].flat().map(id=>contacts.get(String(id)) || id).join('، ');
+    if(key==='updatedSchedule')return [value.start,value.duration?value.duration+' روز':'',value.remainingDuration?value.remainingDuration+' روز باقی‌مانده':''].filter(Boolean).join(' · ');
     if(key==='dependencies')return value.map(link=>[link.predecessorId,link.type,link.lagDays].join(' / ')).join('، ');
     if(typeof value==='boolean')return value?'بله':'خیر';
     if(key==='scheduleMode')return value==='auto'?'خودکار':'دستی';

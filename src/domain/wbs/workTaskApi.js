@@ -192,6 +192,10 @@ export const workTaskApi = {
   update(projectId, workId, taskId, patch, clock = Date.now, {fromForm=false}={}){
     const current = workTaskRepository.get(projectId, workId, taskId);
     if(!current) return { ok:false, code:'not_found' };
+    const updated=patch.updatedSchedule;
+    if(updated && ([updated.duration,updated.remainingDuration].some(value=>
+      value!==undefined && (!Number.isInteger(value)||value<1||value>99999)) ||
+      (updated.start!==undefined && !validDateRange(updated.start,updated.start))))return {ok:false,code:'dates'};
     if(current.completionState==='pending_approval' && Array.isArray(patch.executionApproverContactIds)
       && JSON.stringify(executionApproverIds(current))!==JSON.stringify(executionApproverIds(patch)))
       return {ok:false,code:'approver'};

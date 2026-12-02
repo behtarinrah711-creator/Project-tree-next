@@ -436,6 +436,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
   const lookup=interruptionScheduleLookup(project.tasks);
   for(const entry of rows){
     entry.originalTask=originalTasks?.get(String(entry.item.id));
+    entry.interruptionStart=forecast?.starts.get(String(entry.item.id));
     entry.segments=forecast
       ? forecast.segments.get(String(entry.item.id))
       : plannedPauseSegments(entry.item,entry.range,lookup);

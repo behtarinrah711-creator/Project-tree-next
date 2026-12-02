@@ -1,3 +1,4 @@
+import { flattenDependencyCandidates, interruptionImpact, projectWithInterruptionEntity } from '../../domain/wbs/scheduling.js';
 import {executionObstacleWindow,interruptionScheduleLookup,jalaliDayNumber,plannedPauseProjection,previewPlannedPause,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
 import {appendReportPhotos} from './dailyExecutionReport.js';
 import {openSearchPicker} from '../../ui/searchPickerAdapter.js';
@@ -96,7 +97,8 @@ export function interruptionTimeline(documentRef,item,project,container,{draft,l
 
 export function openExecutionInterruption(project,item,actor,refresh,onReturn,{plannedOnly=false,editing=null}={}){
   const current=tehranTodayJalali();
-  const draft={multiday:true,day:current,role:'unknown',contactIds:[],...editing};
+  const draft={multiday:true,day:current,role:'unknown',...editing,
+    contactIds:editing?.attributedContacts?.map(person=>String(person.id))||[]};
   const contacts=(project.contacts||[]).filter(contact=>contact && !contact.trashed);
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   const photos=[...(editing?.photos||[])];
@@ -187,7 +189,7 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
         fieldError('duration','');
         refreshResume();
       },{suffix:' روز',group:false,maxLen:5,validate:value=>/^\d+$/.test(value)&&Number(value)>0?'':'مدت باقی‌مانده را وارد کنید'}));
-      let durationOverride=editing?.resumeDurationDays??null;
+      let durationOverride=editing?.resumeDurationOverride===false?null:editing?.resumeDurationDays??null;
       const durationRow=fieldRow('مدت باقی‌ماندهٔ اجرا',duration);
       root.append(durationRow);
       registerField('duration',durationRow,duration);
@@ -211,8 +213,9 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
         const stop=jalaliDayNumber(draft.day);
         const pause={...draft,resumeOn:manualResume};
         const baseline=stop===null?null:previewPlannedPause(item.entity,range,{
-          ...pause,resumeMode:'manual',resumeOn:scheduleDate(stop+1),
+          ...pause,resumeMode:'manual',resumeOn:scheduleDate(stop+1),resumeDurationDays:null,
         },lookup).window;
+        draft.resumeDurationOverride=durationOverride!==null;
         draft.resumeDurationDays=durationOverride??baseline?.remaining??null;
         duration.textContent=draft.resumeDurationDays
           ?new Intl.NumberFormat('fa-IR').format(draft.resumeDurationDays)+' روز':'انتخاب کنید';
@@ -245,7 +248,7 @@ export function openExecutionInterruption(project,item,actor,refresh,onReturn,{p
     const descriptionRow=fieldRow('توضیحات (الزامی)',description);
     root.append(descriptionRow);
     registerField('description',descriptionRow,description);
-    if(!planned){
+    {
       const selected=document.createElement('div');
       const paint=()=>{
         selected.replaceChildren();
@@ -379,9 +382,29 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
   const rows=items.flatMap(item=>(item.entity.executionHistory||[])
     .filter(entry=>['execution_obstacle','planned_pause'].includes(entry.type))
     .map(entry=>({entry,source:item,path:[...(item.path||[]),item.entity.title||item.entity.text].filter(Boolean).join(' / ')})));
-  const filters={role:'',contactId:'',from:'',to:'',cause:'',review:'',eligibility:''};
+  for(const source of items){
+    const path=[...(source.path||[]),source.entity.title||source.entity.text].filter(Boolean).join(' / ');
+    for(const event of source.entity.formHistory||[]){
+      if(event.action!=='work_form_saved' || !/زمان‌بندی|شروع برنامه‌ای|پایان برنامه‌ای|مدت از|پیش‌نیازها/.test(event.reason||''))continue;
+      rows.push({source,path,entry:{id:event.id,type:'schedule_change',at:event.at,
+        day:tehranTodayJalali(new Date(event.at)),reason:'ویرایش زمان‌بندی',description:event.reason,
+        attributedContacts:event.actor?.contactId?[{id:event.actor.contactId,name:event.actor.name}]:[]}});
+    }
+  }
+  const originalItems=new Map(flattenDependencyCandidates(project.tasks).map(row=>[row.id,row.item]));
+  for(const row of rows){
+    const {entry,source}=row;
+    if(entry.scheduleImpact){row.effect=entry.scheduleImpact;continue;}
+    if(source.kind==='standalone' || !entry.id || entry.type==='schedule_change')continue;
+    const entity=originalItems.get(String(source.id));
+    if(!entity)continue;
+    const without=projectWithInterruptionEntity(project,source,{...entity,
+      executionHistory:(entity.executionHistory||[]).filter(event=>event.id!==entry.id)});
+    row.effect=interruptionImpact(without,project,source.id);
+  }
+  const filters={role:'',contactId:'',from:'',to:'',cause:'',review:'',eligibility:'',work:'',type:''};
   openWbsSheet({
-    title:'گزارش موانع و تأخیرات',saveLabel:'خروجی CSV',historyKey:'execution-delay-report:'+project.id,
+    title:'گزارش تغییرات',saveLabel:'خروجی CSV',historyKey:'execution-delay-report:'+project.id,
     body(root){
       const results=document.createElement('div');
       const pick=(label,key,items)=>{
@@ -391,6 +414,8 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
           onSelect:selected=>{filters[key]=String(selected.id);button.textContent=selected.name;paint();}});
         root.append(fieldRow(label,button));
       };
+      pick('کار یا مسیر','work',[...new Set(rows.map(row=>row.path))].map(name=>({id:name,name})));
+      pick('نوع تغییر','type',[{id:'planned_pause',name:'توقف مجاز'},{id:'execution_obstacle',name:'توقف غیرمجاز'},{id:'schedule_change',name:'ویرایش زمان‌بندی'}]);
       pick('نقش','role',Object.entries(roles).map(([id,name])=>({id,name})));
       pick('شخص یا شرکت','contactId',[...new Map(rows.flatMap(({entry})=>attributedContacts(entry).map(contact=>[contact.id,contact]))).values()]);
       pick('علت','cause',[...new Set(rows.map(({entry})=>entry.reason))].map(name=>({id:name,name})));
@@ -407,7 +432,7 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
       function paint(){
         results.replaceChildren();
         for(const row of filtered()){
-          const {entry,path,source}=row;
+          const {entry,path,source,effect}=row;
           const item=document.createElement('div');
           item.className='today-detail-card';
           const title=document.createElement('strong');title.textContent=path;
@@ -418,8 +443,25 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
             INTERRUPTION_ELIGIBILITY[eligibilityOf(entry)],
             entry.reviewed?'اثر بر موعد: '+entry.impactDays+' روز':''].filter(Boolean).join(' · ');
           item.append(title,summary);
+          if(entry.type==='schedule_change'){
+            const change=document.createElement('p');
+            change.textContent=entry.description;
+            item.append(change);results.append(item);continue;
+          }
+          const detail=document.createElement('p');
+          const stop=jalaliDayNumber(entry.day),resume=jalaliDayNumber(entry.resumedOn||entry.resumeOn);
+          detail.textContent=[entry.type==='planned_pause'?'توقف مجاز':'توقف غیرمجاز',entry.reviewed?'بررسی‌شده':'در انتظار بررسی',
+            resume!==null && stop!==null?'مدت توقف: '+Math.max(0,resume-stop)+' روز':'',
+            entry.floatPolicy==='protect'?'قاعده: شناوری محفوظ':'قاعده: کسر از شناوری',
+            Number.isFinite(effect?.float)&&Number.isFinite(effect?.afterFloat)?'مصرف شناوری قراردادی: '+(entry.floatPolicy==='protect'?0:Math.max(0,effect.float-effect.afterFloat))+' روز':'',
+            effect?.before?.scheduleEnd && effect?.after?.scheduleEnd?'پایان کار: '+effect.before.scheduleEnd+' ← '+effect.after.scheduleEnd:'',
+            effect?.projectDelay!=null?'اثر پیش‌بینی‌شده بر پایان پروژه: '+effect.projectDelay+' روز':'',
+            Number.isFinite(effect?.float)&&Number.isFinite(effect?.afterFloat)?'شناوری برنامه قبل و بعد: '+effect.float+' ← '+effect.afterFloat+' روز':'',
+            effect?.affected.length?'کارهای متأثر: '+effect.affected.filter(Boolean).join('، '):'',
+            entry.reviewedBy?.name?'بررسی‌کننده: '+entry.reviewedBy.name:''].filter(Boolean).join(' · ');
+          item.append(detail);
           appendReportPhotos(item,entry.photos);
-          if(entry.type==='execution_obstacle' && canReview && actor?.contactId && String(source.entity.assigneeContactId)===actor.contactId){
+          if(canReview && actor?.contactId && String(source.entity.assigneeContactId)===actor.contactId){
             const review=document.createElement('button');
             review.type='button';review.className='today-report-link';review.textContent='ثبت اثر بر موعد';
             const error=document.createElement('p');error.setAttribute('role','alert');
@@ -441,7 +483,7 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
                 refresh?.();paint();
               }});
             item.append(review);
-            if(!entry.isDailyReport)item.append(eligibility);
+            if(entry.type==='execution_obstacle' && !entry.isDailyReport)item.append(eligibility);
             item.append(error);
           }
           results.append(item);
@@ -463,7 +505,7 @@ export function openExecutionDelayReport(project,items,{actor,canReview,refresh}
     },
   });
   function filtered(){
-    return rows.filter(({entry})=>(!filters.role||entry.role===filters.role)
+    return rows.filter(({entry,path})=>(!filters.work||path===filters.work) && (!filters.type||entry.type===filters.type) && (!filters.role||entry.role===filters.role)
       && (!filters.contactId||attributedContacts(entry).some(contact=>contact.id===filters.contactId))
       && (!filters.cause||entry.reason===filters.cause)
       && (!filters.eligibility||eligibilityOf(entry)===filters.eligibility)
