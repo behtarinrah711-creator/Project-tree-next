@@ -1,6 +1,5 @@
 import { formatJalaliWithWeekday } from '../../ui/jalali.js';
 import { openWbsSheet } from './wbsSheet.js';
-import { baselineRange } from '../../domain/wbs/baseline.js';
 import { jalaliDayNumber, scheduleDate } from '../../domain/wbs/scheduling.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
@@ -33,7 +32,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const canvasWidth = Number(canvas.getAttribute('width')) || 1;
   const barX = Number(barForeign.getAttribute('x')) || 0;
   const barWidth = Math.max(1, Number(barForeign.getAttribute('width')) || 1);
-  const barY = (rowHeight - BAR_HEIGHT) / 2;
+  const barY = (50 - BAR_HEIGHT) / 2;
   for(const part of canvas.querySelectorAll('.wbs-gantt-bar')){
     const foreign=part.closest('.wbs-gantt-scale-foreign');
     foreign.setAttribute('height', String(BAR_HEIGHT));
@@ -73,8 +72,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const finishX = clamp(barX + barWidth - 4, 0, Math.max(0, canvasWidth - dateWidth));
   canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-start', x:startX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.startDate), dir:'ltr' }));
   canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-finish', x:finishX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.endDate), dir:'ltr' }));
-  const compare=!line.closest('.wbs-gantt')?.classList.contains('hide-gantt-baseline');
-  const baseline=compare?baselineRange(entry.item):null;
+  const baseline=entry.baseline||null;
   const planned=plannedMarker(entry,bar,today,baseline);
   if(domain && planned){
     const radius=4;
@@ -270,7 +268,7 @@ export function applyTimelineDetails(gantt, entries, documentRef = document){
     const bar = line.querySelector('.wbs-gantt-bar');
     if(!bar) return sum;
     const titleCount = String(entry.item?.text || entry.item?.title || '').trim() ? 1 : 0;
-    const baseline=gantt.classList.contains('hide-gantt-baseline')?null:baselineRange(entry.item);
+    const baseline=entry.baseline||null;
     const plannedCount = domain && plannedMarker(entry,bar,today,baseline) ? 1 : 0;
     const actualCount = Number(bar.dataset.progress) > 0 ? 1 : 0;
     return sum + titleCount + (entry.item.kind==='milestone'?1:2) + plannedCount + actualCount;
