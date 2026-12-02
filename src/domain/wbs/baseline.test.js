@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { baselineRange, baselineVersions, captureBaseline, hasComparableBaseline } from './baseline.js';
+import { baselineRange, baselineVersions, visibleBaselineVersions, removeBaselineVersion, captureBaseline, hasComparableBaseline } from './baseline.js';
 
 test('captureBaseline copies live dates and leaves later tasks unmarked', () => {
   const captured = captureBaseline({
@@ -48,4 +48,13 @@ test('capturing a new baseline keeps the earlier version and the saved work date
     {start:'1405/09/15',end:'1405/09/19'},
   ]);
   assert.equal(second.tasks[0].workTasks[0].scheduleStart,'1405/09/09');
+});
+
+test('only older baselines can be removed from reports and comparison',()=>{
+  const project={baselineVersions:[{number:1},{number:2}],activeBaselineNumber:2};
+  assert.equal(removeBaselineVersion(project,2),null);
+  const updated=removeBaselineVersion(project,1);
+  assert.deepEqual(visibleBaselineVersions(updated).map(version=>version.number),[2]);
+  assert.equal(updated.activeBaselineNumber,2);
+  assert.deepEqual(baselineVersions(updated).map(version=>version.number),[1,2]);
 });

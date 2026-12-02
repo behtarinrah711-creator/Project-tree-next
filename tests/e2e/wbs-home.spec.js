@@ -308,11 +308,16 @@ test('Planning contains tree, timeline and estimate while Execution and Reports 
   expect(Math.max(...tabRects.map(rect => rect.width)) - Math.min(...tabRects.map(rect => rect.width))).toBeLessThan(2);
   await page.locator('#bottomReportsBtn').click();
   const reportRows = page.locator('#reportsPageBody .workspace-option');
-  await expect(reportRows).toHaveCount(5);
+  await expect(reportRows).toHaveCount(6);
   await expect(reportRows.locator('.workspace-option-title')).toHaveText([
-    'قرارداد پیمانکاران', 'گزارش‌های روزانهٔ اجرا', 'کارهای انجام‌شده', 'دیرکردها', 'گزارش تغییرات',
+    'قرارداد پیمانکاران', 'گزارش‌های روزانهٔ اجرا', 'کارهای انجام‌شده', 'برنامه‌های مبنا', 'دیرکردها', 'گزارش تغییرات',
   ]);
-  await expect(reportRows.locator('.workspace-option-arrow svg')).toHaveCount(5);
+  await expect(reportRows.locator('.workspace-option-arrow svg')).toHaveCount(6);
+  await reportRows.getByText('برنامه‌های مبنا', { exact:true }).click();
+  await expect(page).toHaveURL(/\/baseline-reports$/);
+  await expect(page.locator('#reportsPageBody')).toContainText('هنوز برنامهٔ مبنایی ثبت نشده است.');
+  await page.locator('#workspaceContextBack').click();
+  await expect(page).toHaveURL(/\/reports$/);
   await expect(page.locator('.reports-workspace-tabs')).toHaveCount(0);
   await reportRows.getByText('گزارش‌های روزانهٔ اجرا', { exact:true }).click();
   await expect(page).toHaveURL(/\/daily-execution-reports$/);

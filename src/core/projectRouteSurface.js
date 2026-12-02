@@ -7,6 +7,7 @@ export const PROJECT_ROUTE_SURFACES = Object.freeze({
   'contract-addenda': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'contract-addenda' }),
   'daily-execution-reports': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'daily-execution-reports' }),
   'done-works': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'done-works' }),
+  'baseline-reports': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'baseline-reports' }),
   'work-delays': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'work-delays' }),
   contracts: Object.freeze({ pageId:'contractsPage', footer:'Reports', subpage:'contracts' }),
   accounting: Object.freeze({ pageId:'accountingPage', footer:'Financial', subpage:null }),

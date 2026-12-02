@@ -2,7 +2,7 @@ import { openWbsSheet } from './wbsSheet.js';
 import { currentExecutionActor } from './executionActor.js';
 import { projectContext } from '../../core/projectContext.js';
 import { projectRepository } from '../../data/projectRepository.js';
-import { baselineVersions, captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
+import { visibleBaselineVersions, captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import {
   advanceExpansionLevel,
@@ -47,7 +47,7 @@ function activeProject(){
 
 const comparisonByProject=new Map();
 export function selectedGanttBaselines(project){
-  const versions=baselineVersions(project);
+  const versions=visibleBaselineVersions(project);
   const selected=comparisonByProject.get(String(project.id));
   return selected?versions.filter(version=>selected.has(version.number)):versions.slice(-1);
 }
@@ -59,7 +59,7 @@ function baselinePicker(documentRef,project){
   button.textContent='بیس‌لاین‌ها';
   button.addEventListener('click',()=>{
     const current=activeProject()||project;
-    const versions=baselineVersions(current);
+    const versions=visibleBaselineVersions(current);
     const selected=new Set(selectedGanttBaselines(current).map(version=>version.number));
     const numbers=new Intl.NumberFormat('fa-IR');
     openWbsSheet({title:'بیس‌لاین‌های مقایسه',autoFocus:false,showSave:versions.length>0,body(root){
@@ -174,7 +174,7 @@ function createConfigTool(documentRef, root){
       title.textContent = 'نمایش در نمودار';
       menu.appendChild(title);
       const state = ganttConfig();
-      const hasBaseline = (baselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries));
+      const hasBaseline = (visibleBaselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries));
       CONFIG_ITEMS.forEach(([key, label]) => {
         menu.appendChild(checkboxRow(documentRef, label, state[key], checked => {
           setGanttConfig(key, checked);
@@ -265,7 +265,7 @@ function createBaselineComparisonButton(documentRef, root){
   button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
   button.innerHTML = `${materialIconMarkup(WBS_ORDER_ICON)}<span>مقایسه</span>`;
   button.addEventListener('click', () => {
-    if(!(baselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries))){
+    if(!(visibleBaselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries))){
       window.alert('شما برنامه مبنایی جهت مقایسه نداری.');
       return;
     }

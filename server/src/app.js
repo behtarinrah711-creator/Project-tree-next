@@ -1,3 +1,4 @@
+import {baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -733,6 +734,27 @@ async function saveWorkspace(pool, accountId, snapshot){
           }
           project={...project,assistantPlanVersion:currentPayload.assistantPlanVersion};
         }
+        const priorDeleted=currentPayload.deletedBaselineNumbers||[];
+        const requestedDeleted=project.deletedBaselineNumbers;
+        let deletedBaselineNumbers=priorDeleted;
+        if(requestedDeleted!==undefined && !isDeepStrictEqual(requestedDeleted,priorDeleted)){
+          const versions=baselineVersions(currentPayload);
+          const removable=new Set(versions.slice(0,-1).map(version=>version.number));
+          if(!Array.isArray(requestedDeleted) || requestedDeleted.some(number=>!removable.has(number) && !priorDeleted.includes(number))){
+            const error=new Error('مبنای فعال قابل حذف نیست.');
+            error.statusCode=409;
+            throw error;
+          }
+          const additions=requestedDeleted.filter(number=>!priorDeleted.includes(number));
+          if(additions.length && modulePermissions(permissions)?.['planning:timeline']!=='full' &&
+            !(String(existing.rows[0].owner_account_id)===String(accountId) && permissions.adminAccess!==true)){
+            const error=new Error('دسترسی حذف برنامهٔ مبنا را ندارید.');
+            error.statusCode=403;
+            throw error;
+          }
+          deletedBaselineNumbers=[...new Set([...priorDeleted,...additions])];
+        }
+        if(deletedBaselineNumbers.length)project={...project,deletedBaselineNumbers};
         if(Array.isArray(project.baselineVersions) && !isDeepStrictEqual(project.baselineVersions,currentPayload.baselineVersions)){
           const existingVersions=currentPayload.baselineVersions||[];
           const nextVersions=project.baselineVersions;
@@ -843,6 +865,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         savedProject=withStageMode(savedProject);
+        if(deletedBaselineNumbers.length)savedProject.deletedBaselineNumbers=deletedBaselineNumbers;
         if(breaksActiveWorkContract(currentPayload,savedProject)){
           const error=new Error('این کار یا یکی از زیرمجموعه‌های آن قرارداد ثبت‌شده دارد');
           error.statusCode=409;

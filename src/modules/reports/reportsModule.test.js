@@ -29,7 +29,7 @@ test('report rows open independent destinations using the financial row design',
     reportsModule.mount({ projectId:'p1' });
     const list = body.children[0];
     assert.equal(list.className, 'workspace-option-list');
-    assert.equal(list.children.length, 5);
+    assert.equal(list.children.length, 6);
     assert.match(list.children.at(-1).innerHTML,/گزارش تغییرات/);
     for(const row of list.children){
       assert.equal(row.className, 'workspace-option');
@@ -38,8 +38,8 @@ test('report rows open independent destinations using the financial row design',
       assert.match(row.innerHTML, /m15 6-6 6 6 6/);
       if(row!==list.children.at(-1))row.listeners.click();
     }
-    assert.deepEqual(navigations, [['p1','contracts'], ['p1','daily-execution-reports'], ['p1','done-works'], ['p1','work-delays']]);
-    assert.deepEqual(reportSectionModules.map(module => module.id), ['contract-addenda', 'daily-execution-reports', 'done-works', 'work-delays']);
+    assert.deepEqual(navigations, [['p1','contracts'], ['p1','daily-execution-reports'], ['p1','done-works'], ['p1','baseline-reports'], ['p1','work-delays']]);
+    assert.deepEqual(reportSectionModules.map(module => module.id), ['contract-addenda', 'daily-execution-reports', 'done-works', 'baseline-reports', 'work-delays']);
     for(const module of reportSectionModules){
       assert.deepEqual(getProjectRouteSurface(module.id), {
         pageId:'reportsPage', footer:'Reports', subpage:module.id,
