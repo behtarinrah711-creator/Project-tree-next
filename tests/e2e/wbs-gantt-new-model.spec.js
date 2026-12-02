@@ -13,13 +13,14 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
     },{mode,depth});
     await page.goto('/index.html#/projects/gantt-new/planning');
     await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+    await expect(page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle')).toBeVisible();
     if(mode==='base'){
       const controls=[
         page.locator('.wbs-timescale-toggle'),
         page.getByRole('button',{name:'لول‌های WBS'}),
         page.getByRole('button',{name:'کانفیگور نمودار گانت'}),
         page.locator('.wbs-gantt-order-toggle'),
-        page.locator('.wbs-tree-toggle'),
+
       ];
       const boxes=[];
       for(const control of controls){

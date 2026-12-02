@@ -1,7 +1,8 @@
+import { openWbsSheet } from './wbsSheet.js';
 import { currentExecutionActor } from './executionActor.js';
 import { projectContext } from '../../core/projectContext.js';
 import { projectRepository } from '../../data/projectRepository.js';
-import { captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
+import { baselineVersions, captureBaseline, hasComparableBaseline } from '../../domain/wbs/baseline.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import {
   advanceExpansionLevel,
@@ -42,6 +43,46 @@ const CONFIG_ITEMS = [
 function activeProject(){
   const id = projectContext.getProjectId?.() || projectContext.getActiveProjectId?.() || null;
   return id ? projectRepository.getActiveProject(id) : null;
+}
+
+const comparisonByProject=new Map();
+export function selectedGanttBaselines(project){
+  const versions=baselineVersions(project);
+  const selected=comparisonByProject.get(String(project.id));
+  return selected?versions.filter(version=>selected.has(version.number)):versions.slice(-1);
+}
+
+function baselinePicker(documentRef,project){
+  const button=documentRef.createElement('button');
+  button.type='button';
+  button.className='wbs-tree-mode-tab wbs-gantt-baseline-picker';
+  button.textContent='بیس‌لاین‌ها';
+  button.addEventListener('click',()=>{
+    const current=activeProject()||project;
+    const versions=baselineVersions(current);
+    const selected=new Set(selectedGanttBaselines(current).map(version=>version.number));
+    const numbers=new Intl.NumberFormat('fa-IR');
+    openWbsSheet({title:'بیس‌لاین‌های مقایسه',autoFocus:false,showSave:versions.length>0,body(root){
+      if(!versions.length){
+        const notice=documentRef.createElement('p');
+        notice.textContent='شما هنوز بیس‌لاین ثبت نکرده‌اید.';
+        root.append(notice);
+      }
+      for(const version of versions.slice().reverse()){
+        const row=checkboxRow(documentRef,'بیس‌لاین '+numbers.format(version.number)+
+          (version.number===(current.activeBaselineNumber||versions.at(-1)?.number)?' · فعال':''),selected.has(version.number),
+          checked=>checked?selected.add(version.number):selected.delete(version.number));
+        root.append(row);
+      }
+    },onSave(){
+      comparisonByProject.set(String(current.id),selected);
+      if(selected.size)setGanttConfig('baseline',true);
+      else setGanttConfig('baseline',false);
+      refreshWbs();
+      return true;
+    }});
+  });
+  return button;
 }
 
 function refreshWbs(){
@@ -133,7 +174,7 @@ function createConfigTool(documentRef, root){
       title.textContent = 'نمایش در نمودار';
       menu.appendChild(title);
       const state = ganttConfig();
-      const hasBaseline = hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries);
+      const hasBaseline = (baselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries));
       CONFIG_ITEMS.forEach(([key, label]) => {
         menu.appendChild(checkboxRow(documentRef, label, state[key], checked => {
           setGanttConfig(key, checked);
@@ -224,11 +265,16 @@ function createBaselineComparisonButton(documentRef, root){
   button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
   button.innerHTML = `${materialIconMarkup(WBS_ORDER_ICON)}<span>مقایسه</span>`;
   button.addEventListener('click', () => {
-    if(!hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries)){
+    if(!(baselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries))){
       window.alert('شما برنامه مبنایی جهت مقایسه نداری.');
       return;
     }
-    setGanttConfig('baseline', !ganttConfig().baseline);
+    const enabling=!ganttConfig().baseline;
+    const project=activeProject();
+    if(enabling && project && !selectedGanttBaselines(project).length){
+      comparisonByProject.delete(String(project.id));
+    }
+    setGanttConfig('baseline',enabling);
     refreshWbs();
   });
   return button;
@@ -302,7 +348,7 @@ export function ensureViewToolbar(root, viewId){
 
   const compare = root.querySelector('.wbs-gantt-baseline-compare')
     || createBaselineComparisonButton(root.ownerDocument, root);
-  const showingBaseline = ganttConfig().baseline && hasComparableBaseline(timelineByElement.get(gantt)?.entries);
+  const showingBaseline = ganttConfig().baseline && selectedGanttBaselines(project).length>0;
   if(compare.getAttribute('aria-pressed') !== String(showingBaseline)){
     compare.setAttribute('aria-pressed', String(showingBaseline));
   }
@@ -320,7 +366,12 @@ export function ensureViewToolbar(root, viewId){
   // Keep toolbar setup idempotent. Timeline enhancement is driven by a
   // MutationObserver; replacing/re-appending the same controls on every pass
   // would create a self-sustaining mutation loop and keep the Gantt unstable.
-  [timescale, baseline, compare, levelWrap, configWrap, order, expand].filter(Boolean).forEach(control => {
+  const filterBar=root.querySelector('.wbs-gantt-branch-filter');
+  if(filterBar){
+    if(expand.parentElement!==filterBar)filterBar.append(expand);
+    if(!filterBar.querySelector('.wbs-gantt-baseline-picker'))filterBar.append(baselinePicker(root.ownerDocument,project));
+  }
+  [timescale, baseline, compare, levelWrap, configWrap, order, filterBar?null:expand].filter(Boolean).forEach(control => {
     if(control.parentElement !== actions) actions.appendChild(control);
   });
 
