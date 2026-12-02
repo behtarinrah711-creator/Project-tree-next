@@ -1,6 +1,6 @@
 import {baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
-import {breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
+import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
 import {executionApproverIds,pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
@@ -10,12 +10,12 @@ import {createContractHandoffHandler} from './contractHandoff.js';
 import {preserveContractHandoff} from '../../src/domain/contractHandoff.js';
 import {assignContractNumbers} from './contractNumbering.js';
 import {readJson, route, sendJson} from './http.js';
-import {authenticate} from './auth.js';
+import {authenticate, bearerToken} from './auth.js';
 import {createHash, randomBytes, randomInt, randomUUID} from 'node:crypto';
 import {constantTimeEqual, hashToken} from './auth.js';
 import {normalizeAccountNotebook, readAccountNotebook, saveAccountNotebook} from './accountNotebook.js';
 import {createFileUploadHandler} from './fileUploads.js';
-import {createProjectAssistantHandler} from './projectAssistant.js';
+import {createProjectAssistantHandler, planningRows} from './projectAssistant.js';
 import {createProjectFinancialSettingsHandler} from './projectFinancialSettings.js';
 import {DAILY_EXECUTION_LABELS, INACTIVE_REASONS, START_DELAY_REASONS, tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 
@@ -562,6 +562,80 @@ function normalizeWorkspaceSnapshot(raw){
     activeTab:raw.activeTab == null ? null : String(raw.activeTab).slice(0, 128),
     starredOrder:Array.isArray(raw.starredOrder) ? raw.starredOrder : [],
   };
+}
+
+// Bearer keys establish a project member identity independently of account sessions.
+const assistantWorkspaceFields=Object.freeze({
+  contacts:'people',activityTemplates:'activities',
+});
+const assistantWorkspacePermissions=new Set(['view','edit','create','full']);
+async function handleAssistantWorkspace(pool,sessionSecret,request,response,url,token){
+  const projectId=url.searchParams.get('projectId');
+  if(!projectId || !PROJECT_ID_PATTERN.test(projectId))return sendJson(response,400,{error:'assistant_project_required'});
+  if(!['GET','PUT'].includes(request.method))return sendJson(response,405,{error:'method_not_allowed'});
+  const input=request.method==='PUT'?await readJson(request):null;
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const {rows:[row]}=await client.query(
+      'SELECT payload,revision FROM projects WHERE id=$1 FOR UPDATE',[projectId]);
+    const {rows:[grant]}=await client.query(
+      'SELECT permissions FROM project_assistant_access WHERE project_id=$1 AND token_hash=$2 AND enabled AND expires_at>now()',
+      [projectId,hashToken(token,sessionSecret)]);
+    if(!row || row.payload.trashed || row.payload.archived || !grant){
+      await client.query('ROLLBACK');
+      return sendJson(response,403,{error:'assistant_access_denied'});
+    }
+    const permissions={modules:grant.permissions};
+    const levels=permissions.modules||{};
+    const readable=key=>assistantWorkspacePermissions.has(levels[key]);
+    const current=row.payload;
+    let project=current,revision=Number(row.revision);
+    if(request.method==='PUT'){
+      const patch=input?.patch;
+      if(!patch || typeof patch!=='object' || Array.isArray(patch) || !Object.keys(patch).length ||
+        Object.entries(patch).some(([field,items])=>!Object.hasOwn(assistantWorkspaceFields,field) ||
+          !Array.isArray(items) || items.some(item=>!item || typeof item.id!=='string'))){
+        await client.query('ROLLBACK');
+        return sendJson(response,400,{error:'invalid_assistant_patch'});
+      }
+      if(Object.keys(patch).some(field=>!['edit','create','full'].includes(levels[assistantWorkspaceFields[field]]))){
+        await client.query('ROLLBACK');
+        return sendJson(response,403,{error:'assistant_access_denied'});
+      }
+      if(input.expectedRevision!==revision){
+        await client.query('ROLLBACK');
+        return sendJson(response,409,{error:'revision_conflict',revision});
+      }
+      const merged=mergeSharedProjectPayload(current,{...current,...patch},permissions,{id:'project-assistant',name:'دستیار'});
+      for(const field of Object.keys(patch)){
+        const guard=field==='contacts'?canDeleteContact:canDeleteActivity;
+        const priorIds=new Set((current[field]||[]).filter(item=>!item.trashed).map(item=>item.id));
+        if((merged[field]||[]).some(item=>item.trashed && priorIds.has(item.id) && !guard([current],item.id).ok)){
+          await client.query('ROLLBACK');
+          return sendJson(response,409,{error:'assistant_record_in_use'});
+        }
+      }
+      project={...current,...Object.fromEntries(Object.keys(patch).map(field=>[field,merged[field]])),
+        assistantPlanVersion:randomUUID()};
+      const {rows:[saved]}=await client.query(
+        'UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision',
+        [projectId,JSON.stringify(project)]);
+      revision=Number(saved.revision);
+    }
+    const scoped={id:projectId,name:project.name};
+    for(const [field,key] of Object.entries(assistantWorkspaceFields)){
+      if(readable(key))scoped[field]=project[field]||[];
+    }
+    if(readable('planning:tree') || readable('planning:timeline'))scoped.tasks=planningRows(project.tasks);
+    await client.query('COMMIT');
+    return sendJson(response,200,{revision,accountId:'project-assistant',
+      snapshot:{schemaVersion:8,projects:[scoped],activeTab:projectId},
+      access:{[projectId]:workspaceAccess('member',permissions)}});
+  }catch(error){
+    await client.query('ROLLBACK');
+    throw error;
+  }finally{client.release();}
 }
 
 async function readWorkspace(pool, accountId){
@@ -1267,6 +1341,10 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
       }
 
       if(url.pathname === '/api/v1/workspace'){
+        const token=bearerToken(request);
+        if(/^saosa_assistant_[a-f0-9]{64}$/.test(token||'')){
+          return await handleAssistantWorkspace(pool,sessionSecret,request,response,url,token);
+        }
         const accountId = await authenticate(request, pool, sessionSecret);
         if(!accountId) return sendJson(response, 401, {error: 'unauthorized'});
         if(request.method === 'GET') return sendJson(response, 200, await readWorkspace(pool, accountId));
