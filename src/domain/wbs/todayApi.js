@@ -1,3 +1,4 @@
+import { baselineRange } from './baseline.js';
 import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors} from './scheduling.js';
 import {toEnglishDigits} from '../../ui/digits.js';
 import {projectRepository} from '../../data/projectRepository.js';
@@ -42,6 +43,29 @@ function mutate(projectId, ref, updater, { completion } = {}){
   return { ok:true, entity:saved };
 }
 
+function recordStopRevision(project,ref,before,after,entry,at,actor){
+  if(ref.kind==='standalone' || !project || !entry.multiday)return entry;
+  const beforeProject=projectWithInterruptionEntity(project,ref,before);
+  const afterProject=projectWithInterruptionEntity(project,ref,after);
+  const snapshot=interruptionImpact(beforeProject,afterProject,ref.id);
+  const ids=new Set([String(ref.id),...snapshot.affectedRows.map(row=>row.id)]);
+  const previous=flattenDependencyCandidates(project.tasks).flatMap(row=>(row.item.executionHistory||[])
+    .filter(stop=>stop.id!==entry.id && stop.baselineNumber===entry.baselineNumber && stop.scheduleImpact?.floatAccount &&
+      (ids.has(row.id)||stop.scheduleImpact.affectedRows?.some(value=>ids.has(value.id))))
+    .map(stop=>stop.scheduleImpact.floatAccount)).sort((a,b)=>a.at-b.at).at(-1);
+  const previousEntry=(before.executionHistory||[]).find(stop=>stop.id===entry.id);
+  const previousAccount=previousEntry?.scheduleImpact?.floatAccount;
+  const available=previous ? previous.after : Math.max(0,previousAccount?.before??snapshot.float??0);
+  const beforeEnd=jalaliDayNumber(snapshot.before?.scheduleEnd),afterEnd=jalaliDayNumber(snapshot.after?.scheduleEnd);
+  const shift=beforeEnd!==null && afterEnd!==null?afterEnd-beforeEnd:0;
+  const attributableDelay=Math.max(0,(previousAccount?.delay||0)+shift);
+  const used=entry.floatPolicy==='protect'?0:Math.min(available,attributableDelay);
+  const scheduleImpact={...snapshot,at,actor,baselineNumber:entry.baselineNumber,
+    floatAccount:{at,before:available,used,after:available-used,delay:attributableDelay}};
+  return {...entry,scheduleImpact,scheduleImpactHistory:previousEntry?.scheduleImpact
+    ?[...(previousEntry.scheduleImpactHistory||[]),previousEntry.scheduleImpact]:[]};
+}
+
 function completeExecution(entity,ref,by,at,day){
   const immediate = !executionApproverIds(entity).length;
   const status = immediate ? 'approved' : 'pending_approval';
@@ -77,8 +101,14 @@ export const todayApi = {
     if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
     if(!draft.review && !draft.eligibility && (entity.completed || ['approved','pending_approval'].includes(entity.completionState)))return {ok:false,code:'locked'};
     const at=clock(), day=tehranTodayJalali(new Date(at));
-    const items=projectRepository.find(projectId)?.tasks;
-    const range=scheduleRangeOf({...entity,kind:ref.kind==='task'||ref.kind==='standalone'?'workTask':ref.kind});
+    const project=projectRepository.find(projectId);
+    const items=project?.tasks;
+    const required=ref.kind!=='standalone' && !draft.id && !draft.resume && !draft.review && !draft.eligibility;
+    const base=baselineRange(entity);
+    if(required && (!project?.baselineSetAt || !base))return {ok:false,code:'baseline_required'};
+    const version=project?.activeBaselineNumber;
+    const range=version && base?base:scheduleRangeOf({...entity,kind:ref.kind==='task'||ref.kind==='standalone'?'workTask':ref.kind});
+    const schedulingEntity=version?{...entity,executionHistory:(entity.executionHistory||[]).filter(entry=>entry.baselineNumber===version)}:entity;
     const lookup=interruptionScheduleLookup(items);
     const entries=entity.executionHistory||[];
     const previous=entries.find(entry=>entry?.id && entry.id===draft.id && ['planned_pause','execution_obstacle'].includes(entry.type));
@@ -91,7 +121,7 @@ export const todayApi = {
         const predecessor=source?.item;
         const auto=previous.resumeMode==='auto';
         const type=previous.resumeRelationType||'FS';
-        const forecast=auto?previewPlannedPause(entity,range,previous,lookup).window:null;
+        const forecast=auto?previewPlannedPause(schedulingEntity,range,previous,lookup).window:null;
         const earliest=auto&&forecast?forecast.resume:jalaliDayNumber(previous.resumeOn);
         const needsCompletion=type==='FS' && (!auto || previous.resumeLagDays>=0);
         const needsStart=type==='SS' && previous.resumeLagDays>=0;
@@ -113,14 +143,8 @@ export const todayApi = {
         const resumed={...previous,resumedOn:day,resumedBy:by};
         const updated={...current,returnedToTodayOn:day,updatedAt:at,
           executionHistory:current.executionHistory.map(entry=>entry.id===previous.id?resumed:entry)};
-        const project=projectRepository.find(projectId);
-        if(ref.kind!=='standalone' && project && resumed.multiday){
-          const without=projectWithInterruptionEntity(project,ref,{...current,
-            executionHistory:current.executionHistory.filter(entry=>entry.id!==previous.id)});
-          resumed.scheduleImpact=interruptionImpact(without,projectWithInterruptionEntity(project,ref,updated),ref.id);
-          resumed.scheduleImpactHistory=previous.scheduleImpact
-            ?[...(previous.scheduleImpactHistory||[]),previous.scheduleImpact]:[];
-        }
+        const revision=recordStopRevision(project,ref,current,updated,resumed,at,by);
+        updated.executionHistory=updated.executionHistory.map(entry=>entry.id===previous.id?revision:entry);
         return updated;
       });
     }
@@ -164,14 +188,14 @@ export const todayApi = {
     const stopDay=jalaliDayNumber(start);
     const historicalStop=previous && resumeMode==='manual' && (!range || stopDay<range.start || stopDay>range.end);
     if(planned && draft.multiday && !historicalStop && (range || draft.resumeDurationDays!=null || resumeMode==='auto')){
-      const preview=previewPlannedPause(entity,range,{
+      const preview=previewPlannedPause(schedulingEntity,range,{
         id:previous?.id,type:'planned_pause',multiday:true,day:start,resumeOn,
         resumeMode,resumePredecessorId,resumeLagDays,resumeRelationType,resumeDurationDays,
       },lookup);
       if(preview.conflicts)return {ok:false,code:'interruption_exists'};
       if(!preview.window){
         const stop=jalaliDayNumber(start);
-        const baseline=stop===null?null:previewPlannedPause(entity,range,{
+        const baseline=stop===null?null:previewPlannedPause(schedulingEntity,range,{
           id:previous?.id,type:'planned_pause',multiday:true,day:start,
           resumeMode:'manual',resumeOn:scheduleDate(stop+1),
         },lookup).window;
@@ -202,8 +226,9 @@ export const todayApi = {
       return {id,name:[person.firstName,person.lastName].filter(Boolean).join(' ')||person.name||person.title||''};
     });
     const policyKey=planned?'planned_pause':'execution_obstacle';
-    const floatPolicy=previous?.floatPolicy || (projectRepository.find(projectId)?.settings?.delayFloatPolicy?.[policyKey]==='protect'?'protect':'consume');
-    const details={day:start,reason,description,resumeOn,floatPolicy,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays,resumeDurationOverride:draft.resumeDurationOverride!==false}:{}),multiday:!!draft.multiday,
+    const floatPolicy=['consume','protect'].includes(draft.floatPolicy)?draft.floatPolicy:
+      previous?.floatPolicy || (project?.settings?.delayFloatPolicy?.[policyKey]==='protect'?'protect':'consume');
+    const details={day:start,reason,description,resumeOn,floatPolicy,baselineNumber:previous?.baselineNumber??version,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays,resumeDurationOverride:draft.resumeDurationOverride!==false}:{}),multiday:!!draft.multiday,
       ...(draft.isDailyReport?{isDailyReport:true,reasonId:draft.reasonId,attributedContacts}:{}),
       role:planned?'':draft.role,contactId:planned?'':String(contact?.id||''),
       contactName:planned?'':String(contact?.name||contact?.title||''),
@@ -218,15 +243,8 @@ export const todayApi = {
       const history=current.executionHistory||[];
       const updated={...current,updatedAt:at,executionHistory:previous
         ?history.map(value=>value.id===previous.id?entry:value):[...history,entry]};
-      const project=projectRepository.find(projectId);
-      if(ref.kind!=='standalone' && project && entry.multiday){
-        const without=projectWithInterruptionEntity(project,ref,{...current,executionHistory:history.filter(value=>value.id!==entry.id)});
-        const withStop=projectWithInterruptionEntity(project,ref,updated);
-        const snapshot=interruptionImpact(without,withStop,ref.id);
-        updated.executionHistory=updated.executionHistory.map(value=>value.id===entry.id?{...value,
-          scheduleImpact:snapshot,scheduleImpactHistory:previous?.scheduleImpact
-            ?[...(previous.scheduleImpactHistory||[]),previous.scheduleImpact]:[]}:value);
-      }
+      const revision=recordStopRevision(project,ref,current,updated,entry,at,by);
+      updated.executionHistory=updated.executionHistory.map(value=>value.id===entry.id?revision:value);
       return updated;
     });
   },
