@@ -98,6 +98,14 @@ export function createRoleManagementModule({
         checkbox.type='checkbox';checkbox.name='rotate';
         rotate.append(checkbox,'صدور کلید جدید');fields.appendChild(rotate);
       }
+      const contacts=(repository.find(projectId)?.contacts||[]).filter(contact=>contact && !contact.trashed && contact.id!=null);
+      const choices=[{id:'',label:'بدون مخاطب'},...contacts.map(contact=>({
+        id:String(contact.id),
+        label:[contact.firstName,contact.lastName].filter(Boolean).join(' ') || contact.name || String(contact.id),
+      }))];
+      if(existing.contactId && !choices.some(option=>option.id===existing.contactId))
+        choices.push({id:existing.contactId,label:'مخاطب حذف شده'});
+      popupField('مخاطب دستیار','assistantContactId',choices,existing.contactId??'');
       token=field('کلید دسترسی دستیار','assistantToken','text');
       token.readOnly=true;token.dir='ltr';token.parentElement.hidden=true;
       token.onclick=()=>token.select();
@@ -135,6 +143,7 @@ export function createRoleManagementModule({
           const updated=await assistantRequest(projectId,'PUT',{
             active:data.get('enabled')==='yes',durationDays:Number(duration.value),rotate:data.has('rotate'),
             permissions:normalizePermissions(permissionValues,registry),
+            contactId:data.get('assistantContactId')||null,
           });
           if(!updated.token){close();return;}
           token.parentElement.hidden=false;

@@ -100,8 +100,11 @@ function reportWork(nodes,recordId){
 }
 
 function isReportAssignee(row,work){
-  if(!work.assigneeContactId || !row.phone)return false;
+  if(!work.assigneeContactId)return false;
   const id=String(work.assigneeContactId);
+  if(row.assistantAccountId)return row.assistantContactId===id &&
+    (row.payload.contacts||[]).some(contact=>contact && !contact.trashed && String(contact.id)===id);
+  if(!row.phone)return false;
   return (row.payload.contacts||[]).some(contact=>!contact.trashed && String(contact.id)===id
     && (contact.phones||[contact.phone]).includes(row.phone))
     || (row.payload.projectMembers||[]).some(member=>member.status==='active' && member.mobile===row.phone
