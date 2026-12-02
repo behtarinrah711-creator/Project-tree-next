@@ -418,10 +418,37 @@ export function projectWithPlannedSchedule(project){
 
 export function projectInterruptionForecast(project){
   const segments = new Map();
-  return {project:rescheduleAutomaticTasks(project, null, segments),segments};
+  const starts = new Map();
+  return {project:rescheduleAutomaticTasks(project, null, segments, starts),segments,starts};
 }
 
-export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null){
+export function interruptionImpact(beforeProject,afterProject,itemId){
+  const before=projectInterruptionForecast(beforeProject).project;
+  const after=projectInterruptionForecast(afterProject).project;
+  const previous=projectScheduleAnalysis(before),current=projectScheduleAnalysis(after);
+  const oldRows=new Map(flattenDependencyCandidates(before.tasks).map(row=>[row.id,row]));
+  const newRows=new Map(flattenDependencyCandidates(after.tasks).map(row=>[row.id,row]));
+  const dateFields=row=>row?{scheduleStart:row.item.scheduleStart,scheduleEnd:row.item.scheduleEnd}:null;
+  const id=String(itemId);
+  const affected=[...newRows].filter(([key,row])=>row.kind==='workTask' && key!==id && oldRows.has(key) &&
+    (row.item.scheduleStart!==oldRows.get(key).item.scheduleStart || row.item.scheduleEnd!==oldRows.get(key).item.scheduleEnd))
+    .map(([,row])=>row.title);
+  return {before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
+    float:previous.rows.get(id)?.totalFloat??null,afterFloat:current.rows.get(id)?.totalFloat??null,
+    projectDelay:Number.isFinite(previous.calculatedFinish) && Number.isFinite(current.calculatedFinish)
+      ? Math.max(0,current.calculatedFinish-previous.calculatedFinish):null};
+}
+
+export function projectWithInterruptionEntity(project,ref,entity){
+  const replace=nodes=>(nodes||[]).map(node=>{
+    if(ref.kind==='work' && String(node.id)===String(ref.id))return entity;
+    return {...node,...(node.subtasks?{subtasks:replace(node.subtasks)}:{}),
+      ...(node.workTasks?{workTasks:node.workTasks.map(task=>String(task.id)===String(ref.id)?entity:task)}:{})};
+  });
+  return {...project,tasks:replace(project.tasks)};
+}
+
+export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null, interruptionStarts = null){
   const rows=flattenDependencyCandidates(project?.tasks);
   if(!forecast && !rows.some(row=>row.kind==='workTask' && row.item.scheduleMode==='auto'))return project;
   const byId=new Map(rows.map(row=>[row.id,row]));
@@ -438,12 +465,29 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const childRanges=item.subworkChildren.map(child=>resolve(String(child.id)));
       range=childRanges.every(Boolean)?{start:Math.min(...childRanges.map(value=>value.start)),end:Math.max(...childRanges.map(value=>value.end))}:null;
     }else if(kind==='workTask'){
-      const duration=item.scheduleDuration;
+      const nominal=scheduleRangeOf({...item,kind:'workTask'});
+      const revised=forecast?item.updatedSchedule:null;
+      const duration=revised?.duration || (forecast && nominal?nominal.end-nominal.start+1:item.scheduleDuration);
       const automatic=item.scheduleMode==='auto' && Number.isInteger(duration) && duration>0
         && !item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
-      const nominal=scheduleRangeOf({...item,kind:'workTask'});
-      const bound=automatic && (!forecast || !item.actualStart)?requiredScheduleStart(item,duration,resolve):null;
-      const start=forecast && nominal && bound!==null?Math.max(nominal.start,bound):bound;
+      const ongoing=!item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
+      const links=forecast && ongoing && !item.actualStart?dependencyRows(item):[];
+      const movedPredecessor=links.some(link=>{
+        const current=resolve(link.predecessorId);
+        const source=byId.get(link.predecessorId);
+        const original=source?scheduleRangeOf({...source.item,kind:source.kind}):null;
+        return current && original && (current.start!==original.start || current.end!==original.end);
+      });
+      const bound=forecast
+        ? (Number.isInteger(duration) && duration>0 && (movedPredecessor || revised && automatic)
+          ? requiredScheduleStart(item,duration,resolve):null)
+        : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
+          ? requiredScheduleStart(item,duration,resolve):null;
+      const editedStart=jalaliDayNumber(revised?.start);
+      const floor=editedStart??nominal?.start;
+      const start=forecast
+        ? (bound!==null?Math.max(floor??bound,bound):editedStart??(revised?nominal?.start??null:null))
+        : bound;
       if(start!==null){
         const end=start+duration-1;
         range={start,end};
@@ -454,9 +498,10 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         if(item.scheduleStart || item.scheduleEnd)changes.set(id,{scheduleStart:'',scheduleEnd:''});
       }else range=nominal;
       if(forecast && range){
-        const {segments}=plannedPauseProjection(item,range,resolve,{includeExecutionStops:true});
+        const {segments,windows}=plannedPauseProjection(item,range,resolve,{includeExecutionStops:true,remainingDuration:revised?.remainingDuration});
         forecast.set(id,segments);
-        range={start:range.start,end:segments.at(-1).end};
+        if(windows.size)interruptionStarts?.set(id,range.start);
+        range={start:segments[0].start,end:segments.at(-1).end};
         if(!nominal || range.start!==nominal.start || range.end!==nominal.end){
           changes.set(id,{scheduleStart:scheduleDate(range.start),scheduleEnd:scheduleDate(range.end)});
         }
@@ -494,7 +539,7 @@ export function resumeDayFromPredecessor(range,lagDays=0,type='FS',duration=1){
   return range.start+dependencyOffset({type,lagDays},range.end-range.start+1,duration);
 }
 
-export function plannedPauseProjection(item,range,lookup,{includeExecutionStops=false}={}){
+export function plannedPauseProjection(item,range,lookup,{includeExecutionStops=false,remainingDuration}={}){
   const segments=[], windows=new Map();
   if(!range)return {segments,windows};
   const pauses=(item.executionHistory||[])
@@ -507,7 +552,8 @@ export function plannedPauseProjection(item,range,lookup,{includeExecutionStops=
     if(stop===null || stop<start || stop>end)continue;
     const predecessor=pause.resumePredecessorId?lookup(pause.resumePredecessorId):null;
     const plannedResume=jalaliDayNumber(pause.resumeOn);
-    const remaining=pause.resumeDurationDays??end-stop+1;
+    const override=pause===pauses.at(-1)?remainingDuration:undefined;
+    const remaining=override??(pause.resumeDurationOverride===false?null:pause.resumeDurationDays)??end-stop+1;
     const bound=resumeDayFromPredecessor(predecessor,pause.resumeLagDays,pause.resumeRelationType,remaining);
     const resume=jalaliDayNumber(pause.resumedOn)
       ?? (pause.resumeMode==='auto'
