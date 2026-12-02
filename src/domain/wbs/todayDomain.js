@@ -1,3 +1,4 @@
+import { projectInterruptionForecast } from './scheduling.js';
 import { jalaliToGregorian } from '../../ui/jalali.js';
 import { activeWorkTasks } from './workTaskModel.js';
 import { isWork, canHoldWorkTasks } from './normalize.js';
@@ -95,6 +96,7 @@ export function remainingLabel(entity, today){
 
 export function collectTodayItems(project, today = tehranTodayJalali(), {includeApproved=false}={}){
   const result = [];
+  const forecast=projectInterruptionForecast(project);
   const walk = (nodes, ancestors = []) => (nodes || []).forEach(node => {
     if(!node || node.trashed) return;
     const title = node.text || node.title || '';
@@ -120,7 +122,7 @@ export function collectTodayItems(project, today = tehranTodayJalali(), {include
     }
     walk(node.subtasks, [...ancestors, title]);
   });
-  walk(project?.tasks || []);
+  walk(forecast.project?.tasks || []);
   return result;
 }
 
