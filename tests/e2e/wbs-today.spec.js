@@ -186,6 +186,12 @@ for(const [tab,id] of [['امروز','midnight-work'],['عقب‌افتاده','
 }
 
 test('stop is a separate card action and its form replaces the daily report',async({page})=>{
+  await page.locator('#bottomPlanningBtn').click();
+  await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+  await page.getByRole('button',{name:'ثبت بیس‌لاین',exact:true}).click();
+  await expect(page.locator('.wbs-gantt-baseline-bar').first()).toBeVisible();
+  await page.locator('#bottomExecutionBtn').click();
+  await page.locator('.wbs-tab[aria-label="کارها"]').click();
   const list=page.locator('.wbs-today-frame[data-view="today"]');
   const card=list.locator('.today-task-card[data-entity-id="today-task"]');
   const sheet=page.locator('#wbsSheetOverlay');
