@@ -144,3 +144,18 @@ test('assistant planning edits persist an explicit project follow-up contact',()
   assert.throws(()=>change(['removed']),/invalid_assistant_assignee/);
   assert.throws(()=>change(['external']),/invalid_assistant_assignee/);
 });
+
+test('assistant assigns work, contract and finance reviewers and respects pending approvals',()=>{
+  const project={contacts:[{id:'p'}],tasks:[{id:'stage',kind:'work',workTasks:[{id:'w'}]}]};
+  const input={items:[{action:'edit',id:'w',executionApproverContactIds:['p'],
+    contractApproverContactIds:['p'],financeContactIds:['p']}]};
+  const task=appendAssistantPlan(project,input).project.tasks[0].workTasks[0];
+  assert.equal(task.approvalContactId,'p');
+  assert.deepEqual(task.contractApproverContactIds,['p']);
+  assert.deepEqual(task.financeContactIds,['p']);
+  project.tasks[0].workTasks[0].completionState='pending_approval';
+  assert.throws(()=>appendAssistantPlan(project,input),{statusCode:409});
+  delete project.tasks[0].workTasks[0].completionState;
+  project.contracts=[{id:'c',workTaskId:'w',approvalStatus:'pending'}];
+  assert.throws(()=>appendAssistantPlan(project,input),{statusCode:409});
+});
