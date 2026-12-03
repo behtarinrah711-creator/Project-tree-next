@@ -257,7 +257,7 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
     Array.isArray(current?.tasks)?current.tasks:[],
     Array.isArray(incoming?.tasks)?incoming.tasks:[],
     canDeleteProjectTasks(permissions),
-    ['edit','create','full'].includes(modules['planning:tree']),
+    allowBaseline || ['edit','create','full'].includes(modules['planning:tree']),
     allowBaseline,
   );
   return {

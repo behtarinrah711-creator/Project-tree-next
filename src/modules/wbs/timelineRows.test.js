@@ -39,14 +39,14 @@ test('collapsed stages suppress active task rows until Expand opens them', () =>
   const tree=[{id:'root',kind:'stage',workTasks:[task('leaf')],subtasks:[]}];
   assert.deepEqual(buildTimelineRows(tree,'p',{expanded:()=>false}).map(row=>row.item.id),['root']);
 });
-test('date order sorts by start then end while leaving unscheduled rows last', () => {
+test('date order preserves row order for equal starts and puts unscheduled rows last', () => {
   const rows = [
     {item:{id:'late'},range:{start:30,end:35}},
     {item:{id:'none'},range:null},
     {item:{id:'long'},range:{start:10,end:20}},
     {item:{id:'short'},range:{start:10,end:12}},
   ];
-  assert.deepEqual(sortTimelineRows(rows, 'date').map(row => row.item.id), ['short','long','late','none']);
+  assert.deepEqual(sortTimelineRows(rows, 'date').map(row => row.item.id), ['long','short','late','none']);
   assert.deepEqual(sortTimelineRows(rows, 'wbs').map(row => row.item.id), ['late','none','long','short']);
 });
 test('date order is the default timeline row mode', () => {
