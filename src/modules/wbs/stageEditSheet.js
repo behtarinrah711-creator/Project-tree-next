@@ -84,7 +84,7 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
           swatch.title=name;
           swatch.setAttribute('aria-label',name);
           swatch.setAttribute('aria-pressed',String(color===ganttColor));
-          swatch.style.backgroundColor=color || '#cfcdcb';
+          swatch.dataset.ganttColor=color;
           swatch.onclick=()=>{
             palette.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
             swatch.setAttribute('aria-pressed','true');

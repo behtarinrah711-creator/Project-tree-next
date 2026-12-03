@@ -405,3 +405,23 @@ body:has(.wbs-home-root){background:#fff;}
 .wbs-stage-gantt-colors{display:grid;grid-template-columns:repeat(auto-fit,minmax(32px,1fr));gap:7px;width:100%;}
 .wbs-stage-gantt-colors button{width:32px;height:32px;border:1px solid #0003;border-radius:4px;}
 .wbs-stage-gantt-colors button[aria-pressed="true"]{outline:2px solid var(--primary);outline-offset:1px;}
+.wbs-stage-gantt-colors button[data-gantt-color=""]{background-color:#cfcdcb;}
+.wbs-stage-gantt-colors button[data-gantt-color="#add8f5"]{background-color:#add8f5;}
+.wbs-stage-gantt-colors button[data-gantt-color="#fff0a3"]{background-color:#fff0a3;}
+.wbs-stage-gantt-colors button[data-gantt-color="#f4b2ad"]{background-color:#f4b2ad;}
+.wbs-stage-gantt-colors button[data-gantt-color="#d4c2ed"]{background-color:#d4c2ed;}
+.wbs-stage-gantt-colors button[data-gantt-color="#ffd3aa"]{background-color:#ffd3aa;}
+.wbs-stage-gantt-colors button[data-gantt-color="#f3bedc"]{background-color:#f3bedc;}
+.wbs-stage-gantt-colors button[data-gantt-color="#b9c3f5"]{background-color:#b9c3f5;}
+.wbs-stage-gantt-colors button[data-gantt-color="#f4ce79"]{background-color:#f4ce79;}
+.wbs-stage-gantt-colors button[data-gantt-color="#e8a4b9"]{background-color:#e8a4b9;}
+.wbs-stage-gantt-colors button[data-gantt-color="#cceaf7"]{background-color:#cceaf7;}
+.wbs-stage-gantt-colors button[data-gantt-color="#c2a8e3"]{background-color:#c2a8e3;}
+.wbs-stage-gantt-colors button[data-gantt-color="#e7d4be"]{background-color:#e7d4be;}
+.wbs-stage-gantt-colors button[data-gantt-color="#ffd8d5"]{background-color:#ffd8d5;}
+.wbs-stage-gantt-colors button[data-gantt-color="#a8bbd4"]{background-color:#a8bbd4;}
+.wbs-stage-gantt-colors button[data-gantt-color="#f9e3b2"]{background-color:#f9e3b2;}
+.wbs-stage-gantt-colors button[data-gantt-color="#dfaee3"]{background-color:#dfaee3;}
+.wbs-stage-gantt-colors button[data-gantt-color="#a8aef0"]{background-color:#a8aef0;}
+.wbs-stage-gantt-colors button[data-gantt-color="#d8b6a4"]{background-color:#d8b6a4;}
+.wbs-stage-gantt-colors button[data-gantt-color="#f8dbec"]{background-color:#f8dbec;}
