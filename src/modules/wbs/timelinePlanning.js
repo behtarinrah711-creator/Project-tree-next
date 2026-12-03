@@ -3,6 +3,7 @@ import { canChainTask, previewTimelineChain, saveTimelineChain } from '../../dom
 import { scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { toEnglishDigits, toPersianDigits } from '../../ui/digits.js';
+import { bindRowDrag } from './wbsDrag.js';
 import { fieldRow, openWbsSheet } from './wbsSheet.js';
 
 function control(label, action){
@@ -14,6 +15,32 @@ function control(label, action){
   return button;
 }
 
+const actionIcons = {
+  order:'M120-720h720v80H120zm120 200h600v80H240zm120 200h480v80H360z',
+  done:'m382-220-220-220 57-57 163 163 359-359 57 57z',
+  link:'M440-280H280a200 200 0 0 1 0-400h160v80H280a120 120 0 0 0 0 240h160zm-120-160v-80h320v80zm200 160v-80h160a120 120 0 0 0 0-240H520v-80h160a200 200 0 0 1 0 400z',
+  cancel:'m256-199-57-57 224-224-224-224 57-57 224 224 224-224 57 57-224 224 224 224-57 57-224-224z',
+  all:'M120-120v-720h720v720zm80-80h560v-560H200zm230-100 270-270-57-57-213 213-113-113-57 57z',
+  preview:'M160-120v-720h640v720zm80-80h480v-560H240zm80-120v-80h320v80zm0-160v-80h320v80z',
+};
+
+function actionButton(label, icon, action){
+  const button = control('',action);
+  button.className = 'wbs-gantt-header-tool wbs-gantt-planning-action';
+  button.innerHTML = `<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="${actionIcons[icon]}"/></svg><span></span>`;
+  button.lastElementChild.textContent = label;
+  return button;
+}
+
+export function timelineGrip(label){
+  const grip = document.createElement('button');
+  grip.type = 'button';
+  grip.className = 'wbs-grip wbs-gantt-grip';
+  grip.textContent = '⠿';
+  grip.setAttribute('aria-label','جابه‌جایی '+label);
+  return grip;
+}
+
 function openChainPreview(projectId, items, onSaved){
   const drafts = items.map(item => {
     const range = scheduleRangeOf(item);
@@ -22,7 +49,7 @@ function openChainPreview(projectId, items, onSaved){
   });
   let start = items[0].scheduleStart || '';
   let refresh;
-  openWbsSheet({
+  const sheet = openWbsSheet({
     title:'اجرای پشت‌سرهم',
     saveLabel:'ثبت پیش‌نیاز',
     autoFocus:false,
@@ -32,7 +59,10 @@ function openChainPreview(projectId, items, onSaved){
         refresh();
       }));
       root.append(fieldRow('شروع کار اول',date));
-      const ranges = items.map((item,index) => {
+      const list = document.createElement('div');
+      list.className = 'wbs-chain-preview-list';
+      root.append(list);
+      const ranges = new Map(items.map((item,index) => {
         const draft = drafts[index];
         const duration = control('',() => openNumpadGeneric(String(draft.duration), raw => {
           const value = Number(toEnglishDigits(String(raw)));
@@ -41,9 +71,23 @@ function openChainPreview(projectId, items, onSaved){
           refresh();
         },{suffix:' روز',maxLen:5}));
         const range = document.createElement('div');
-        root.append(fieldRow(item.title,duration),range);
-        return {duration,range};
-      });
+        const row = document.createElement('div');
+        row.className = 'wbs-chain-preview-row';
+        const content = document.createElement('div');
+        content.append(fieldRow(item.title,duration),range);
+        row.append(content,timelineGrip(item.title));
+        list.append(row);
+        bindRowDrag(row,{
+          id:draft.id,
+          directSiblings:() => [...list.children],
+          onReorder(ids){
+            drafts.splice(0,drafts.length,...ids.map(id => ranges.get(id).draft));
+            ids.forEach(id => list.append(ranges.get(id).row));
+            refresh();
+          },
+        });
+        return [draft.id,{duration,range,row,draft}];
+      }));
       const status = document.createElement('p');
       status.className = 'wbs-sheet-hint';
       status.setAttribute('role','status');
@@ -53,8 +97,9 @@ function openChainPreview(projectId, items, onSaved){
         date.textContent = start ? toPersianDigits(start) : 'انتخاب تاریخ';
         const project = projectRepository.find(projectId);
         const preview = project ? previewTimelineChain(project,drafts,start) : {error:'پروژه در دسترس نیست.'};
-        ranges.forEach(({duration,range},index) => {
-          duration.textContent = toPersianDigits(drafts[index].duration)+' روز';
+        drafts.forEach((draft,index) => {
+          const {duration,range} = ranges.get(draft.id);
+          duration.textContent = toPersianDigits(draft.duration)+' روز';
           const item = preview.items?.[index];
           range.textContent = item ? toPersianDigits(item.scheduleStart)+' تا '+toPersianDigits(item.scheduleEnd) : '';
         });
@@ -72,15 +117,16 @@ function openChainPreview(projectId, items, onSaved){
       return true;
     },
   });
+  sheet.classList.add('wbs-chain-preview-overlay');
 }
 
 export function mountTimelinePlanning({toolbar,gantt,projectId,entries,mode,setMode,onSaved}){
   const actions = document.createElement('div');
-  actions.className = 'wbs-gantt-planning-actions today-task-secondary';
+  actions.className = 'wbs-gantt-planning-actions';
   toolbar.parentElement.insertBefore(actions,gantt);
   actions.append(
-    control(mode === 'order' ? 'پایان چیدن ترتیب' : 'چیدن ترتیب',() => setMode(mode === 'order' ? '' : 'order')),
-    control(mode === 'chain' ? 'لغو انتخاب' : 'اتصال کارها',() => setMode(mode === 'chain' ? '' : 'chain')),
+    actionButton(mode === 'order' ? 'پایان چیدن' : 'چیدن ترتیب',mode === 'order' ? 'done' : 'order',() => setMode(mode === 'order' ? '' : 'order')),
+    actionButton(mode === 'chain' ? 'لغو انتخاب' : 'اتصال کارها',mode === 'chain' ? 'cancel' : 'link',() => setMode(mode === 'chain' ? '' : 'chain')),
   );
   if(mode !== 'chain') return;
   const rows = [...gantt.querySelectorAll('.wbs-gantt-name')];
@@ -94,17 +140,17 @@ export function mountTimelinePlanning({toolbar,gantt,projectId,entries,mode,setM
     rows[index].prepend(checkbox);
     return [{checkbox,task}];
   });
-  const all = control('انتخاب همه',() => {
+  const all = actionButton('انتخاب همه','all',() => {
     const checked = !selected.every(row => row.checkbox.checked);
     selected.forEach(row => {row.checkbox.checked = checked;});
     paint();
   });
-  const preview = control('پیش‌نمایش اتصال',() => {
+  const preview = actionButton('پیش‌نمایش اتصال','preview',() => {
     openChainPreview(projectId,selected.filter(row => row.checkbox.checked).map(row => row.task),onSaved);
   });
   function paint(){
     const count = selected.filter(row => row.checkbox.checked).length;
-    all.textContent = count && count === selected.length ? 'لغو انتخاب همه' : 'انتخاب همه';
+    all.lastElementChild.textContent = count && count === selected.length ? 'لغو انتخاب همه' : 'انتخاب همه';
     all.disabled = !selected.length;
     preview.disabled = count < 2;
   }
