@@ -195,3 +195,19 @@ test('assistant creates multiple work tasks beneath a single base section',()=>{
   ]);
   assert.equal(section.workTasks[1].scheduleStart,'');
 });
+
+test('assistant creates and removes stages and work at supported depths in every tree mode',()=>{
+  for(const [stageMode,depth] of [['base',0],['none',2],['single',3],['multiple',4]]){
+    const stages=Array.from({length:depth},(_,index)=>({
+      key:'stage'+index,kind:'stage',title:'مرحله '+index,...(index?{parent:'stage'+(index-1)}:{}),
+    }));
+    const created=appendAssistantPlan({settings:{stageMode},tasks:[]},{items:[
+      ...stages,{key:'work',kind:'work',title:'کار',...(depth?{parent:'stage'+(depth-1)}:{})},
+    ]});
+    const work=created.added.at(-1);
+    const removed=appendAssistantPlan(created.project,{items:[{action:'delete',id:work.id}]});
+    assert.equal(removed.added[0].deleted,true);
+    const root=appendAssistantPlan(removed.project,{items:[{action:'delete',id:created.project.tasks[0].id}]});
+    assert.equal(root.project.tasks[0].trashed,true);
+  }
+});
