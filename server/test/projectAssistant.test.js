@@ -181,3 +181,33 @@ test('schedules existing work in place and rejects cycles',()=>{
     {action:'edit',id:'a',dependencies:[link('c')]},
   ]}),/invalid_assistant_dependency/);
 });
+
+test('assistant creates multiple work tasks beneath a single base section',()=>{
+  const result=appendAssistantPlan({settings:{stageMode:'base'},tasks:[]},{items:[
+    {key:'interior',kind:'work',section:true,title:'داخلی'},
+    {key:'one',kind:'work',workParent:'interior',title:'کناف',start:'1405/09/14',duration:5},
+    {key:'two',kind:'work',workParent:'interior',title:'گچ‌کاری'},
+  ]});
+  const [section]=result.project.tasks;
+  assert.equal(result.project.tasks.length,1);
+  assert.deepEqual(section.workTasks.map(work=>[work.title,work.workId]),[
+    ['کناف',section.id],['گچ‌کاری',section.id],
+  ]);
+  assert.equal(section.workTasks[1].scheduleStart,'');
+});
+
+test('assistant creates and removes stages and work at supported depths in every tree mode',()=>{
+  for(const [stageMode,depth] of [['base',0],['none',2],['single',3],['multiple',4]]){
+    const stages=Array.from({length:depth},(_,index)=>({
+      key:'stage'+index,kind:'stage',title:'مرحله '+index,...(index?{parent:'stage'+(index-1)}:{}),
+    }));
+    const created=appendAssistantPlan({settings:{stageMode},tasks:[]},{items:[
+      ...stages,{key:'work',kind:'work',title:'کار',...(depth?{parent:'stage'+(depth-1)}:{})},
+    ]});
+    const work=created.added.at(-1);
+    const removed=appendAssistantPlan(created.project,{items:[{action:'delete',id:work.id}]});
+    assert.equal(removed.added[0].deleted,true);
+    const root=appendAssistantPlan(removed.project,{items:[{action:'delete',id:created.project.tasks[0].id}]});
+    assert.equal(root.project.tasks[0].trashed,true);
+  }
+});
