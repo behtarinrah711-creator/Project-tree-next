@@ -42,7 +42,7 @@ export function buildTimelineRows(items, projectId, {
   const visit = (nodes, depth = 0, visibleDepth = 0, rootId = null, rootColor = '') => (nodes || []).filter(node => node && !node.trashed).forEach(item => {
     const branchRootId = rootId || item.id;
     const kind = isStage(item) ? 'stage' : 'work';
-    const branchColor = rootId === null && kind === 'stage' ? stageGanttColor(item.ganttColor) : rootColor;
+    const branchColor = rootId === null ? stageGanttColor(item.ganttColor) : rootColor;
     const tasks = activeWorkTasks(item);
     const hasDirectSubwork = kind === 'work' && tasks.some(task => task.isSubwork && !task.parentTaskId);
     const parentKind=hasDirectSubwork && showWorkParents?'workTask':kind;
