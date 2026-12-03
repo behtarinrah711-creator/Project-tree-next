@@ -72,7 +72,8 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       root.appendChild(fieldRow('توضیح اختیاری',description));
       root.classList.add('wbs-stage-edit-body');
       const project=projectRepository.find(projectId);
-      if(stage.kind==='stage' && project?.tasks?.some(item=>item.id===stage.id)){
+      const isRoot=project?.tasks?.some(item=>item.id===stage.id);
+      if(isRoot){
         ganttColor=stageGanttColor(stage.ganttColor);
         const palette=document.createElement('div');
         palette.className='wbs-stage-gantt-colors';
@@ -93,6 +94,8 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
           palette.append(swatch);
         }
         root.append(fieldRow('رنگ نوار گانت',palette));
+      }
+      if(isRoot && stage.kind==='stage'){
         const section=document.createElement('section');
         const heading=document.createElement('h3');
         heading.className='wbs-task-form-section';heading.textContent='نقاط عطف';

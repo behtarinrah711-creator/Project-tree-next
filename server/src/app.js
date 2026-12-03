@@ -5,7 +5,7 @@ import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../..
 import {isDeepStrictEqual} from 'node:util';
 import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {findInTree,isStage} from '../../src/domain/wbs/normalize.js';
+import {findInTree} from '../../src/domain/wbs/normalize.js';
 import {stageGanttColor} from '../../src/domain/wbs/stageGanttColors.js';
 import {configuredContractReviewers, contractRevisionContent, routeCompletedContract} from '../../src/domain/contractApproval.js';
 import {createContractHandoffHandler} from './contractHandoff.js';
@@ -131,7 +131,7 @@ function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,
     return {
       ...current,
       ...incoming,
-      ...(Object.hasOwn(incoming,'ganttColor') && {ganttColor:allowStageColor && isStage(current)
+      ...(Object.hasOwn(incoming,'ganttColor') && {ganttColor:allowStageColor
         ? stageGanttColor(incoming.ganttColor) : current.ganttColor}),
       ...(!allowOrder && Object.hasOwn(incoming,'sortOrder') && {sortOrder:current.sortOrder}),
       ...(!allowBaseline && (Object.hasOwn(incoming,'baselineStart') || Object.hasOwn(incoming,'baselineEnd'))
@@ -143,7 +143,7 @@ function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,
   const added=[...incomingById.values()].map(item=>{
     if(!Object.hasOwn(item,'ganttColor'))return item;
     const {ganttColor,...rest}=item;
-    return allowStageColor && isStage(item)?{...rest,ganttColor:stageGanttColor(ganttColor)}:rest;
+    return allowStageColor?{...rest,ganttColor:stageGanttColor(ganttColor)}:rest;
   });
   const combined=[...merged,...added];
   if(!allowOrder)return combined;

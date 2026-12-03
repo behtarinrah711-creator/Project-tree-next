@@ -129,7 +129,7 @@ test('only work with active subwork is replaced by its subwork rows',()=>{
 });
 
 test('filtered descendants and work tasks inherit the root stage color',()=>{
-  const items=[{id:'root',kind:'stage',ganttColor:'#add8f5',subtasks:[
+  const items=[{id:'root',kind:'work',ganttColor:'#add8f5',subtasks:[
     {id:'inner',kind:'stage',ganttColor:'#f4b2ad',subtasks:[
       {id:'work',kind:'work',workTasks:[{id:'task',title:'Task'}]},
     ]},
