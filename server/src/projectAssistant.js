@@ -1,6 +1,6 @@
 import {canHoldWorkTasks} from '../../src/domain/wbs/normalize.js';
 import {executionFollowUpIds,executionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
-import {canDeleteTask,breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
+import {canDeleteTask,breaksActiveWorkContract,hasWorkTaskContract} from '../../src/domain/deleteGuard.js';
 import {canDeletePermission,canWritePermission} from '../../src/modules/roleManagement/permissionState.js';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {authenticate, bearerToken, hashToken} from './auth.js';
@@ -50,8 +50,11 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
   for(const item of input.items){
     if(item?.action==='delete'){
       const record=flattenDependencyCandidates(next.tasks).find(row=>row.id===item.id);
-      if(!record || record.kind==='workTask')fail('invalid_assistant_delete');
-      if(!canDeleteTask([next],record.id).ok)fail('assistant_delete_blocked',409);
+      if(!record)fail('invalid_assistant_delete');
+      if(record.kind==='workTask'){
+        if(record.item.subworkChildren?.length || hasWorkTaskContract(next,record.workId,record.id))
+          fail('assistant_delete_blocked',409);
+      }else if(!canDeleteTask([next],record.id).ok)fail('assistant_delete_blocked',409);
       Object.assign(record.item,{trashed:true,deletedAt:now,deletedType:'task',updatedAt:now});
       record.item.formHistory=[...(record.item.formHistory||[]),{
         id:id(),action:'work_form_deleted',at:now,actor,reason:'حذف توسط دستیار',
@@ -136,7 +139,8 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     const holder=item.workParent?resolve(item.workParent):null;
     const section=item.section===true;
     if((item.workParent && (item.parent || item.kind!=='work' || section ||
-      !holder || holder.kind==='workTask' || !canHoldWorkTasks(holder.item))) ||
+      !holder || holder.kind==='workTask' || !canHoldWorkTasks(holder.item) ||
+      (holder.kind==='stage' && !stageAddKinds(next,holder.id,{strict:true}).includes('work')))) ||
       (section && (item.kind!=='work' || stageModeOf(next)!=='base' || item.parent)))
       fail('invalid_assistant_parent');
     const parent=item.parent?resolve(item.parent):null;
@@ -151,7 +155,7 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
       const mode=item.mode??'manual';
       const links=item.dependencies??[];
       const duration=item.duration;
-      const unscheduled=holder && mode==='manual' && duration===undefined && item.start===undefined && !links.length;
+      const unscheduled=mode==='manual' && duration===undefined && item.start===undefined && !links.length;
       if(!['manual','auto'].includes(mode) || (!unscheduled && (!Number.isSafeInteger(duration) || duration<1 || duration>3650)) ||
         !Array.isArray(links) || links.length>20)fail('invalid_assistant_schedule');
       const dependencies=resolveDependencies(links,resolve);
