@@ -181,3 +181,17 @@ test('schedules existing work in place and rejects cycles',()=>{
     {action:'edit',id:'a',dependencies:[link('c')]},
   ]}),/invalid_assistant_dependency/);
 });
+
+test('assistant creates multiple work tasks beneath a single base section',()=>{
+  const result=appendAssistantPlan({settings:{stageMode:'base'},tasks:[]},{items:[
+    {key:'interior',kind:'work',section:true,title:'داخلی'},
+    {key:'one',kind:'work',workParent:'interior',title:'کناف',start:'1405/09/14',duration:5},
+    {key:'two',kind:'work',workParent:'interior',title:'گچ‌کاری'},
+  ]});
+  const [section]=result.project.tasks;
+  assert.equal(result.project.tasks.length,1);
+  assert.deepEqual(section.workTasks.map(work=>[work.title,work.workId]),[
+    ['کناف',section.id],['گچ‌کاری',section.id],
+  ]);
+  assert.equal(section.workTasks[1].scheduleStart,'');
+});
