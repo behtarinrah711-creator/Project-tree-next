@@ -536,3 +536,16 @@ button.today-table-progress { cursor: pointer; }
 .today-stop-timeline-boundaries { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 5px; margin-block-start: 4px; font-size: 10px; }
 .today-stop-timeline-boundaries span { white-space: nowrap; }
 .today-stop-timeline-boundaries .is-unallowed { color: #aa2424; }
+.execution-branch-filter-row{
+  direction:rtl;display:flex;align-items:center;padding-inline-start:14px;
+  background:#f3f3f4;border-radius:12px;
+}
+.execution-branch-filter-row.is-all{background:#e6e6e8;}
+.execution-branch-filter-row .execution-branch-filter-choice{background:transparent;flex:1;min-width:0;}
+.execution-branch-filter-row input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--primary,#101269);}
+.execution-branch-footer{flex:none;padding:12px 16px max(12px,env(safe-area-inset-bottom));background:#f5f5f6;}
+.execution-branch-apply{
+  width:100%;min-height:48px;border:0;border-radius:12px;
+  background:var(--primary,#101269);color:white;font:inherit;font-weight:700;
+}
+.execution-branch-apply:disabled{opacity:.5;}

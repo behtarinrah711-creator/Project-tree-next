@@ -3,7 +3,7 @@ import {executionApproverIds} from "../../domain/wbs/workTaskModel.js";
 import {INTERRUPTION_ELIGIBILITY,interruptionTimeline,openExecutionInterruption} from "./executionInterruption.js";
 import {openSearchPicker} from '../../ui/searchPickerAdapter.js';
 import {openNumpadGeneric} from '../../ui/numpad.js';
-import {executionFilterTree,openExecutionBranchFilter} from './executionBranchFilter.js';
+import {executionFilterTree,openExecutionBranchFilter,selectedWbsBranches} from './executionBranchFilter.js';
 import {canDeletePlanning,canWritePlanning,planningAccessLevel} from '../roleManagement/planningAccess.js';
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {openStageEditSheet} from './stageEditSheet.js';
@@ -925,10 +925,9 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     :shopping || standalone ? all.filter(item=>item.mode===selectedMode)
     :itemsForMode(project,activeMode,today);
   const tree=executionFilterTree(project,today,all);
-  const findBranch=node=>node.id===filters.branch?node:node.children.map(findBranch).find(Boolean);
-  const selectedBranch=filters.branch?findBranch(tree):null;
-  if(selectedBranch){
-    const keys=new Set(selectedBranch.keys);
+  const selectedBranches=selectedWbsBranches(tree,filters.branch).map(({node})=>node);
+  if(selectedBranches.length){
+    const keys=new Set(selectedBranches.flatMap(node=>node.keys));
     items=items.filter(item=>keys.has(executionWorkKey(item)));
   }
   const statusAndBranchItems=items;
@@ -965,11 +964,11 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   const filter=documentRef.createElement('button');
   filter.type='button';
   filter.className='wbs-tree-mode-tab today-task-filter';
-  filter.textContent=selectedBranch?.title || 'همه مراحل';
-  if(selectedBranch){
+  filter.textContent=selectedBranches.map(node=>node.title).join('، ') || 'همه مراحل';
+  if(selectedBranches.length){
     filter.classList.add('active');
   }
-  filter.onclick=()=>openExecutionBranchFilter(project,tree,id=>{filters.branch=id;onChanged?.();},selectedBranch);
+  filter.onclick=()=>openExecutionBranchFilter(project,tree,id=>{filters.branch=id;onChanged?.();},null,{selectedIds:selectedBranches.map(node=>node.id)});
   const showCalendar=options=>openExecutionCalendar(projectRepository.find(project.id)||project,
     (source,item,day,selection)=>shopping?shopping.renderCard(documentRef,source,item,day,onChanged)
       :renderTodaySummary(documentRef,source,item,day,onChanged,()=>showCalendar(selection)),{...options,collect});
@@ -994,7 +993,7 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     tag.onclick=()=>{clear();onChanged?.();};
     tools.append(tag);
   };
-  if(selectedBranch)appendTag(selectedBranch.children.length?'مرحله':'کار',selectedBranch.title,()=>{filters.branch='';});
+  for(const node of selectedBranches)appendTag(node.children.length?'مرحله':'کار',node.title,()=>{filters.branch=selectedBranches.filter(item=>item!==node).map(item=>item.id);});
   for(const [key,label] of executionFilterFields){
     const id=filters.details[key];
     if(!id)continue;

@@ -1,3 +1,4 @@
+import { stageGanttColors, stageGanttColor } from '../../domain/wbs/stageGanttColors.js';
 import { openStageMilestoneSheet, workMilestoneField } from './stageMilestoneSheet.js';
 import { stageMilestones } from '../../domain/wbs/stageMilestones.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
@@ -49,6 +50,7 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
   let titleEditor;
   let saving=false;
   let milestoneField;
+  let ganttColor;
   const overlay=openWbsSheet({
     title:'مرحله:',presentation:'stage-create',autoFocus:false,readOnly,
     body(root){
@@ -71,6 +73,26 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       root.classList.add('wbs-stage-edit-body');
       const project=projectRepository.find(projectId);
       if(stage.kind==='stage' && project?.tasks?.some(item=>item.id===stage.id)){
+        ganttColor=stageGanttColor(stage.ganttColor);
+        const palette=document.createElement('div');
+        palette.className='wbs-stage-gantt-colors';
+        palette.setAttribute('role','group');
+        palette.setAttribute('aria-label','رنگ نوار گانت');
+        for(const [name,color] of stageGanttColors){
+          const swatch=document.createElement('button');
+          swatch.type='button';
+          swatch.title=name;
+          swatch.setAttribute('aria-label',name);
+          swatch.setAttribute('aria-pressed',String(color===ganttColor));
+          swatch.dataset.ganttColor=color;
+          swatch.onclick=()=>{
+            palette.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+            swatch.setAttribute('aria-pressed','true');
+            ganttColor=color;
+          };
+          palette.append(swatch);
+        }
+        root.append(fieldRow('رنگ نوار گانت',palette));
         const section=document.createElement('section');
         const heading=document.createElement('h3');
         heading.className='wbs-task-form-section';heading.textContent='نقاط عطف';
@@ -118,6 +140,7 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       const latest=wbsApi.get(projectId,stage.id);
       const costPatch=cost && showsManualCost(latest)?{manualCost:amount}:{};
       const patch={text:title,progressWeight:weight,description:root.querySelector('[name="description"]').value.trim(),...costPatch};
+      if(ganttColor!==undefined && ganttColor!==stageGanttColor(stage.ganttColor))patch.ganttColor=ganttColor;
       const at=Date.now();
       if(latest && isWork(latest)){
         const project=projectRepository.find(projectId);

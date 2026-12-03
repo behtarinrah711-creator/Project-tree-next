@@ -5,7 +5,7 @@ import {createExportButton} from './viewHeader.js';
 import {openProjectTreeExport} from './projectTreeExportView.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
 import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
-import { openExecutionBranchFilter, selectableWbsTree } from './executionBranchFilter.js';
+import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 import { buildTimelineRows, timelineByElement } from './timelineRows.js';
 import { openWorkCreationSheet } from './workCreationSheet.js';
 import { openStageEditSheet as openStageEditor } from './stageEditSheet.js';
@@ -376,28 +376,28 @@ function renderTimelineBranchFilter(project,items,rerender){
     node.children.forEach(visit);
   };
   visit(filterTree);
-  const selected = nodes.get(timelineBranchByProject.get(project.id));
+  const selected = selectedWbsBranches(filterTree,timelineBranchByProject.get(project.id)).map(({node})=>node);
   const keys = new Set();
   const collect = node => {
     keys.add(node.id);
     node.children.forEach(collect);
   };
-  if(selected)collect(selected);
+  selected.forEach(collect);
 
   const toolbar = document.createElement('div');
   toolbar.className = 'wbs-gantt-branch-filter today-task-secondary';
   toolbar.setAttribute('role','group');
   toolbar.setAttribute('aria-label','فیلتر نمودار گانت');
-  const choose = id => {
-    if(id){
-      timelineBranchByProject.set(project.id,id);
+  const choose = ids => {
+    if(ids.length){
+      timelineBranchByProject.set(project.id,ids);
       const expanded = getExpandedIds(project.id);
       const expand = node => {
         if(!node.children.length)return;
         expanded.add(node.id.slice(node.id.lastIndexOf(':')+1));
         node.children.forEach(expand);
       };
-      expand(nodes.get(id));
+      ids.forEach(id=>expand(nodes.get(id)));
     }else{
       timelineBranchByProject.delete(project.id);
     }
@@ -405,25 +405,25 @@ function renderTimelineBranchFilter(project,items,rerender){
   };
   const trigger = document.createElement('button');
   trigger.type = 'button';
-  trigger.className = 'wbs-tree-mode-tab today-task-filter'+(selected?' active':'');
+  trigger.className = 'wbs-tree-mode-tab today-task-filter'+(selected.length?' active':'');
   trigger.textContent = 'همه مراحل';
-  trigger.onclick = () => openExecutionBranchFilter(project,filterTree,choose,selected);
+  trigger.onclick = () => openExecutionBranchFilter(project,filterTree,choose,null,{selectedIds:selected.map(node=>node.id)});
   toolbar.append(trigger);
-  if(selected){
+  for(const node of selected){
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'today-active-filter-tag';
-    chip.setAttribute('aria-label','حذف فیلتر '+selected.title);
+    chip.setAttribute('aria-label','حذف فیلتر '+node.title);
     const label = document.createElement('span');
-    label.textContent = selected.title;
+    label.textContent = node.title;
     const clear = document.createElement('span');
     clear.textContent = '×';
     clear.setAttribute('aria-hidden','true');
     chip.append(label,clear);
-    chip.onclick = () => choose('');
+    chip.onclick = () => choose(selected.filter(item=>item!==node).map(item=>item.id));
     toolbar.append(chip);
   }
-  return {toolbar,branchKeys:selected?keys:undefined};
+  return {toolbar,branchKeys:selected.length?keys:undefined};
 }
 
 function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,orderMode,compare=false}={}){
@@ -532,14 +532,19 @@ function tBarRow(entry, min, dayWidth){
       bar.className = 'wbs-gantt-bar' + (isStage(entry.item) ? ' is-stage' : '') + (task ? ' is-task' : '') + (entry.item.kind === 'milestone' ? ' is-milestone' : '');
       bar.style.left = `${(segment.start - min) * dayWidth}px`;
       bar.style.width = `${Math.max(dayWidth, (segment.end - segment.start + 1) * dayWidth)}px`;
-      bar.style.backgroundColor = timelineColor(entry.item);
+      const color=entry.branchColor || timelineColor(entry.item);
+      bar.style.backgroundColor=color;
+      if(entry.branchColor){
+        bar.classList.add('has-stage-color');
+        bar.style.setProperty('--wbs-stage-branch-color',entry.branchColor);
+      }
       const stop = stopIntervalForItem(projectOf(), entry.item);
       if(stop && entry.range){
         const left = Math.max(0, stop.start - segment.start);
         const span = Math.max(1, segment.end - segment.start + 1);
         const from = Math.min(100, (left / span) * 100);
         const to = Math.min(100, ((Math.min(stop.end, segment.end) - segment.start + 1) / span) * 100);
-        bar.style.backgroundImage = `linear-gradient(90deg, ${timelineColor(entry.item)} ${from}%, rgba(255,255,255,.72) ${from}%, rgba(255,255,255,.72) ${to}%, ${timelineColor(entry.item)} ${to}%)`;
+        bar.style.backgroundImage = `linear-gradient(90deg, ${color} ${from}%, rgba(255,255,255,.72) ${from}%, rgba(255,255,255,.72) ${to}%, ${color} ${to}%)`;
         bar.title = `توقف مالی ${stop.duration} روز`;
       } else bar.title = `${entry.range.startDate || ''} تا ${entry.range.endDate || ''}`;
       if(entry.item.systemMilestone){

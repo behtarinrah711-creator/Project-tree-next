@@ -127,3 +127,18 @@ test('only work with active subwork is replaced by its subwork rows',()=>{
   assert.equal(rows[0].depth,0);
   assert.equal(rows[3].depth,1);
 });
+
+test('filtered descendants and work tasks inherit the root stage color',()=>{
+  const items=[{id:'root',kind:'stage',ganttColor:'#add8f5',subtasks:[
+    {id:'inner',kind:'stage',ganttColor:'#f4b2ad',subtasks:[
+      {id:'work',kind:'work',workTasks:[{id:'task',title:'Task'}]},
+    ]},
+  ]},{id:'other',kind:'stage'}];
+  const rows=buildTimelineRows(items,'p',{
+    branchKeys:new Set(['branch:inner','branch:work','task:work:task','branch:other']),
+    visible:()=>true,expanded:()=>true,orderMode:'wbs',
+  });
+  assert.deepEqual(rows.map(({item,branchColor})=>[item.id,branchColor]),[
+    ['inner','#add8f5'],['work','#add8f5'],['task','#add8f5'],['other',''],
+  ]);
+});

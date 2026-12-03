@@ -261,3 +261,12 @@ test('saving task order preserves unseen siblings and requires tree or timeline 
   assert.deepEqual(order(mergeSharedProjectPayload(before,incoming,timeline('edit'))),['c','unseen','a','b']);
   assert.deepEqual(order(mergeSharedProjectPayload(before,incoming,timeline('view'))),order(before));
 });
+
+test('root stage Gantt colors require tree or timeline write access',()=>{
+  const current={tasks:[{id:'stage',kind:'stage',ganttColor:'#add8f5'}]};
+  const incoming={tasks:[{id:'stage',kind:'stage',ganttColor:'#f4b2ad'}]};
+  const merge=modules=>mergeSharedProjectPayload(current,incoming,{modules}).tasks[0].ganttColor;
+  assert.equal(merge({'planning:tree':'view','planning:timeline':'view','execution:today':'edit'}),'#add8f5');
+  assert.equal(merge({'planning:tree':'edit'}),'#f4b2ad');
+  assert.equal(merge({'planning:timeline':'edit'}),'#f4b2ad');
+});
