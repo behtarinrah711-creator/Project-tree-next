@@ -1,3 +1,4 @@
+import {canHoldWorkTasks} from '../../src/domain/wbs/normalize.js';
 import {executionFollowUpIds,executionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {canDeleteTask,breaksActiveWorkContract} from '../../src/domain/deleteGuard.js';
 import {canDeletePermission,canWritePermission} from '../../src/modules/roleManagement/permissionState.js';
@@ -132,19 +133,26 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
     const label=typeof item?.title==='string'?item.title.trim():'';
     if(!item || typeof item.key!=='string' || !keyPattern.test(item.key) || resolve(item.key) ||
       !['stage','work'].includes(item.kind) || !label || label.length>160)fail('invalid_assistant_item');
+    const holder=item.workParent?resolve(item.workParent):null;
+    const section=item.section===true;
+    if((item.workParent && (item.parent || item.kind!=='work' || section ||
+      !holder || holder.kind==='workTask' || !canHoldWorkTasks(holder.item))) ||
+      (section && (item.kind!=='work' || stageModeOf(next)!=='base' || item.parent)))
+      fail('invalid_assistant_parent');
     const parent=item.parent?resolve(item.parent):null;
     if(item.parent && parent?.kind!=='stage')fail('invalid_assistant_parent');
     if(parent && !stageAddKinds(next,parent.id).includes(item.kind))fail('invalid_assistant_stage_depth');
     if(parent?.item.subtasks?.some(node=>!node.trashed && node.kind!==item.kind))fail('mixed_assistant_children');
-    if(!parent && (stageModeOf(next)==='base'?item.kind!=='work':item.kind!=='stage'))fail('invalid_assistant_root');
+    if(!holder && !parent && (stageModeOf(next)==='base'?item.kind!=='work':item.kind!=='stage'))fail('invalid_assistant_root');
     const node={id:id(),kind:item.kind,text:label,subtasks:[],createdAt:now,updatedAt:now,createdBy:actor,
       formHistory:[{id:id(),action:'work_form_saved',at:now,actor,reason:'ایجاد توسط دستیار'}]};
     let target={id:node.id,kind:item.kind,item:node};
-    if(item.kind==='work'){
+    if(item.kind==='work' && !section){
       const mode=item.mode??'manual';
       const links=item.dependencies??[];
       const duration=item.duration;
-      if(!['manual','auto'].includes(mode) || !Number.isSafeInteger(duration) || duration<1 || duration>3650 ||
+      const unscheduled=holder && mode==='manual' && duration===undefined && item.start===undefined && !links.length;
+      if(!['manual','auto'].includes(mode) || (!unscheduled && (!Number.isSafeInteger(duration) || duration<1 || duration>3650)) ||
         !Array.isArray(links) || links.length>20)fail('invalid_assistant_schedule');
       const dependencies=resolveDependencies(links,resolve);
       const predecessorIds=dependencies.map(link=>link.predecessorId);
@@ -154,18 +162,25 @@ export function appendAssistantPlan(project,input,{id=randomUUID,now=Date.now()}
       };
       const bound=requiredScheduleStart({dependencies},duration,lookup);
       const start=mode==='auto'?bound:validDay(item.start);
-      if(start===null || dependencies.length && (bound===null || start<bound))fail('invalid_assistant_start');
-      const work={id:id(),workId:node.id,title:label,type:'پیگیری',priority:'normal',progress:0,weight:1,
-        scheduleMode:mode,scheduleDuration:duration,scheduleStart:scheduleDate(start),scheduleEnd:scheduleDate(start+duration-1),
+      if(!unscheduled && (start===null || dependencies.length && (bound===null || start<bound)))fail('invalid_assistant_start');
+      const work={id:id(),workId:holder?.id??node.id,title:label,type:'پیگیری',priority:'normal',progress:0,weight:1,
+        scheduleMode:mode,...(unscheduled?{scheduleStart:'',scheduleEnd:''}:{scheduleDuration:duration,scheduleStart:scheduleDate(start),scheduleEnd:scheduleDate(start+duration-1)}),
         dependencies,predecessorIds,createdAt:now,updatedAt:now,createdBy:actor,formHistory:node.formHistory};
-      node.workTasks=[work];
+      const container=holder?.item??node;
+      (container.workTasks ||= []).push(work);
+      if(holder){
+        if(!validatePredecessors(next.tasks,work.id,predecessorIds).ok || predecessorIds.includes(holder.id))
+          fail('invalid_assistant_dependency');
+        container.updatedAt=now;
+      }
       target={id:work.id,kind:'workTask',item:work};
     }
     const siblings=parent?(parent.item.subtasks ||= []):next.tasks;
-    siblings.push(node);
+    if(!holder)siblings.push(node);
     if(parent)parent.item.updatedAt=now;
     created.set(item.key,target);
-    added.push({key:item.key,id:target.id,treeId:node.id,kind:item.kind,title:label,
+    if(!holder)existing.set(node.id,{id:node.id,kind:node.kind,item:node});
+    added.push({key:item.key,id:target.id,treeId:holder?.id??node.id,kind:item.kind,title:label,
       ...(item.kind==='work'?{start:target.item.scheduleStart,end:target.item.scheduleEnd}:{})});
   }
   if(breaksActiveWorkContract(project,next))fail('assistant_delete_blocked',409);
