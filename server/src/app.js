@@ -5,7 +5,8 @@ import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../..
 import {isDeepStrictEqual} from 'node:util';
 import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {findInTree} from '../../src/domain/wbs/normalize.js';
+import {findInTree,isStage} from '../../src/domain/wbs/normalize.js';
+import {stageGanttColor} from '../../src/domain/wbs/stageGanttColors.js';
 import {configuredContractReviewers, contractRevisionContent, routeCompletedContract} from '../../src/domain/contractApproval.js';
 import {createContractHandoffHandler} from './contractHandoff.js';
 import {preserveContractHandoff} from '../../src/domain/contractHandoff.js';
@@ -120,7 +121,7 @@ export function canMutateSharedProject(permissions){
     || ['contracts','people','activities'].some(key=>['edit','create','full'].includes(modulePermissions(permissions)?.[key]));
 }
 
-function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,allowOrder=false,allowBaseline=false){
+function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,allowOrder=false,allowBaseline=false,allowStageColor=false){
   const incomingById=new Map(incomingItems.filter(Boolean).map(item=>[String(item.id),item]));
   const merged=currentItems.filter(Boolean).map(current=>{
     const incoming=incomingById.get(String(current.id));
@@ -130,6 +131,8 @@ function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,
     return {
       ...current,
       ...incoming,
+      ...(Object.hasOwn(incoming,'ganttColor') && {ganttColor:allowStageColor && isStage(current)
+        ? stageGanttColor(incoming.ganttColor) : current.ganttColor}),
       ...(!allowOrder && Object.hasOwn(incoming,'sortOrder') && {sortOrder:current.sortOrder}),
       ...(!allowBaseline && (Object.hasOwn(incoming,'baselineStart') || Object.hasOwn(incoming,'baselineEnd'))
         && {baselineStart:current.baselineStart,baselineEnd:current.baselineEnd}),
@@ -137,7 +140,12 @@ function mergeTaskCollection(currentItems=[],incomingItems=[],allowDelete=false,
       workTasks:mergeTaskCollection(current.workTasks,incoming.workTasks,allowDelete,allowOrder,allowBaseline),
     };
   }).filter(Boolean);
-  const combined=[...merged,...incomingById.values()];
+  const added=[...incomingById.values()].map(item=>{
+    if(!Object.hasOwn(item,'ganttColor'))return item;
+    const {ganttColor,...rest}=item;
+    return allowStageColor && isStage(item)?{...rest,ganttColor:stageGanttColor(ganttColor)}:rest;
+  });
+  const combined=[...merged,...added];
   if(!allowOrder)return combined;
   const existing=new Map(combined.map(item=>[String(item.id),item]));
   const ordered=[...new Set(incomingItems.filter(Boolean).map(item=>String(item.id)))]
@@ -253,12 +261,14 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
     ? {...incoming,standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)} : incoming;
   const costline = canWriteProjectCostline(permissions);
   const allowBaseline = ['edit','create','full'].includes(modules['planning:timeline']);
+  const allowPlanningEdits=allowBaseline || ['edit','create','full'].includes(modules['planning:tree']);
   const tasks=mergeTaskCollection(
     Array.isArray(current?.tasks)?current.tasks:[],
     Array.isArray(incoming?.tasks)?incoming.tasks:[],
     canDeleteProjectTasks(permissions),
-    allowBaseline || ['edit','create','full'].includes(modules['planning:tree']),
+    allowPlanningEdits,
     allowBaseline,
+    allowPlanningEdits,
   );
   return {
     ...current,

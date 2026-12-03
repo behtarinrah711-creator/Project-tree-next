@@ -1,3 +1,4 @@
+import { stageGanttColor } from '../../domain/wbs/stageGanttColors.js';
 import { isStage } from '../../domain/wbs/normalize.js';
 import { scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
@@ -38,18 +39,19 @@ export function buildTimelineRows(items, projectId, {
   });
   measure(items);
   const rows = [];
-  const visit = (nodes, depth = 0, visibleDepth = 0, rootId = null) => (nodes || []).filter(node => node && !node.trashed).forEach(item => {
+  const visit = (nodes, depth = 0, visibleDepth = 0, rootId = null, rootColor = '') => (nodes || []).filter(node => node && !node.trashed).forEach(item => {
     const branchRootId = rootId || item.id;
     const kind = isStage(item) ? 'stage' : 'work';
+    const branchColor = rootId === null && kind === 'stage' ? stageGanttColor(item.ganttColor) : rootColor;
     const tasks = activeWorkTasks(item);
     const hasDirectSubwork = kind === 'work' && tasks.some(task => task.isSubwork && !task.parentTaskId);
     const parentKind=hasDirectSubwork && showWorkParents?'workTask':kind;
     const shown = (!hasDirectSubwork || showWorkParents) && (!branchKeys || branchKeys.has('branch:'+item.id)) && visible({item, kind:parentKind, depth});
     if(shown) rows.push({item, kind, grouping:true, depth:visibleDepth, sourceDepth:depth,
-      range:scheduleRangeOf(item), shadeLevel:Math.max(1, maxDepth - depth + 1), rootId:branchRootId});
+      range:scheduleRangeOf(item), shadeLevel:Math.max(1, maxDepth - depth + 1), rootId:branchRootId,branchColor});
     const childDepth = visibleDepth + (shown ? 1 : 0);
     if(shown && !expanded(item.id)) return;
-    visit(item.subtasks, depth + 1, childDepth, branchRootId);
+    visit(item.subtasks, depth + 1, childDepth, branchRootId, branchColor);
     const addTask=(task,sourceDepth)=>{
       const children=tasks.filter(child=>String(child.parentTaskId || '')===String(task.id));
       if(children.length){
@@ -60,7 +62,7 @@ export function buildTimelineRows(items, projectId, {
       if((!branchKeys || branchKeys.has('task:'+item.id+':'+task.id))
         && visible({item:taskItem,kind:'workTask',depth:sourceDepth})){
         rows.push({item:taskItem,kind:'workTask',depth:childDepth,sourceDepth,
-          range:scheduleRangeOf(taskItem),shadeLevel:0,rootId:branchRootId});
+          range:scheduleRangeOf(taskItem),shadeLevel:0,rootId:branchRootId,branchColor});
       }
     };
     for(const task of tasks.filter(task=>!task.parentTaskId))addTask(task,depth+1);

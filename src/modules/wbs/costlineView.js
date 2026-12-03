@@ -14,7 +14,7 @@ import { openNumpadGeneric } from '../../ui/numpad.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
 import { WORK_TYPES } from '../../domain/wbs/normalize.js';
-import { openExecutionBranchFilter, selectableWbsTree } from './executionBranchFilter.js';
+import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 
 const RECEIPT_BLOCKED = 'ابتدا مبلغ تأمین‌شده کارت‌ها را کاهش دهید. در حال حاضر این بودجه به کارها تخصیص داده شده است.';
 const money = value => new Intl.NumberFormat('fa-IR').format(Math.round(Number(value) || 0));
@@ -38,13 +38,6 @@ export function renderCostline(project, access = {}){
   const filters = estimateFilters.get(project.id) || { query:'', branch:'', type:'', dates:null };
   estimateFilters.set(project.id, filters);
   const tree = selectableWbsTree(project);
-  const nodes = new Map();
-  const visit = node => {
-    nodes.set(node.id, node);
-    node.children.forEach(visit);
-  };
-  visit(tree);
-  if(!nodes.has(filters.branch))filters.branch = '';
   const chartFrame = document.createElement('section');
   chartFrame.className = 'wbs-costline-frame wbs-view-frame is-costline-frame';
   const refresh = () => {
@@ -65,12 +58,13 @@ export function renderCostline(project, access = {}){
     const query = filters.query.trim().toLocaleLowerCase('fa');
     const matchingNodes = new Set();
     const include = node => { matchingNodes.add(node.id); node.children.forEach(include); };
-    if(filters.branch)include(nodes.get(filters.branch));
-    const active = !!(query || filters.branch || filters.type || filters.dates);
+    const branches=selectedWbsBranches(tree,filters.branch);
+    branches.forEach(({node})=>include(node));
+    const active = !!(query || branches.length || filters.type || filters.dates);
     const model = plannedCostline(project.tasks || [], {
       rangeId:range.id, originWeekday, bounds:filters.dates,
       filter:active ? work => (!query || `${work.text} ${work.path}`.toLocaleLowerCase('fa').includes(query)) &&
-        (!filters.type || work.type === filters.type) && (!filters.branch ||
+        (!filters.type || work.type === filters.type) && (!branches.length ||
           matchingNodes.has('branch:'+work.itemId) || matchingNodes.has('task:'+work.itemId+':'+work.id)) : undefined,
     });
     const nextChart = renderChart(project, model, bucket => {
@@ -85,7 +79,7 @@ export function renderCostline(project, access = {}){
     if(active)results.append(renderEstimateTable(project, model.buckets, permissions, refresh));
     selections.replaceChildren();
     for(const [key,label,value] of [
-      ['branch','مرحله',filters.branch && nodes.get(filters.branch).title],
+      ['branch','مرحله',branches.map(({node})=>node.title).join('، ')],
       ['dates','بازه',filters.dates && rangeText(filters.dates)],
       ['type','نوع کار',filters.type],
     ]){
@@ -120,7 +114,7 @@ export function renderCostline(project, access = {}){
   search.value = filters.query;
   search.oninput = () => { filters.query = search.value; paint(); };
   const stages = cycleButton({ label:'همه مراحل', ariaLabel:'انتخاب مرحله', shade:0, icon:TIMESCALE_ICON,
-    onClick:() => openExecutionBranchFilter(project, tree, value => { filters.branch = value; paint(); }, nodes.get(filters.branch || null)) });
+    onClick:() => openExecutionBranchFilter(project, tree, value => { filters.branch = value; paint(); }, null,{selectedIds:filters.branch}) });
   const dates = cycleButton({ label:'بازهٔ زمانی', ariaLabel:'انتخاب بازهٔ زمانی', shade:0, icon:ORIGIN_ICON,
     onClick:() => openEstimateDates(filters.dates, value => { filters.dates = value; paint(); }) });
   const types = cycleButton({ label:'نوع کار', ariaLabel:'انتخاب نوع کار', shade:0, icon:TIMESCALE_ICON,

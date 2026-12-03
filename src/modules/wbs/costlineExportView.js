@@ -1,4 +1,4 @@
-import { openExecutionBranchFilter, selectableWbsTree, searchExecutionBranches } from './executionBranchFilter.js';
+import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 import { paginateCostlinePrint } from './costlinePrintPagination.js';
 import { assignWorksToBuckets, buildBuckets, collectPlannedWorks, COSTLINE_RANGES, jalaliDayNumber, jalaliFromDay, sliceShare, scheduledPayments, FUNDING_ROUTES, WEEKDAYS } from '../../domain/wbs/costline.js';
 import { firstFundingShortage, fundingCoverage, fundingReceiptsOf, poolReceived, poolRemaining } from '../../domain/wbs/fundingReceipts.js';
@@ -81,15 +81,11 @@ function selectedReportBuckets(works,{rangeId,originWeekday,start,end,route=null
   return assignWorksToBuckets(periods,works,route).filter(bucket=>bucket.total>0);
 }
 
-function reportBranch(tree,id){
-  return id?searchExecutionBranches(tree,'').find(({node})=>node.id===id):null;
-}
-
-function worksInBranch(works,branch){
-  if(!branch)return works;
+function worksInBranch(works,branches){
+  if(!branches.length)return works;
   const keys=new Set();
   const include=node=>{keys.add(node.id);node.children.forEach(include);};
-  include(branch.node);
+  branches.forEach(({node})=>include(node));
   return works.filter(work=>keys.has('branch:'+work.itemId) || keys.has('task:'+work.itemId+':'+work.id));
 }
 
@@ -107,7 +103,7 @@ function routeAllocation(work,bucket,covered,route){
 }
 
 export function costlineDocument(project,{rangeId,originWeekday,start,end,overview=true,packages=true,showAllocation=false,details,receipts,branchId,route=null}){
-  const branch=reportBranch(selectableWbsTree(project),branchId);
+  const branch=selectedWbsBranches(selectableWbsTree(project),branchId);
   const works=worksInBranch(collectPlannedWorks(project.tasks,{includeUndated:true}),branch);
   const dated=works.filter(work=>jalaliDayNumber(work.start)!=null || scheduledPayments(work).length);
   const buckets=selectedReportBuckets(dated,{rangeId,originWeekday,start,end,route});
@@ -128,7 +124,7 @@ export function costlineDocument(project,{rangeId,originWeekday,start,end,overvi
   const need=buckets.reduce((sum,bucket)=>sum+bucket.total,0);
   const allocated=buckets.reduce((sum,bucket)=>sum+bucket.allocated,0);
   const range=ranges.find(item=>item.id===rangeId);
-  const scope=[branch?.path.join(' ← '),route!==null?routeLabel(route):''].filter(Boolean);
+  const scope=[branch.map(({path})=>path.join(' ← ')).join('، '),route!==null?routeLabel(route):''].filter(Boolean);
   const title=`<h1>گزارش برآورد هزینه و تأمین بودجه ${esc(project.name)}</h1>
 <div class="cost-meta"><p>تاریخ تهیه ${esc(formatJalaliDisplay(todayJalaliStr()))} | ${rangeId==='week2'?'دوره‌های دوهفته‌ای':esc(range?.label)}${range?.days>1 ? ` | مبدأ ${WEEKDAYS[originWeekday]}` : ''}</p>
 ${Number.isFinite(start)&&Number.isFinite(end)?`<p class="cost-report-range">بازهٔ گزارش ${reportDateRange(start,end)}</p>`:''}</div>
@@ -169,7 +165,7 @@ ${buckets.map(bucket=>`<h2>${bucket.label} | تفکیک بسته های کاری
     .filter(work=>work.amount>0);
   if((overview || details) && undated.length) html+=`<section><h2>برآوردهای بدون تاریخ شروع</h2>${table(['مسیر کار','نام کار','برآورد کل (تومان)','مسیر پرداخت'],undated.map(work=>[work.path,work.text,money(work.amount),routeLabel(work.fundingRoute)]))}</section>`;
   if(details && buckets.some(bucket=>bucket.works.length)) html+=`<section class="cost-appendix cost-details">${buckets.filter(bucket=>bucket.works.length).map(bucket=>`<h2>${bucket.label} | لیست کارها</h2>${table(['مسیر درخت','نام کار','زمان کار',...workColumns,'مسیر پرداخت'],detailRows(bucket.works,showAllocation),['جمع این دوره',...costCells(bucket.total,bucket.allocated),''],showAllocation?routeText(summaryRoutes,bucket.routeShortage):'')}`).join('')}</section>`;
-  if(receipts && !branch && route===null) html+=`<section class="cost-appendix"><h2>دریافتی‌های کل پروژه</h2>${table(['شماره','تاریخ','مبلغ (تومان)'],fundingReceiptsOf(project).map((receipt,index)=>[money(index+1),reportDateRange(jalaliDayNumber(receipt.depositDate),null),money(receipt.amount)]))}
+  if(receipts && !branch.length && route===null) html+=`<section class="cost-appendix"><h2>دریافتی‌های کل پروژه</h2>${table(['شماره','تاریخ','مبلغ (تومان)'],fundingReceiptsOf(project).map((receipt,index)=>[money(index+1),reportDateRange(jalaliDayNumber(receipt.depositDate),null),money(receipt.amount)]))}
 ${table(['مجموع دریافتی (تومان)','ماندهٔ تخصیص‌نیافته (تومان)'],[[money(poolReceived(project)),money(poolRemaining(project))]])}</section>`;
   return html+'</article>';
 }
@@ -224,8 +220,8 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
   const range=controls.querySelector('[data-range]'), origin=controls.querySelector('[data-origin]');
   const branchButton=controls.querySelector('[data-branch]'), route=controls.querySelector('[data-route]');
   const tree=selectableWbsTree(project);
-  let branch=reportBranch(tree,initialBranch);
-  branchButton.onclick=()=>openExecutionBranchFilter(project,tree,id=>{branch=reportBranch(tree,id);paint();},branch?.node);
+  let branch=selectedWbsBranches(tree,initialBranch);
+  branchButton.onclick=()=>openExecutionBranchFilter(project,tree,id=>{branch=selectedWbsBranches(tree,id);paint();},null,{selectedIds:branch.map(({node})=>node.id)});
   route.value='all';
   route.onchange=()=>paint();
   const options=controls.previousElementSibling;
@@ -238,14 +234,14 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
   let packagePreference=true;
   packages.onchange=()=>{packagePreference=packages.checked;};
   let start=full[0]?.startDay ?? -Infinity, end=full.at(-1)?.endDay ?? Infinity;
-  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),start,end,overview:overview.checked,branchId:branch?.node.id,route:route.value==='all'?null:route.value});
+  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),start,end,overview:overview.checked,branchId:branch.map(({node})=>node.id),route:route.value==='all'?null:route.value});
   const paint=()=>{
     startButton.textContent=Number.isFinite(start)?date(start):'انتخاب کنید';
     endButton.textContent=Number.isFinite(end)?date(end):'انتخاب کنید';
     origin.disabled=!(ranges.find(item=>item.id===range.value)?.days>1);
     const current=selection();
-    branchButton.textContent=branch?.path.join(' ← ') || 'همه مراحل';
-    receipts.disabled=Boolean(branch) || current.route!==null;
+    branchButton.textContent=branch.map(({path})=>path.join(' ← ')).join('، ') || 'همه مراحل';
+    receipts.disabled=branch.length > 0 || current.route!==null;
     if(receipts.disabled)receipts.checked=false;
     const scopedWorks=worksInBranch(works,branch);
     const count=selectedReportBuckets(scopedWorks,current).length;

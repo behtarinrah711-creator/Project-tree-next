@@ -79,3 +79,9 @@
 
 .wbs-gantt-baseline-row-label{pointer-events:none;overflow:visible}
 .wbs-gantt-baseline-row-label>div{transform:scaleX(-1);font-family:inherit;font-size:8px;font-weight:600;line-height:10px;color:#544e48;text-align:center;white-space:nowrap}
+.wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color{
+  background-color:var(--wbs-stage-branch-color)!important;
+  border-block-end:3px solid var(--wbs-stage-branch-color);
+}
+.wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color .wbs-gantt-progress-meter::-webkit-progress-value{background:#1b5e20!important;}
+.wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color .wbs-gantt-progress-meter::-moz-progress-bar{background:#1b5e20!important;}
