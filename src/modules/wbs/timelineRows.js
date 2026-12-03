@@ -13,10 +13,7 @@ function compareTimelineDates(a, b){
   const bScheduled = Number.isFinite(bStart);
   if(aScheduled !== bScheduled) return aScheduled ? -1 : 1;
   if(!aScheduled) return 0;
-  if(aStart !== bStart) return aStart - bStart;
-  const aEnd = Number.isFinite(a.range?.end) ? a.range.end : aStart;
-  const bEnd = Number.isFinite(b.range?.end) ? b.range.end : bStart;
-  return aEnd - bEnd;
+  return aStart - bStart;
 }
 
 export function sortTimelineRows(rows, orderMode = 'date'){

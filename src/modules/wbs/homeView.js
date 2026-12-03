@@ -38,6 +38,9 @@ import {
   selectInput,
   textInput,
 } from './wbsSheet.js';
+import { setGanttOrderMode } from './timelineViewOptions.js';
+import { mountTimelinePlanning } from './timelinePlanning.js';
+import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
 import { bindRowDrag } from './wbsDrag.js';
 import { renderCostline } from './costlineView.js';
 import { SHOPPING_ICON, renderShoppingView } from './shoppingView.js';
@@ -86,6 +89,7 @@ function materialIcon(path){
 let currentView = 'tree';
 const selectedViews = new Map();
 const timelineBranchByProject = new Map();
+const timelineEditByProject = new Map();
 const executionSearches = new Map();
 function normalizeExecutionSearch(value){return String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim().toLowerCase();}
 function applyExecutionSearch(root,query){
@@ -422,7 +426,7 @@ function renderTimelineBranchFilter(project,items,rerender){
   return {toolbar,branchKeys:selected?keys:undefined};
 }
 
-function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,compare=false}={}){
+function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,orderMode,compare=false}={}){
   let forecast;
   let originalTasks;
   if(compare){
@@ -432,7 +436,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
     const visibleIds=new Set(items.map(item=>String(item.id)));
     items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
   }
-  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents});
+  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents,orderMode});
   const lookup=interruptionScheduleLookup(project.tasks);
   for(const entry of rows){
     entry.originalTask=originalTasks?.get(String(entry.item.id));
@@ -463,8 +467,8 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
   return {project,entries:rows,analysis};
 }
 
-function renderTimeline(project,items,branchKeys){
-  const content=timelineContent(project,items,{branchKeys,compare:true});
+function renderTimeline(project,items,branchKeys,mode){
+  const content=timelineContent(project,items,{branchKeys,compare:true,orderMode:mode ? 'wbs' : undefined});
   content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
@@ -493,6 +497,7 @@ function renderTimeline(project,items,branchKeys){
     header.appendChild(week);
   }
   renderTimelineRows(rows, names, timeline, min, dayWidth);
+  if(mode === 'order') bindTimelineOrder(names,rows,project.id);
   timeline.prepend(header);
   viewport.appendChild(timeline);
   shell.append(names, viewport);
@@ -566,6 +571,47 @@ function tBarRow(entry, min, dayWidth){
 
 function renderTimelineRows(rows, names, timeline, min, dayWidth){
   rows.forEach(entry => { names.appendChild(tNameRow(entry)); timeline.appendChild(tBarRow(entry, min, dayWidth)); });
+}
+
+function bindTimelineOrder(names,entries,projectId){
+  const groups = new Map();
+  entries.forEach(({item},index) => {
+    if(item.kind === 'milestone') return;
+    const task = item.kind === 'workTask';
+    const located = task ? null : locateUiItem(item.id);
+    if(!task && !located) return;
+    const key = JSON.stringify(task ? ['task',item.parentWork.id,item.parentTaskId || ''] : ['node',located.parent?.id || '']);
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push({item,located,row:names.children[index + 1]});
+  });
+  for(const group of groups.values()){
+    if(group.length < 2) continue;
+    const siblings = group.map(entry => entry.row);
+    for(const {item,located,row} of group){
+      const grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'wbs-grip wbs-gantt-grip';
+      grip.textContent = '⠿';
+      grip.setAttribute('aria-label','جابه‌جایی '+item.text);
+      row.prepend(grip);
+      bindRowDrag(row,{
+        id:item.id,directSiblings:() => siblings,
+        onReorder(orderedIds){
+          if(!canWritePlanning(planningAccessLevel(projectId,'timeline'))) return;
+          if(located){
+            if(wbsApi.reorder(projectId,located.rootId,orderedIds,located.parent?.id || null)) render();
+            return;
+          }
+          const work = wbsApi.get(projectId,item.parentWork.id);
+          const tasks = activeWorkTasks(work).filter(task => (task.parentTaskId || '') === (item.parentTaskId || ''));
+          const visible = new Set(orderedIds);
+          const pending = orderedIds.slice();
+          const all = tasks.map(task => visible.has(String(task.id)) ? pending.shift() : String(task.id));
+          if(work && workTaskApi.reorder(projectId,work.id,all).ok) render();
+        },
+      });
+    }
+  }
 }
 
 function treeAddKinds(item){
@@ -914,14 +960,25 @@ export function renderWbsHome(target = document.getElementById('content'), proje
     const {toolbar,branchKeys} = renderTimelineBranchFilter(project,items,rerender);
     const scheduled = projectWithPlannedSchedule(project);
     const visibleItems = scheduled.tasks.filter(item => item && !item.trashed && !isPendingUiDelete(item.id));
-    const gantt=renderTimeline(scheduled,visibleItems,branchKeys);
+    const editable = canWritePlanning(activePlanningLevel);
+    const mode = editable ? timelineEditByProject.get(project.id) : '';
+    const gantt=renderTimeline(scheduled,visibleItems,branchKeys,mode);
+    tree.append(toolbar,gantt);
+    if(editable){
+      const setMode = value => {
+        if(!value) setGanttOrderMode('date');
+        timelineEditByProject.set(project.id,value);
+        rerender();
+      };
+      mountTimelinePlanning({toolbar,gantt,projectId:project.id,entries:timelineByElement.get(gantt).entries,
+        mode,setMode,onSaved:() => setMode('')});
+    }
     timelineByElement.get(gantt).openExport=trigger=>openProjectTreeExport(project,{
       trigger,sourceView:'timeline',expandedIds:getExpandedIds(project.id),
       expandIcon:materialIcon(EXPAND_ICON),branchIcon:materialIcon(BRANCH_ARROW_ICON),
       timeline:(expanded,visible,showWorkParents)=>timelineContent(scheduled,visibleItems,{branchKeys,expanded,visible,showWorkParents}),
     });
     restoreGanttScroll(gantt,ganttScroll);
-    tree.append(toolbar,gantt);
   }
   else items.forEach(item => tree.appendChild(renderRow(item, codes, effectiveView, 0, currentView === 'tree')));
   root.appendChild(tree);

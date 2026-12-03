@@ -23,12 +23,12 @@ function clearIndicators(state){
 }
 
 function onPointerMove(event){
-  if(!dragState) return;
+  if(!dragState || event.pointerId !== dragState.pointerId) return;
   const others = dragState.siblings.filter(wrapper => wrapper !== dragState.wrapper);
   let target = null;
   let position = null;
   for(const wrapper of others){
-    const rect = rowOf(wrapper).getBoundingClientRect();
+    const rect = dragState.rowFor(wrapper).getBoundingClientRect();
     if(event.clientY < rect.top + rect.height / 2){
       target = wrapper;
       position = 'before';
@@ -63,14 +63,14 @@ function onPointerEnd(event){
     try{ state.grip.releasePointerCapture(state.pointerId); }catch(_error){}
   }
   clearIndicators(state);
-  if(!state.target) return;
-  const targetId = rowOf(state.target)?.dataset.wbsId;
-  const ids = state.siblings.map(wrapper => rowOf(wrapper)?.dataset.wbsId).filter(Boolean);
+  if(!state.target || (state.strict && event?.type !== 'pointerup')) return;
+  const targetId = state.rowFor(state.target)?.dataset.wbsId;
+  const ids = state.siblings.map(wrapper => state.rowFor(wrapper)?.dataset.wbsId).filter(Boolean);
   const orderedIds = reorderedIds(ids, state.id, targetId, state.position);
   if(orderedIds) state.onReorder?.(orderedIds);
 }
 
-export function bindRowDrag(row, { id, onReorder, documentRef = document }){
+export function bindRowDrag(row, { id, onReorder, documentRef = document, directSiblings }){
   if(!row) return;
   row.dataset.wbsId = id;
   const grip = row.querySelector('.wbs-grip');
@@ -79,9 +79,10 @@ export function bindRowDrag(row, { id, onReorder, documentRef = document }){
     if(event.button === 2) return;
     event.preventDefault();
     event.stopPropagation();
-    const wrapper = row.parentElement;
+    const wrapper = directSiblings ? row : row.parentElement;
     const container = wrapper?.parentElement;
-    const siblings = Array.from(container?.children || []).filter(child => rowOf(child));
+    const rowFor = directSiblings ? element => element : rowOf;
+    const siblings = directSiblings ? directSiblings() : Array.from(container?.children || []).filter(child => rowOf(child));
     if(!wrapper || siblings.length < 2) return;
     onPointerEnd();
     const onVisibilityChange = () => {
@@ -89,7 +90,7 @@ export function bindRowDrag(row, { id, onReorder, documentRef = document }){
     };
     dragState = {
       id:String(id), wrapper, siblings, target:null, position:null, onReorder,
-      grip, pointerId:event.pointerId, documentRef, onVisibilityChange,
+      grip, pointerId:event.pointerId, documentRef, onVisibilityChange, rowFor, strict:Boolean(directSiblings),
     };
     wrapper.classList.add('wbs-row-dragging');
     try{ grip.setPointerCapture(event.pointerId); }catch(_error){}
