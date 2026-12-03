@@ -39,7 +39,7 @@ import {
   textInput,
 } from './wbsSheet.js';
 import { setGanttOrderMode } from './timelineViewOptions.js';
-import { mountTimelinePlanning } from './timelinePlanning.js';
+import { mountTimelinePlanning, timelineGrip } from './timelinePlanning.js';
 import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
 import { bindRowDrag } from './wbsDrag.js';
 import { renderCostline } from './costlineView.js';
@@ -588,12 +588,7 @@ function bindTimelineOrder(names,entries,projectId){
     if(group.length < 2) continue;
     const siblings = group.map(entry => entry.row);
     for(const {item,located,row} of group){
-      const grip = document.createElement('button');
-      grip.type = 'button';
-      grip.className = 'wbs-grip wbs-gantt-grip';
-      grip.textContent = '⠿';
-      grip.setAttribute('aria-label','جابه‌جایی '+item.text);
-      row.prepend(grip);
+      row.append(timelineGrip(item.text));
       bindRowDrag(row,{
         id:item.id,directSiblings:() => siblings,
         onReorder(orderedIds){
