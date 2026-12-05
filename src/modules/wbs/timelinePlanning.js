@@ -1,10 +1,10 @@
 import { projectRepository } from '../../data/projectRepository.js';
 import { canChainTask, previewTimelineChain, saveTimelineChain, timelineChainRelation } from '../../domain/wbs/timelineChain.js';
-import { flattenDependencyCandidates, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { dependencyRows, flattenDependencyCandidates, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { toEnglishDigits, toPersianDigits } from '../../ui/digits.js';
 import { bindRowDrag } from './wbsDrag.js';
-import { fieldRow, openWbsSheet } from './wbsSheet.js';
+import { openWbsSheet } from './wbsSheet.js';
 import { openCreateWorkTaskSheet } from './workTaskView.js';
 
 function control(label, action){
@@ -46,9 +46,8 @@ function openChainPreview(projectId, items, onSaved){
   const drafts = items.map(item => {
     const range = scheduleRangeOf(item);
     const duration = item.scheduleDuration || (range ? range.end - range.start + 1 : 2);
-    return {id:String(item.id),duration};
+    return {id:String(item.id),duration,durationEdited:false};
   });
-  let start = items[0].scheduleStart || '';
   let refresh;
   const reviewKey = 'saosa:gantt-reviewed:'+projectId;
   let reviewed = new Set();
@@ -61,11 +60,6 @@ function openChainPreview(projectId, items, onSaved){
     saveLabel:'ثبت پیش‌نیاز',
     autoFocus:false,
     body(root){
-      const date = control('',() => window.KarhaUI?.openJalaliPicker?.(start, next => {
-        start = next;
-        refresh();
-      }));
-      root.append(fieldRow('شروع کار اول',date));
       const table = document.createElement('table');
       table.className = 'wbs-chain-preview-table';
       const columns = document.createElement('colgroup');
@@ -93,17 +87,17 @@ function openChainPreview(projectId, items, onSaved){
         const previousScroll = root.scrollTop;
         const anchor = [...table.rows].find(row => row.dataset.wbsId === anchorId && anchorId);
         const anchorTop = anchor?.getBoundingClientRect().top;
-        date.textContent = start ? toPersianDigits(start) : 'انتخاب تاریخ';
         const project = projectRepository.find(projectId);
         const candidates = new Map(flattenDependencyCandidates(project?.tasks).map(row => [row.id,row]));
-        const preview = project ? previewTimelineChain(project,drafts,start) : {error:'پروژه در دسترس نیست.'};
+        const preview = project ? previewTimelineChain(project,drafts,'') : {error:'پروژه در دسترس نیست.'};
         table.querySelectorAll('tbody').forEach(group => group.remove());
         const rows = [];
         let group;
         drafts.forEach((draft,index) => {
           const source = candidates.get(draft.id);
           const title = source?.title || items.find(item => String(item.id) === draft.id)?.title || '';
-          const relation = timelineChainRelation(draft,source?.item,drafts[index - 1]?.id);
+          const previousId = drafts[index - 1]?.id;
+          const relation = timelineChainRelation(draft,source?.item,previousId);
           if(relation !== 'SS' || !group) group = table.createTBody();
           const row = group.insertRow();
           row.className = 'wbs-chain-preview-row';
@@ -122,10 +116,21 @@ function openChainPreview(projectId, items, onSaved){
             range.textContent = toPersianDigits(scheduled.scheduleStart)+' تا '+toPersianDigits(scheduled.scheduleEnd);
             titleButton.parentElement.append(range);
           }
+          const otherLinks = dependencyRows(source?.item).filter(link => link.predecessorId !== previousId);
+          if(otherLinks.length){
+            const details = document.createElement('small');
+            details.className = 'wbs-chain-existing-links';
+            details.textContent = otherLinks.map(link => {
+              const name = candidates.get(link.predecessorId)?.title || link.predecessorId;
+              return link.type+' · '+name;
+            }).join('، ');
+            titleButton.parentElement.append(details);
+          }
           const duration = control(toPersianDigits(draft.duration),() => openNumpadGeneric(String(draft.duration),raw => {
             const value = Number(toEnglishDigits(String(raw)));
             if(!Number.isInteger(value) || value < 1) return;
             draft.duration = value;
+            draft.durationEdited = true;
             refresh();
           },{suffix:' روز',maxLen:5}));
           duration.setAttribute('aria-label','مدت '+title);
@@ -140,11 +145,15 @@ function openChainPreview(projectId, items, onSaved){
               const option = document.createElement('option');
               option.value = type;
               option.textContent = type === 'none' ? '—' : type;
-              if(type === 'none') option.label = 'بدون رابطه';
+              if(type === 'none') option.label = otherLinks.length ? '—' : 'بدون رابطه';
               select.append(option);
             }
             select.value = relation;
-            select.onchange = () => { draft.relation = select.value; refresh(draft.id); };
+            select.onchange = () => {
+              draft.relation = select.value;
+              draft.relationPredecessorId = previousId;
+              refresh(draft.id);
+            };
             relationCell.append(select);
           }else relationCell.textContent = '—';
           const check = document.createElement('input');
@@ -181,7 +190,7 @@ function openChainPreview(projectId, items, onSaved){
       refresh();
     },
     onSave(root){
-      const result = saveTimelineChain(projectId,drafts,start);
+      const result = saveTimelineChain(projectId,drafts,'');
       if(result.error){
         root.showChainError(result.error);
         return false;
