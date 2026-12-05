@@ -13,6 +13,7 @@ import {
   ganttConfig,
   ganttLevelOptions,
   ganttLevelState,
+  GANTT_ORDER_MODES,
   ganttOrderMode,
   setGanttConfig,
   setGanttLevelVisible,
@@ -240,18 +241,19 @@ function createOrderButton(documentRef){
   const paint = () => {
     const mode = ganttOrderMode();
     const isDate = mode === 'date';
-    const label = isDate ? 'ترتیب زمانی' : 'ترتیب WBS';
+    const caption = {date:'زمانی',wbs:'WBS',saved:'ثبت‌شده'}[mode];
+    const label = 'ترتیب '+caption;
     button.classList.toggle('is-active', isDate);
     button.setAttribute('aria-label', label);
     button.setAttribute('title', label);
-    button.setAttribute('aria-pressed', isDate ? 'true' : 'false');
     button.dataset.orderMode = mode;
-    button.innerHTML = `${materialIconMarkup(isDate ? DATE_ORDER_ICON : WBS_ORDER_ICON)}<span>${isDate ? 'زمانی' : 'WBS'}</span>`;
+    button.innerHTML = `${materialIconMarkup(isDate ? DATE_ORDER_ICON : WBS_ORDER_ICON)}<span>${caption}</span>`;
   };
 
   paint();
   button.addEventListener('click', () => {
-    setGanttOrderMode(ganttOrderMode() === 'date' ? 'wbs' : 'date');
+    const index = GANTT_ORDER_MODES.indexOf(ganttOrderMode());
+    setGanttOrderMode(GANTT_ORDER_MODES[(index + 1) % GANTT_ORDER_MODES.length]);
     refreshWbs();
   });
   return button;
