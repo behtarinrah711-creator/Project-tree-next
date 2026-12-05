@@ -37,7 +37,7 @@ test('bulk save requires write access to the timeline even with tree edit access
   assert.match(saveTimelineChain('unavailable',drafts,start).error,/دسترسی/);
 });
 
-test('preserves an existing SS link and starts after the longest member of the group', () => {
+test('preserves an existing SS link and starts after the last row, even when another work finishes later', () => {
   const source = project({b:{dependencies:[{predecessorId:'a',type:'SS',lagDays:0}]}});
   source.tasks[0].workTasks.push({id:'d',title:'d'});
   const result = previewTimelineChain(source,[
@@ -45,8 +45,8 @@ test('preserves an existing SS link and starts after the longest member of the g
     {id:'c',duration:2,relation:'SS'},{id:'d',duration:2,relation:'FS'},
   ],start);
   assert.equal(result.error,undefined);
-  assert.deepEqual(result.items.map(item => item.scheduleStart),[start,start,start,'1405/09/24']);
-  assert.deepEqual(result.items[3].dependencies,['a','b','c'].map(predecessorId => ({predecessorId,type:'FS',lagDays:0})));
+  assert.deepEqual(result.items.map(item => item.scheduleStart),[start,start,start,'1405/09/16']);
+  assert.deepEqual(result.items[3].dependencies,[{predecessorId:'c',type:'FS',lagDays:0}]);
   assert.equal(source.tasks[0].workTasks[3].dependencies,undefined);
 });
 
@@ -66,11 +66,14 @@ test('changes only the edited relationship and keeps other dependencies', () => 
 });
 
 test('joining a previously serial work to its SS group removes generated finish constraints', () => {
-  const initial = previewTimelineChain(project(),[
-    {id:'a',duration:6},{id:'b',duration:10,relation:'SS'},{id:'c',duration:2,relation:'FS'},
-  ],start);
-  assert.equal(initial.items[2].scheduleStart,'1405/09/24');
-  const next = previewTimelineChain(initial.project,[
+  const initial = project({
+    a:{scheduleStart:start,scheduleEnd:'1405/09/19'},
+    b:{dependencies:[{predecessorId:'a',type:'SS',lagDays:0}]},
+    c:{timelineChainGroupPredecessorIds:['a'],dependencies:[
+      {predecessorId:'a',type:'FS',lagDays:0},{predecessorId:'b',type:'FS',lagDays:0},
+    ]},
+  });
+  const next = previewTimelineChain(initial,[
     {id:'a',duration:6},{id:'b',duration:10},{id:'c',duration:2,relation:'SS'},
   ],start);
   assert.equal(next.error,undefined);
