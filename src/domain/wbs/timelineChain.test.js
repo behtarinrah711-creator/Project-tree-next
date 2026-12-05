@@ -95,3 +95,35 @@ test('explicitly removing the adjacent relationship preserves other predecessors
   assert.equal(result.error,undefined);
   assert.deepEqual(result.items[1].predecessorIds,['c']);
 });
+
+test('opening and saving a reordered preview preserves all pre-existing links and dates', () => {
+  const source = project({
+    a:{scheduleStart:start,scheduleEnd:'1405/09/15'},
+    b:{predecessorIds:['a']},
+    c:{dependencies:[{predecessorId:'a',type:'SS',lagDays:1}]},
+  });
+  const result = previewTimelineChain(source,[
+    {id:'c',duration:2,durationEdited:false},
+    {id:'b',duration:2,durationEdited:false},
+    {id:'a',duration:2,durationEdited:false},
+  ],'');
+  assert.equal(result.project,source);
+  assert.deepEqual(result.items[0].dependencies,[{predecessorId:'a',type:'SS',lagDays:1}]);
+  assert.deepEqual(result.items[1].predecessorIds,['a']);
+});
+
+test('changing duration preserves a nonadjacent predecessor and its lag', () => {
+  const source = project({
+    a:{scheduleStart:start,scheduleEnd:'1405/09/15'},
+    c:{scheduleStart:'1405/09/18',scheduleEnd:'1405/09/19',
+      dependencies:[{predecessorId:'a',type:'FS',lagDays:2}]},
+  });
+  const result = previewTimelineChain(source,[
+    {id:'a',duration:2,durationEdited:false},
+    {id:'b',duration:2,durationEdited:false},
+    {id:'c',duration:4,durationEdited:true},
+  ],'');
+  assert.equal(result.error,undefined);
+  assert.equal(result.items[2].scheduleEnd,'1405/09/21');
+  assert.deepEqual(result.items[2].dependencies,[{predecessorId:'a',type:'FS',lagDays:2}]);
+});
