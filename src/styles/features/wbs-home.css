@@ -405,8 +405,8 @@ body:has(.wbs-home-root){background:#fff;}
   width: 100%; min-width: 0; height: auto; min-height: 34px; padding: 2px 0;
   white-space: normal; line-height: 1.35;
 }
-.wbs-chain-preview-table .wbs-chain-task-title { text-align: start; overflow-wrap: anywhere; }
-.wbs-chain-preview-table small { display: block; font-size: 11px; }
+.wbs-chain-preview-table .wbs-chain-task-title { display: block; text-align: right; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.wbs-chain-preview-table small { display: block; font-size: 11px; color: var(--text-dim); overflow-wrap: anywhere; }
 .wbs-chain-preview-table select { width: 100%; min-width: 0; min-height: 34px; font-size: 12px; }
 .wbs-chain-preview-table input[type="checkbox"] { margin: 0; accent-color: #237b3e; }
 .wbs-chain-preview-table .wbs-gantt-grip { margin: 0; padding: 0; width: 100%; min-width: 0; }
