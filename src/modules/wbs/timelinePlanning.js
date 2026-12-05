@@ -147,7 +147,7 @@ function openChainPreview(projectId, items, onSaved){
               const option = document.createElement('option');
               option.value = type;
               option.textContent = type === 'none' ? '—' : type;
-              if(type === 'none') option.label = !firstIds.has(draft.id) ? 'SS · گروه' : otherLinks.length ? '—' : 'بدون رابطه';
+              if(type === 'none') option.label = 'بدون رابطه';
               select.append(option);
             }
             select.value = relation;
