@@ -35,3 +35,44 @@ test('bulk save requires write access to the timeline even with tree edit access
   t.after(() => { delete globalThis.window; });
   assert.match(saveTimelineChain('unavailable',drafts,start).error,/دسترسی/);
 });
+
+test('preserves an existing SS link and starts after the longest member of the group', () => {
+  const source = project({b:{dependencies:[{predecessorId:'a',type:'SS',lagDays:0}]}});
+  source.tasks[0].workTasks.push({id:'d',title:'d'});
+  const result = previewTimelineChain(source,[
+    {id:'a',duration:6},{id:'b',duration:10},
+    {id:'c',duration:2,relation:'SS'},{id:'d',duration:2,relation:'FS'},
+  ],start);
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.items.map(item => item.scheduleStart),[start,start,start,'1405/09/24']);
+  assert.deepEqual(result.items[3].dependencies,['a','b','c'].map(predecessorId => ({predecessorId,type:'FS',lagDays:0})));
+  assert.equal(source.tasks[0].workTasks[3].dependencies,undefined);
+});
+
+test('changes only the edited relationship and keeps other dependencies', () => {
+  const source = project({b:{dependencies:[
+    {predecessorId:'a',type:'SS',lagDays:0},
+    {predecessorId:'x',type:'FS',lagDays:0},
+  ]}});
+  source.tasks[0].workTasks.push({id:'x',title:'x',scheduleStart:'1405/09/10',scheduleEnd:'1405/09/11'});
+  const result = previewTimelineChain(source,[drafts[0],{...drafts[1],relation:'FS'},drafts[2]],start);
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.items[1].dependencies,[
+    {predecessorId:'a',type:'FS',lagDays:0},
+    {predecessorId:'x',type:'FS',lagDays:0},
+  ]);
+  assert.equal(result.items[1].scheduleStart,'1405/09/16');
+});
+
+test('joining a previously serial work to its SS group removes generated finish constraints', () => {
+  const initial = previewTimelineChain(project(),[
+    {id:'a',duration:6},{id:'b',duration:10,relation:'SS'},{id:'c',duration:2},
+  ],start);
+  assert.equal(initial.items[2].scheduleStart,'1405/09/24');
+  const next = previewTimelineChain(initial.project,[
+    {id:'a',duration:6},{id:'b',duration:10},{id:'c',duration:2,relation:'SS'},
+  ],start);
+  assert.equal(next.error,undefined);
+  assert.equal(next.items[2].scheduleStart,start);
+  assert.deepEqual(next.items[2].dependencies,[{predecessorId:'b',type:'SS',lagDays:0}]);
+});

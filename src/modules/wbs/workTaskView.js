@@ -234,7 +234,7 @@ export function workFormResponsibleIds(project,task,{contractLocked=false}={}){
   };
 }
 
-function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone }){
+function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   const parentTitles = [];
   if(task?.parentTaskId){
@@ -269,11 +269,13 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   let titleEditor;
   let saving=false;
   let milestoneField;
+  let dismissForm;
   const overlay=openWbsSheet({
     title:subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
     historyKey:`wbs-work-task:${projectId}:${task?.id || work.id}`,
-    saveLabel:'ذخیره',readOnly,
-    body(root){
+    saveLabel:'ذخیره',readOnly,keepParent,
+    body(root,dismiss){
+      dismissForm=dismiss;
       root.classList.add('wbs-compact-task-form');
       if(path)root.append(workPathRow(path));
       const section=text=>{
@@ -718,7 +720,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           if(JSON.stringify(actual)!==JSON.stringify(expected)){
             throw new Error('مسئول پیگیری در سرور ذخیره نشد');
           }
-          if(overlay.isConnected)closeWbsSheet();
+          if(overlay.isConnected)dismissForm();
           onChanged?.();
         }).catch(error=>{
           window.KarhaUI?.showToast?.('ذخیره در سرور تأیید نشد ('+error.message+'). دوباره تلاش کنید.');

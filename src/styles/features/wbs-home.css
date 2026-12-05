@@ -387,14 +387,16 @@ body:has(.wbs-home-root){background:#fff;}
   white-space: nowrap;
 }
 .wbs-gantt-planning-action:disabled { opacity: .45; }
-.wbs-chain-preview-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-block: 8px;
-  border-bottom: 1px solid #ece7df;
-}
-.wbs-chain-preview-row > div { flex: 1; min-inline-size: 0; }
+.wbs-chain-preview-table { width: 100%; border-collapse: collapse; direction: rtl; font-size: 13px; }
+.wbs-chain-preview-table th,
+.wbs-chain-preview-table td { padding: 2px 4px; text-align: center; }
+.wbs-chain-preview-table :is(th,td):first-child { text-align: start; }
+.wbs-chain-preview-table tbody { border-bottom: 1px solid #d8d2cb; }
+.wbs-chain-preview-table tbody:has(tr + tr) { background: #f3f6fb; }
+.wbs-chain-preview-table tbody tr + tr td:first-child { padding-inline-start: 12px; }
+.wbs-chain-preview-table .wbs-chain-task-title { text-align: start; white-space: normal; }
+.wbs-chain-preview-table small { display: block; font-size: 11px; }
+.wbs-chain-preview-table select { min-height: 36px; max-width: 100%; }
 .wbs-chain-preview-row.wbs-drop-before { box-shadow: inset 0 3px #033e8a; }
 .wbs-chain-preview-row.wbs-drop-after { box-shadow: inset 0 -3px #033e8a; }
 .wbs-chain-preview-overlay .sheet-head { grid-template-columns: minmax(84px,1fr) minmax(0,3fr) minmax(84px,1fr); }

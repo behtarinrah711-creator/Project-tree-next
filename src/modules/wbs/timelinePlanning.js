@@ -1,10 +1,11 @@
 import { projectRepository } from '../../data/projectRepository.js';
-import { canChainTask, previewTimelineChain, saveTimelineChain } from '../../domain/wbs/timelineChain.js';
-import { scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { canChainTask, previewTimelineChain, saveTimelineChain, timelineChainRelation } from '../../domain/wbs/timelineChain.js';
+import { flattenDependencyCandidates, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { toEnglishDigits, toPersianDigits } from '../../ui/digits.js';
 import { bindRowDrag } from './wbsDrag.js';
 import { fieldRow, openWbsSheet } from './wbsSheet.js';
+import { openCreateWorkTaskSheet } from './workTaskView.js';
 
 function control(label, action){
   const button = document.createElement('button');
@@ -59,35 +60,16 @@ function openChainPreview(projectId, items, onSaved){
         refresh();
       }));
       root.append(fieldRow('شروع کار اول',date));
-      const list = document.createElement('div');
-      list.className = 'wbs-chain-preview-list';
-      root.append(list);
-      const ranges = new Map(items.map((item,index) => {
-        const draft = drafts[index];
-        const duration = control('',() => openNumpadGeneric(String(draft.duration), raw => {
-          const value = Number(toEnglishDigits(String(raw)));
-          if(!Number.isInteger(value) || value < 1) return;
-          draft.duration = value;
-          refresh();
-        },{suffix:' روز',maxLen:5}));
-        const range = document.createElement('div');
-        const row = document.createElement('div');
-        row.className = 'wbs-chain-preview-row';
-        const content = document.createElement('div');
-        content.append(fieldRow(item.title,duration),range);
-        row.append(content,timelineGrip(item.title));
-        list.append(row);
-        bindRowDrag(row,{
-          id:draft.id,
-          directSiblings:() => [...list.children],
-          onReorder(ids){
-            drafts.splice(0,drafts.length,...ids.map(id => ranges.get(id).draft));
-            ids.forEach(id => list.append(ranges.get(id).row));
-            refresh();
-          },
-        });
-        return [draft.id,{duration,range,row,draft}];
-      }));
+      const table = document.createElement('table');
+      table.className = 'wbs-chain-preview-table';
+      const headings = table.createTHead().insertRow();
+      for(const label of ['کار','روز','رابطه با ردیف بالا','جابه‌جایی']){
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = label;
+        headings.append(cell);
+      }
+      root.append(table);
       const status = document.createElement('p');
       status.className = 'wbs-sheet-hint';
       status.setAttribute('role','status');
@@ -96,12 +78,65 @@ function openChainPreview(projectId, items, onSaved){
       refresh = () => {
         date.textContent = start ? toPersianDigits(start) : 'انتخاب تاریخ';
         const project = projectRepository.find(projectId);
+        const candidates = new Map(flattenDependencyCandidates(project?.tasks).map(row => [row.id,row]));
         const preview = project ? previewTimelineChain(project,drafts,start) : {error:'پروژه در دسترس نیست.'};
+        table.querySelectorAll('tbody').forEach(group => group.remove());
+        const rows = [];
+        let group;
         drafts.forEach((draft,index) => {
-          const {duration,range} = ranges.get(draft.id);
-          duration.textContent = toPersianDigits(draft.duration)+' روز';
-          const item = preview.items?.[index];
-          range.textContent = item ? toPersianDigits(item.scheduleStart)+' تا '+toPersianDigits(item.scheduleEnd) : '';
+          const source = candidates.get(draft.id);
+          const title = source?.title || items.find(item => String(item.id) === draft.id)?.title || '';
+          const relation = timelineChainRelation(draft,source?.item,drafts[index - 1]?.id);
+          if(relation !== 'SS' || !group) group = table.createTBody();
+          const row = group.insertRow();
+          row.className = 'wbs-chain-preview-row';
+          rows.push(row);
+          const titleButton = control(title,() => {
+            const work = candidates.get(source?.workId)?.item;
+            if(work)openCreateWorkTaskSheet({projectId,work,task:source.item,keepParent:true,canDelete:false,onChanged:refresh});
+          });
+          titleButton.disabled = !source?.workId;
+          titleButton.classList.add('wbs-chain-task-title');
+          row.insertCell().append(titleButton);
+          const scheduled = preview.items?.[index];
+          if(scheduled){
+            const range = document.createElement('small');
+            range.textContent = toPersianDigits(scheduled.scheduleStart)+' تا '+toPersianDigits(scheduled.scheduleEnd);
+            titleButton.parentElement.append(range);
+          }
+          const duration = control(toPersianDigits(draft.duration),() => openNumpadGeneric(String(draft.duration),raw => {
+            const value = Number(toEnglishDigits(String(raw)));
+            if(!Number.isInteger(value) || value < 1) return;
+            draft.duration = value;
+            refresh();
+          },{suffix:' روز',maxLen:5}));
+          duration.setAttribute('aria-label','مدت '+title);
+          row.insertCell().append(duration);
+          const relationCell = row.insertCell();
+          if(relation){
+            const select = document.createElement('select');
+            select.setAttribute('aria-label','رابطهٔ '+title+' با کار قبلی');
+            const options = ['FS','SS'];
+            if(!options.includes(relation)) options.push(relation);
+            for(const type of options){
+              const option = document.createElement('option');
+              option.value = option.textContent = type;
+              select.append(option);
+            }
+            select.value = relation;
+            select.onchange = () => { draft.relation = select.value; refresh(); };
+            relationCell.append(select);
+          }else relationCell.textContent = '—';
+          row.insertCell().append(timelineGrip(title));
+          bindRowDrag(row,{
+            id:draft.id,
+            directSiblings:() => rows,
+            onReorder(ids){
+              const byId = new Map(drafts.map(value => [value.id,value]));
+              drafts.splice(0,drafts.length,...ids.map(id => byId.get(id)));
+              refresh();
+            },
+          });
         });
         root.showChainError(preview.error);
       };
