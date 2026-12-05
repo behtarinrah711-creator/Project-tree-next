@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewTimelineChain, saveTimelineChain } from './timelineChain.js';
+import { previewTimelineChain, reorderTimelineChain, saveTimelineChain, timelineChainGroups } from './timelineChain.js';
 
 const drafts = ['a','b','c'].map((id,index) => ({id,duration:2,...(index ? {relation:'FS'} : {})}));
 const start = '1405/09/14';
@@ -129,4 +129,32 @@ test('changing duration preserves a nonadjacent predecessor and its lag', () => 
   assert.equal(result.error,undefined);
   assert.equal(result.items[2].scheduleEnd,'1405/09/21');
   assert.deepEqual(result.items[2].dependencies,[{predecessorId:'a',type:'FS',lagDays:2}]);
+});
+
+test('swapping SS rows keeps their connected group and moves only the following FS to the last work', () => {
+  const links = (predecessorId,type = 'SS') => ({predecessorId,type,lagDays:0});
+  const source = project({
+    a:{scheduleStart:start,scheduleEnd:'1405/09/19'},
+    b:{scheduleMode:'auto',scheduleDuration:10,dependencies:[links('a')]},
+    c:{scheduleMode:'auto',scheduleDuration:60,dependencies:[links('b'),links('a')]},
+  });
+  source.tasks[0].workTasks.push(
+    {id:'d',title:'d',dependencies:[links('c','FS'),links('x','FS')]},
+    {id:'x',title:'x',scheduleStart:'1405/09/11',scheduleEnd:'1405/09/12'},
+  );
+  const items = source.tasks[0].workTasks;
+  const candidates = new Map(items.map(item => [item.id,{item}]));
+  const selected = ['a','b','c','d'].map(id => ({
+    id,duration:candidates.get(id).item.scheduleDuration || 6,durationEdited:false,
+  }));
+  const groups = timelineChainGroups(selected,candidates);
+  assert.deepEqual(groups,[['a','b','c'],['d']]);
+  const reordered = reorderTimelineChain(selected,['a','c','b','d'],groups,candidates,'c');
+  assert.deepEqual(timelineChainGroups(reordered,candidates),[['a','c','b'],['d']]);
+  const result = previewTimelineChain(source,reordered,'');
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.items[1].dependencies,[links('b'),links('a')]);
+  assert.deepEqual(result.items[2].dependencies,[links('a')]);
+  assert.deepEqual(result.items[3].dependencies,[links('x','FS'),links('b','FS')]);
+  assert.equal(result.items[3].scheduleStart,'1405/09/24');
 });

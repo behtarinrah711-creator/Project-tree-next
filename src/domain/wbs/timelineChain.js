@@ -20,6 +20,63 @@ export function timelineChainRelation(draft, item, previousId){
   return (edited && draft.relation) || existing?.type || 'none';
 }
 
+export function timelineChainGroups(drafts, candidates){
+  const neighbors = new Map(drafts.map(({id}) => [id,new Set()]));
+  drafts.forEach((draft,index) => {
+    const previousId = drafts[index - 1]?.id;
+    const item = candidates.get(draft.id)?.item;
+    const links = dependencyRows(item).filter(link => link.predecessorId !== previousId);
+    if(timelineChainRelation(draft,item,previousId) === 'SS') links.push({predecessorId:previousId,type:'SS'});
+    for(const link of links){
+      if(link.type !== 'SS' || !neighbors.has(link.predecessorId)) continue;
+      neighbors.get(draft.id).add(link.predecessorId);
+      neighbors.get(link.predecessorId).add(draft.id);
+    }
+  });
+  const components = new Map();
+  for(const {id} of drafts){
+    if(components.has(id)) continue;
+    const pending = [id];
+    while(pending.length){
+      const current = pending.pop();
+      if(components.has(current)) continue;
+      components.set(current,id);
+      pending.push(...neighbors.get(current));
+    }
+  }
+  const groups = [];
+  for(const {id} of drafts){
+    const group = groups.at(-1);
+    if(group && components.get(group[0]) === components.get(id)) group.push(id);
+    else groups.push([id]);
+  }
+  return groups;
+}
+
+export function reorderTimelineChain(drafts, ids, groups, candidates, movedId){
+  const byId = new Map(drafts.map(draft => [draft.id,draft]));
+  const reordered = ids.map(id => byId.get(id));
+  const group = groups.find(members => members.includes(movedId));
+  if(!group || group.length < 2) return reordered;
+  const start = drafts.findIndex(draft => draft.id === group[0]);
+  const end = start + group.length;
+  const last = reordered[end - 1].id;
+  const following = reordered[end];
+  if(!following || last === group.at(-1) || !reordered.slice(start,end).every(draft => group.includes(draft.id))){
+    return reordered;
+  }
+  const links = dependencyRows(candidates.get(following.id)?.item);
+  const oldLink = links.find(link => link.type === 'FS' && link.predecessorId === group.at(-1))
+    || links.find(link => link.type === 'FS' && group.includes(link.predecessorId));
+  reordered[end] = {
+    ...following,
+    relation:'FS',
+    relationPredecessorId:last,
+    replacePredecessorId:following.replacePredecessorId || oldLink?.predecessorId,
+  };
+  return reordered;
+}
+
 export function previewTimelineChain(project, drafts, startDate, now = Date.now()){
   const start = jalaliDayNumber(startDate);
   if(startDate && start === null) return { error:'تاریخ شروع کار اول معتبر نیست.' };
@@ -39,7 +96,10 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
     const edited = Boolean(previous && draft.relation && (!draft.relationPredecessorId || draft.relationPredecessorId === previous));
     if(!edited && draft.durationEdited === false && (index || start === null)) continue;
     const previousGroupLinks = new Set(edited ? item.timelineChainGroupPredecessorIds || [] : []);
+    const replacedId = edited && relation === 'FS' && draft.replacePredecessorId !== previous ? draft.replacePredecessorId : null;
+    const replacedLink = dependencyRows(item).find(link => link.predecessorId === replacedId && link.type === 'FS');
     const dependencies = dependencyRows(item).filter(link =>
+      link.predecessorId !== replacedLink?.predecessorId).filter(link =>
       link.predecessorId === previous ||
       !previousGroupLinks.has(link.predecessorId) || link.type !== 'FS' || link.lagDays !== 0);
     const previousIndex = dependencies.findIndex(link => link.predecessorId === previous);
@@ -50,7 +110,7 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
     if(hasPreviousLink){
       linkedRows.add(draft.id);
       if(previousIndex === -1){
-        dependencies.push({predecessorId:previous,type:relation,lagDays:0});
+        dependencies.push({predecessorId:previous,type:relation,lagDays:replacedLink?.lagDays || 0});
       }else if(edited && dependencies[previousIndex].type !== relation){
         dependencies[previousIndex] = {predecessorId:previous,type:relation,lagDays:0};
       }
