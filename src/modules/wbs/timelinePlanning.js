@@ -50,8 +50,14 @@ function openChainPreview(projectId, items, onSaved){
   });
   let start = items[0].scheduleStart || '';
   let refresh;
+  const reviewKey = 'saosa:gantt-reviewed:'+projectId;
+  let reviewed = new Set();
+  try{
+    const saved = JSON.parse(window.localStorage.getItem(reviewKey) || '[]');
+    if(Array.isArray(saved)) reviewed = new Set(saved);
+  }catch{}
   const sheet = openWbsSheet({
-    title:'اجرای پشت‌سرهم',
+    title:'پیش‌نمایش اتصال کارها',
     saveLabel:'ثبت پیش‌نیاز',
     autoFocus:false,
     body(root){
@@ -62,11 +68,19 @@ function openChainPreview(projectId, items, onSaved){
       root.append(fieldRow('شروع کار اول',date));
       const table = document.createElement('table');
       table.className = 'wbs-chain-preview-table';
+      const columns = document.createElement('colgroup');
+      for(const name of ['number','title','days','relation','review','drag']){
+        const column = document.createElement('col');
+        column.className = 'wbs-chain-column-'+name;
+        columns.append(column);
+      }
+      table.append(columns);
       const headings = table.createTHead().insertRow();
-      for(const label of ['کار','روز','رابطه با ردیف بالا','جابه‌جایی']){
+      for(const label of ['#','کار','روز','رابطه','تیک','درگ']){
         const cell = document.createElement('th');
         cell.scope = 'col';
         cell.textContent = label;
+        if(label === 'رابطه') cell.title = 'رابطه با ردیف بالا';
         headings.append(cell);
       }
       root.append(table);
@@ -75,7 +89,10 @@ function openChainPreview(projectId, items, onSaved){
       status.setAttribute('role','status');
       root.append(status);
       root.showChainError = error => { status.textContent = error || ''; };
-      refresh = () => {
+      refresh = (anchorId) => {
+        const previousScroll = root.scrollTop;
+        const anchor = [...table.rows].find(row => row.dataset.wbsId === anchorId && anchorId);
+        const anchorTop = anchor?.getBoundingClientRect().top;
         date.textContent = start ? toPersianDigits(start) : 'انتخاب تاریخ';
         const project = projectRepository.find(projectId);
         const candidates = new Map(flattenDependencyCandidates(project?.tasks).map(row => [row.id,row]));
@@ -91,6 +108,7 @@ function openChainPreview(projectId, items, onSaved){
           const row = group.insertRow();
           row.className = 'wbs-chain-preview-row';
           rows.push(row);
+          row.insertCell().textContent = toPersianDigits(index+1);
           const titleButton = control(title,() => {
             const work = candidates.get(source?.workId)?.item;
             if(work)openCreateWorkTaskSheet({projectId,work,task:source.item,keepParent:true,canDelete:false,onChanged:refresh});
@@ -99,7 +117,7 @@ function openChainPreview(projectId, items, onSaved){
           titleButton.classList.add('wbs-chain-task-title');
           row.insertCell().append(titleButton);
           const scheduled = preview.items?.[index];
-          if(scheduled){
+          if(scheduled?.scheduleStart && scheduled.scheduleEnd){
             const range = document.createElement('small');
             range.textContent = toPersianDigits(scheduled.scheduleStart)+' تا '+toPersianDigits(scheduled.scheduleEnd);
             titleButton.parentElement.append(range);
@@ -116,17 +134,31 @@ function openChainPreview(projectId, items, onSaved){
           if(relation){
             const select = document.createElement('select');
             select.setAttribute('aria-label','رابطهٔ '+title+' با کار قبلی');
-            const options = ['FS','SS'];
+            const options = ['none','FS','SS'];
             if(!options.includes(relation)) options.push(relation);
             for(const type of options){
               const option = document.createElement('option');
-              option.value = option.textContent = type;
+              option.value = type;
+              option.textContent = type === 'none' ? '—' : type;
+              if(type === 'none') option.label = 'بدون رابطه';
               select.append(option);
             }
             select.value = relation;
-            select.onchange = () => { draft.relation = select.value; refresh(); };
+            select.onchange = () => { draft.relation = select.value; refresh(draft.id); };
             relationCell.append(select);
           }else relationCell.textContent = '—';
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = reviewed.has(draft.id);
+          check.setAttribute('aria-label','ترتیب بررسی شد: '+title);
+          row.classList.toggle('is-reviewed',check.checked);
+          check.onchange = () => {
+            if(check.checked) reviewed.add(draft.id);
+            else reviewed.delete(draft.id);
+            row.classList.toggle('is-reviewed',check.checked);
+            try{ window.localStorage.setItem(reviewKey,JSON.stringify([...reviewed])); }catch{}
+          };
+          row.insertCell().append(check);
           row.insertCell().append(timelineGrip(title));
           bindRowDrag(row,{
             id:draft.id,
@@ -139,6 +171,12 @@ function openChainPreview(projectId, items, onSaved){
           });
         });
         root.showChainError(preview.error);
+        root.scrollTop = previousScroll;
+        const updated = rows.find(row => row.dataset.wbsId === anchorId);
+        if(updated && anchorTop !== undefined){
+          root.scrollTop += updated.getBoundingClientRect().top - anchorTop;
+          updated.querySelector('select')?.focus({preventScroll:true});
+        }
       };
       refresh();
     },
