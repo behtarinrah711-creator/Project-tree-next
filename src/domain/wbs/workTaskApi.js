@@ -38,16 +38,16 @@ function validate(projectId, workId, input){
   const contractTemplateId=String(input?.contractTemplateId || '');
   if(input.hasContract && contractTemplateId && !(projectRepository.find(projectId)?.contractTemplates || []).some(t=>!t.trashed && String(t.id)===contractTemplateId)) return {ok:false,code:'contract_template'};
   const contractApproverContactIds=[...new Set((Array.isArray(input?.contractApproverContactIds)?input.contractApproverContactIds:[]).map(String).filter(Boolean))];
-  if(input.hasContract && contractApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;}))return {ok:false,code:'approver'};
+  if(input.hasContract && contractApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;}))return {ok:false,code:'approver',field:'contractApprover'};
   if(!title) return { ok:false, code:'title' };
   if(!input.isSubwork && input?.type !== '' && !WORK_TYPES.includes(input?.type)) return { ok:false, code:'type' };
   if(!TASK_PRIORITIES.includes(input?.priority)) return { ok:false, code:'priority' };
   if(!Number.isFinite(weight) || weight <= 0) return { ok:false, code:'weight' };
-  for(const ids of [input.assigneeContactIds,input.financeContactIds]){
+  for(const [field, ids] of [['assignee',input.assigneeContactIds],['finance',input.financeContactIds]]){
     if(ids!==undefined && (!Array.isArray(ids) || ids.some(id=>{
       const contact=contactRepository.get(projectId,id);
       return !contact || contact.trashed;
-    })))return {ok:false,code:'assignee'};
+    })))return {ok:false,code:'assignee',field};
   }
   if(assigneeContactId && !contactRepository.get(projectId, assigneeContactId)) return { ok:false, code:'assignee' };
   if(counterpartyContactId && !contactRepository.get(projectId, counterpartyContactId)) return { ok:false, code:'counterparty' };
@@ -195,21 +195,24 @@ export const workTaskApi = {
     const updated=patch.updatedSchedule;
     if(updated && ([updated.duration,updated.remainingDuration].some(value=>
       value!==undefined && (!Number.isInteger(value)||value<1||value>99999)) ||
-      (updated.start!==undefined && !validDateRange(updated.start,updated.start))))return {ok:false,code:'dates'};
+      (updated.start!==undefined && !validDateRange(updated.start,updated.start)))){
+      const invalidStart=updated.start!==undefined && !validDateRange(updated.start,updated.start);
+      return {ok:false,code:'dates',field:invalidStart?'updatedStart':'updatedDuration'};
+    }
     if(current.completionState==='pending_approval' && Array.isArray(patch.executionApproverContactIds)
       && JSON.stringify(executionApproverIds(current))!==JSON.stringify(executionApproverIds(patch)))
-      return {ok:false,code:'approver'};
+      return {ok:false,code:'approver',field:'approver',message:'تا زمان تعیین تکلیف تأیید کار، مسئولان تأیید قابل تغییر نیستند.'};
     const linkedContract=linkedWorkTaskContract(projectId,workId,taskId);
     const currentTemplateId=String(current.contractTemplateId || linkedContract?.templateId || '');
     const work=workTaskRepository.work(projectId,workId);
     const parent=current.parentTaskId?activeWorkTasks(work).find(task=>String(task.id)===String(current.parentTaskId)):work;
     const next = inheritSubworkFields({ ...current, contractTemplateId:currentTemplateId, ...patch },parent);
     if(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft') && !next.hasContract){
-      return {ok:false,code:'contract_locked'};
+      return {ok:false,code:'contract_locked',field:'hasContract',message:'برای برداشتن تیک قرارداد، ابتدا قرارداد را حذف کنید.'};
     }
-    if(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft') && String(next.contractTemplateId || '')!==currentTemplateId) return {ok:false,code:'contract_locked'};
+    if(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft') && String(next.contractTemplateId || '')!==currentTemplateId) return {ok:false,code:'contract_locked',field:'contract_template',message:'قالب قرارداد ثبت‌شده قابل تغییر نیست.'};
     if(linkedContract && ['pending','approved'].includes(linkedContract.approvalStatus) &&
-      JSON.stringify([...(next.contractApproverContactIds || [])].map(String).sort())!==JSON.stringify([...(current.contractApproverContactIds || [])].map(String).sort()))return {ok:false,code:'contract_locked'};
+      JSON.stringify([...(next.contractApproverContactIds || [])].map(String).sort())!==JSON.stringify([...(current.contractApproverContactIds || [])].map(String).sort()))return {ok:false,code:'contract_locked',field:'contractApprover',message:'مسئولان تأیید قرارداد در انتظار تأیید یا تأییدشده قابل تغییر نیستند.'};
     const dependencyCheck = validatePredecessors(projectRepository.find(projectId)?.tasks || [], taskId, next.predecessorIds || []);
     if(!dependencyCheck.ok) return dependencyCheck;
     const checked = validate(projectId, workId, next);
