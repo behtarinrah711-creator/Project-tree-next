@@ -1,5 +1,5 @@
 import { projectRepository } from '../../data/projectRepository.js';
-import { canChainTask, previewTimelineChain, saveTimelineChain, timelineChainRelation } from '../../domain/wbs/timelineChain.js';
+import { canChainTask, previewTimelineChain, saveTimelineChain, timelineChainRelation, timelineChainGroups, reorderTimelineChain } from '../../domain/wbs/timelineChain.js';
 import { dependencyRows, flattenDependencyCandidates, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { toEnglishDigits, toPersianDigits } from '../../ui/digits.js';
@@ -92,13 +92,15 @@ function openChainPreview(projectId, items, onSaved){
         const preview = project ? previewTimelineChain(project,drafts,'') : {error:'پروژه در دسترس نیست.'};
         table.querySelectorAll('tbody').forEach(group => group.remove());
         const rows = [];
+        const groups = timelineChainGroups(drafts,candidates);
+        const firstIds = new Set(groups.map(group => group[0]));
         let group;
         drafts.forEach((draft,index) => {
           const source = candidates.get(draft.id);
           const title = source?.title || items.find(item => String(item.id) === draft.id)?.title || '';
           const previousId = drafts[index - 1]?.id;
           const relation = timelineChainRelation(draft,source?.item,previousId);
-          if(relation !== 'SS' || !group) group = table.createTBody();
+          if(firstIds.has(draft.id)) group = table.createTBody();
           const row = group.insertRow();
           row.className = 'wbs-chain-preview-row';
           rows.push(row);
@@ -116,7 +118,7 @@ function openChainPreview(projectId, items, onSaved){
             range.textContent = toPersianDigits(scheduled.scheduleStart)+' تا '+toPersianDigits(scheduled.scheduleEnd);
             titleButton.parentElement.append(range);
           }
-          const otherLinks = dependencyRows(source?.item).filter(link => link.predecessorId !== previousId);
+          const otherLinks = dependencyRows(scheduled || source?.item).filter(link => link.predecessorId !== previousId);
           if(otherLinks.length){
             const details = document.createElement('small');
             details.className = 'wbs-chain-existing-links';
@@ -145,13 +147,14 @@ function openChainPreview(projectId, items, onSaved){
               const option = document.createElement('option');
               option.value = type;
               option.textContent = type === 'none' ? '—' : type;
-              if(type === 'none') option.label = otherLinks.length ? '—' : 'بدون رابطه';
+              if(type === 'none') option.label = !firstIds.has(draft.id) ? 'SS · گروه' : otherLinks.length ? '—' : 'بدون رابطه';
               select.append(option);
             }
             select.value = relation;
             select.onchange = () => {
               draft.relation = select.value;
               draft.relationPredecessorId = previousId;
+              delete draft.replacePredecessorId;
               refresh(draft.id);
             };
             relationCell.append(select);
@@ -173,9 +176,9 @@ function openChainPreview(projectId, items, onSaved){
             id:draft.id,
             directSiblings:() => rows,
             onReorder(ids){
-              const byId = new Map(drafts.map(value => [value.id,value]));
-              drafts.splice(0,drafts.length,...ids.map(id => byId.get(id)));
-              refresh();
+              const reordered = reorderTimelineChain(drafts,ids,groups,candidates,draft.id);
+              drafts.splice(0,drafts.length,...reordered);
+              refresh(draft.id);
             },
           });
         });
