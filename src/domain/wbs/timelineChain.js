@@ -16,7 +16,8 @@ export function canChainTask(item){
 export function timelineChainRelation(draft, item, previousId){
   if(!previousId) return null;
   const existing = dependencyRows(item).find(link => link.predecessorId === previousId);
-  return draft.relation || existing?.type || 'none';
+  const edited = !draft.relationPredecessorId || draft.relationPredecessorId === previousId;
+  return (edited && draft.relation) || existing?.type || 'none';
 }
 
 export function previewTimelineChain(project, drafts, startDate, now = Date.now()){
@@ -24,43 +25,60 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
   if(startDate && start === null) return { error:'تاریخ شروع کار اول معتبر نیست.' };
   const candidates = new Map(flattenDependencyCandidates(project.tasks).map(row => [row.id,row]));
   const updates = new Map();
+  const seen = new Set();
   let group = [];
+  let groupEdited = false;
   const linkedRows = new Set();
   for(const [index,draft] of drafts.entries()){
     const source = candidates.get(draft.id);
     const item = source && {...source.item, kind:source.kind};
-    if(!item || !canChainTask(item) || updates.has(draft.id) || !Number.isInteger(draft.duration) || draft.duration < 1){
+    if(!item || !canChainTask(item) || seen.has(draft.id) || !Number.isInteger(draft.duration) || draft.duration < 1){
       return { error:'کارها و مدت اجرای آن‌ها را بررسی کنید.' };
     }
+    seen.add(draft.id);
     const previous = drafts[index - 1]?.id;
     const relation = timelineChainRelation(draft,item,previous);
+    const edited = Boolean(previous && draft.relation && (!draft.relationPredecessorId || draft.relationPredecessorId === previous));
     const followsGroup = relation === 'FS' && group.length > 1;
-    const previousGroupLinks = new Set(previous && (draft.relation || followsGroup) ? item.timelineChainGroupPredecessorIds || [] : []);
+    const editsGroupLinks = edited || (followsGroup && groupEdited);
+    if(!edited && !editsGroupLinks && draft.durationEdited === false && (index || start === null)){
+      if(relation !== 'SS'){
+        group = [];
+        groupEdited = false;
+      }
+      group.push(draft.id);
+      continue;
+    }
+    const previousGroupLinks = new Set(editsGroupLinks ? item.timelineChainGroupPredecessorIds || [] : []);
     const dependencies = dependencyRows(item).filter(link =>
       !previousGroupLinks.has(link.predecessorId) || link.type !== 'FS' || link.lagDays !== 0);
     const groupPredecessorIds = [];
-    if(draft.relation === 'none' && previous){
+    if(edited && relation === 'none'){
       const index = dependencies.findIndex(link => link.predecessorId === previous);
       if(index !== -1) dependencies.splice(index,1);
     }
-    const predecessors = followsGroup ? group : previous && relation !== 'none' ? [previous] : [];
+    const predecessors = followsGroup && editsGroupLinks ? group : previous && relation !== 'none' ? [previous] : [];
     if(predecessors.length) linkedRows.add(draft.id);
     for(const predecessorId of predecessors){
       const existing = dependencies.find(link => link.predecessorId === predecessorId);
       if(!existing){
         dependencies.push({predecessorId,type:relation,lagDays:0});
         if(predecessorId !== previous) groupPredecessorIds.push(predecessorId);
-      }else if(predecessorId === previous && draft.relation && existing.type !== relation){
+      }else if(predecessorId === previous && edited && existing.type !== relation){
         existing.type = relation;
         existing.lagDays = 0;
       }else if(followsGroup && (existing.type !== 'FS' || existing.lagDays < 0)){
         return {error:'برای شروع «'+item.title+'» پس از پایان گروه، رابطهٔ آن با «'+candidates.get(predecessorId).title+'» را بررسی کنید.'};
       }
     }
-    if(relation !== 'SS') group = [];
+    if(relation !== 'SS'){
+      group = [];
+      groupEdited = false;
+    }
+    groupEdited ||= edited;
     group.push(draft.id);
     const range = scheduleRangeOf(item);
-    const auto = predecessors.length && (relation === 'SS' || followsGroup || draft.relation || item.scheduleMode === 'auto' || !range);
+    const auto = predecessors.length && (relation === 'SS' || followsGroup || edited || item.scheduleMode === 'auto' || !range);
     const scheduleMode = auto || (!predecessors.length && dependencies.length && item.scheduleMode === 'auto') ? 'auto' : 'manual';
     const day = index ? range?.start ?? (predecessors.length ? start : null) : start ?? range?.start ?? null;
     updates.set(draft.id,{
@@ -71,7 +89,8 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
       updatedAt:Math.max(now,(Number(item.updatedAt) || Date.parse(item.updatedAt) || 0) + 1),
     });
   }
-  if(updates.size < 2) return { error:'حداقل دو کار انتخاب کنید.' };
+  if(seen.size < 2) return { error:'حداقل دو کار انتخاب کنید.' };
+  if(!updates.size) return {project,items:drafts.map(({id}) => candidates.get(id).item)};
   const apply = items => (items || []).map(node => {
     if(!node || node.trashed) return node;
     return {
@@ -91,9 +110,10 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
   const rows = new Map(flattenDependencyCandidates(scheduled.tasks).map(row => [row.id,{...row.item,kind:row.kind}]));
   const lookup = id => scheduleRangeOf(rows.get(id));
   for(const {id,duration} of drafts){
+    if(!linkedRows.has(id)) continue;
     const item = rows.get(id);
     const bound = requiredScheduleStart(item,duration,lookup);
-    if(linkedRows.has(id) && (item.predecessorIds.some(id => !lookup(id)) || !lookup(id) || bound > lookup(id).start)){
+    if(item.predecessorIds.some(id => !lookup(id)) || !lookup(id) || bound > lookup(id).start){
       return { error:'تاریخ یا پیش‌نیاز «'+item.title+'» با ترتیب انتخاب‌شده سازگار نیست.' };
     }
   }
