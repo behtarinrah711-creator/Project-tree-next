@@ -17,8 +17,15 @@ function compareTimelineDates(a, b){
   return aStart - bStart;
 }
 
-export function sortTimelineRows(rows, orderMode = 'date'){
+export function sortTimelineRows(rows, orderMode = 'date', savedOrder = []){
   if(orderMode === 'wbs') return rows;
+  if(orderMode === 'saved'){
+    const rank = new Map((Array.isArray(savedOrder) ? savedOrder : []).map((id,index) => [id,index]));
+    const workRows = rows.filter(row => row.kind === 'workTask').sort((a,b) =>
+      (rank.get(String(a.item.id)) ?? rank.size) - (rank.get(String(b.item.id)) ?? rank.size));
+    let index = 0;
+    return rows.map(row => row.kind === 'workTask' ? workRows[index++] : row);
+  }
 
   return [...rows].sort(compareTimelineDates);
 }
@@ -31,6 +38,7 @@ export function buildTimelineRows(items, projectId, {
   expanded = itemId => isExpanded(projectId, itemId),
   orderMode = ganttOrderMode(),
   showWorkParents = false,
+  savedOrder,
 } = {}){
   let maxDepth = 0;
   const measure = (nodes, depth = 0) => (nodes || []).filter(node => node && !node.trashed).forEach(node => {
@@ -68,5 +76,5 @@ export function buildTimelineRows(items, projectId, {
     for(const task of tasks.filter(task=>!task.parentTaskId))addTask(task,depth+1);
   });
   visit(items);
-  return sortTimelineRows(rows, orderMode);
+  return sortTimelineRows(rows, orderMode, savedOrder);
 }
