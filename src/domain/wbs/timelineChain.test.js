@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { previewTimelineChain, saveTimelineChain } from './timelineChain.js';
 
-const drafts = ['a','b','c'].map(id => ({id,duration:2}));
+const drafts = ['a','b','c'].map((id,index) => ({id,duration:2,...(index ? {relation:'FS'} : {})}));
 const start = '1405/09/14';
 function project(tasks = {}){
   return {id:'p',tasks:[{id:'stage',kind:'stage',workTasks:drafts.map(({id}) => ({
@@ -25,7 +25,8 @@ test('chains selected work in order using inclusive two-day ranges', () => {
 
 test('rejects a cycle or a conflicting dated manual successor', () => {
   assert.ok(previewTimelineChain(project({a:{predecessorIds:['c']}}),drafts,start).error);
-  assert.ok(previewTimelineChain(project({b:{scheduleStart:start,scheduleEnd:start}}),drafts,start).error);
+  assert.ok(previewTimelineChain(project({b:{scheduleStart:start,scheduleEnd:start,predecessorIds:['a']}}),
+    [drafts[0],{id:'b',duration:2},drafts[2]],start).error);
 });
 
 test('bulk save requires write access to the timeline even with tree edit access', t => {
@@ -66,7 +67,7 @@ test('changes only the edited relationship and keeps other dependencies', () => 
 
 test('joining a previously serial work to its SS group removes generated finish constraints', () => {
   const initial = previewTimelineChain(project(),[
-    {id:'a',duration:6},{id:'b',duration:10,relation:'SS'},{id:'c',duration:2},
+    {id:'a',duration:6},{id:'b',duration:10,relation:'SS'},{id:'c',duration:2,relation:'FS'},
   ],start);
   assert.equal(initial.items[2].scheduleStart,'1405/09/24');
   const next = previewTimelineChain(initial.project,[
@@ -75,4 +76,22 @@ test('joining a previously serial work to its SS group removes generated finish 
   assert.equal(next.error,undefined);
   assert.equal(next.items[2].scheduleStart,start);
   assert.deepEqual(next.items[2].dependencies,[{predecessorId:'b',type:'SS',lagDays:0}]);
+});
+
+test('keeps independent selected work independent and leaves undated work undated', () => {
+  const result = previewTimelineChain(project({
+    a:{predecessorIds:['c']},
+    b:{scheduleStart:'1405/09/20',scheduleEnd:'1405/09/21'},
+  }),drafts.map(({id,duration}) => ({id,duration})),'');
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.items.map(item => item.predecessorIds),[['c'],[],[]]);
+  assert.deepEqual(result.items.map(item => item.scheduleStart),['','1405/09/20','']);
+});
+
+test('explicitly removing the adjacent relationship preserves other predecessors', () => {
+  const result = previewTimelineChain(project({b:{predecessorIds:['a','c']}}),[
+    drafts[0],{id:'b',duration:2,relation:'none'},{id:'c',duration:2},
+  ],start);
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.items[1].predecessorIds,['c']);
 });
