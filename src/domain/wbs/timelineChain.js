@@ -21,35 +21,13 @@ export function timelineChainRelation(draft, item, previousId){
 }
 
 export function timelineChainGroups(drafts, candidates){
-  const neighbors = new Map(drafts.map(({id}) => [id,new Set()]));
-  drafts.forEach((draft,index) => {
-    const previousId = drafts[index - 1]?.id;
-    const item = candidates.get(draft.id)?.item;
-    const links = dependencyRows(item).filter(link => link.predecessorId !== previousId);
-    if(timelineChainRelation(draft,item,previousId) === 'SS') links.push({predecessorId:previousId,type:'SS'});
-    for(const link of links){
-      if(link.type !== 'SS' || !neighbors.has(link.predecessorId)) continue;
-      neighbors.get(draft.id).add(link.predecessorId);
-      neighbors.get(link.predecessorId).add(draft.id);
-    }
-  });
-  const components = new Map();
-  for(const {id} of drafts){
-    if(components.has(id)) continue;
-    const pending = [id];
-    while(pending.length){
-      const current = pending.pop();
-      if(components.has(current)) continue;
-      components.set(current,id);
-      pending.push(...neighbors.get(current));
-    }
-  }
   const groups = [];
-  for(const {id} of drafts){
-    const group = groups.at(-1);
-    if(group && components.get(group[0]) === components.get(id)) group.push(id);
-    else groups.push([id]);
-  }
+  drafts.forEach((draft,index) => {
+    const previous = drafts[index - 1]?.id;
+    const item = candidates.get(draft.id)?.item;
+    if(timelineChainRelation(draft,item,previous) === 'SS') groups.at(-1).push(draft.id);
+    else groups.push([draft.id]);
+  });
   return groups;
 }
 
@@ -62,12 +40,28 @@ export function reorderTimelineChain(drafts, ids, groups, candidates, movedId){
   const end = start + group.length;
   const last = reordered[end - 1].id;
   const following = reordered[end];
-  if(!following || last === group.at(-1) || !reordered.slice(start,end).every(draft => group.includes(draft.id))){
-    return reordered;
+  if(!reordered.slice(start,end).every(draft => group.includes(draft.id))) return reordered;
+  const oldHead = byId.get(group[0]);
+  const groupStart = oldHead.groupStart || candidates.get(oldHead.id)?.item.scheduleStart;
+  for(let index = start; index < end; index++){
+    const draft = reordered[index];
+    if(index === start && draft.id === oldHead.id) continue;
+    const oldIndex = group.indexOf(draft.id);
+    const previous = index === start ? null : reordered[index - 1].id;
+    const source = candidates.get(draft.id)?.item;
+    const originalSs = dependencyRows(source).find(link => link.type === 'SS' && link.predecessorId === group[oldIndex - 1]);
+    const replaceSsPredecessorId = Object.hasOwn(draft,'replaceSsPredecessorId')
+      ? draft.replaceSsPredecessorId : originalSs?.predecessorId || null;
+    reordered[index] = {
+      ...draft,relation:previous ? 'SS' : null,relationPredecessorId:previous,
+      replaceSsPredecessorId, groupStart:index === start && draft.id !== oldHead.id ? groupStart : draft.groupStart,
+    };
   }
-  const links = dependencyRows(candidates.get(following.id)?.item);
-  const oldLink = links.find(link => link.type === 'FS' && link.predecessorId === group.at(-1))
-    || links.find(link => link.type === 'FS' && group.includes(link.predecessorId));
+  if(!following || last === group.at(-1)) return reordered;
+  const followingItem = candidates.get(following.id)?.item;
+  if(timelineChainRelation(following,followingItem,group.at(-1)) !== 'FS') return reordered;
+  const links = dependencyRows(followingItem);
+  const oldLink = links.find(link => link.type === 'FS' && link.predecessorId === group.at(-1));
   reordered[end] = {
     ...following,
     relation:'FS',
@@ -94,12 +88,13 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
     const previous = drafts[index - 1]?.id;
     const relation = timelineChainRelation(draft,item,previous);
     const edited = Boolean(previous && draft.relation && (!draft.relationPredecessorId || draft.relationPredecessorId === previous));
-    if(!edited && draft.durationEdited === false && (index || start === null)) continue;
+    const replacedSs = dependencyRows(item).find(link => link.type === 'SS' && link.predecessorId === draft.replaceSsPredecessorId && link.predecessorId !== previous);
+    if(!edited && !replacedSs && draft.durationEdited === false && (index || start === null)) continue;
     const previousGroupLinks = new Set(edited ? item.timelineChainGroupPredecessorIds || [] : []);
     const replacedId = edited && relation === 'FS' && draft.replacePredecessorId !== previous ? draft.replacePredecessorId : null;
     const replacedLink = dependencyRows(item).find(link => link.predecessorId === replacedId && link.type === 'FS');
     const dependencies = dependencyRows(item).filter(link =>
-      link.predecessorId !== replacedLink?.predecessorId).filter(link =>
+      link.predecessorId !== replacedLink?.predecessorId && link.predecessorId !== replacedSs?.predecessorId).filter(link =>
       link.predecessorId === previous ||
       !previousGroupLinks.has(link.predecessorId) || link.type !== 'FS' || link.lagDays !== 0);
     const previousIndex = dependencies.findIndex(link => link.predecessorId === previous);
@@ -110,7 +105,7 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
     if(hasPreviousLink){
       linkedRows.add(draft.id);
       if(previousIndex === -1){
-        dependencies.push({predecessorId:previous,type:relation,lagDays:replacedLink?.lagDays || 0});
+        dependencies.push({predecessorId:previous,type:relation,lagDays:replacedLink?.lagDays ?? replacedSs?.lagDays ?? 0});
       }else if(edited && dependencies[previousIndex].type !== relation){
         dependencies[previousIndex] = {predecessorId:previous,type:relation,lagDays:0};
       }
@@ -118,7 +113,8 @@ export function previewTimelineChain(project, drafts, startDate, now = Date.now(
     const range = scheduleRangeOf(item);
     const auto = hasPreviousLink && (relation === 'SS' || edited || item.scheduleMode === 'auto' || !range);
     const scheduleMode = auto || (!hasPreviousLink && dependencies.length && item.scheduleMode === 'auto') ? 'auto' : 'manual';
-    const day = index ? range?.start ?? (hasPreviousLink ? start : null) : start ?? range?.start ?? null;
+    const groupStart = dependencies.length ? null : jalaliDayNumber(draft.groupStart);
+    const day = groupStart ?? (index ? range?.start ?? (hasPreviousLink ? start : null) : start ?? range?.start ?? null);
     updates.set(draft.id,{
       scheduleMode,scheduleDuration:draft.duration,
       scheduleStart:day === null ? '' : scheduleDate(day),scheduleEnd:day === null ? '' : scheduleDate(day + draft.duration - 1),
