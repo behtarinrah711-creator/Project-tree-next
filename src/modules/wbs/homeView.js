@@ -38,7 +38,6 @@ import {
   selectInput,
   textInput,
 } from './wbsSheet.js';
-import { setGanttOrderMode } from './timelineViewOptions.js';
 import { mountTimelinePlanning, timelineGrip } from './timelinePlanning.js';
 import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
 import { bindRowDrag } from './wbsDrag.js';
@@ -436,7 +435,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
     const visibleIds=new Set(items.map(item=>String(item.id)));
     items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
   }
-  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents,orderMode});
+  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents,orderMode,savedOrder:project.ganttSavedOrder});
   const lookup=interruptionScheduleLookup(project.tasks);
   for(const entry of rows){
     entry.originalTask=originalTasks?.get(String(entry.item.id));
@@ -468,7 +467,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
 }
 
 function renderTimeline(project,items,branchKeys,mode){
-  const content=timelineContent(project,items,{branchKeys,compare:true,orderMode:mode ? 'wbs' : undefined});
+  const content=timelineContent(project,items,{branchKeys,compare:true,orderMode:mode === 'order' ? 'wbs' : undefined});
   content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
@@ -966,7 +965,6 @@ export function renderWbsHome(target = document.getElementById('content'), proje
     tree.append(toolbar,gantt);
     if(editable){
       const setMode = value => {
-        if(!value) setGanttOrderMode('date');
         timelineEditByProject.set(project.id,value);
         rerender();
       };

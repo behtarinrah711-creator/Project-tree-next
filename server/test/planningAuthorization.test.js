@@ -270,3 +270,13 @@ test('root stage Gantt colors require tree or timeline write access',()=>{
   assert.equal(merge({'planning:tree':'edit'}),'#f4b2ad');
   assert.equal(merge({'planning:timeline':'edit'}),'#f4b2ad');
 });
+
+test('saving Gantt row order requires timeline write access and ignores stale IDs',()=>{
+  const current={tasks:[{id:'stage',workTasks:[{id:'a'},{id:'b'}]}],ganttSavedOrder:['a','b']};
+  const incoming={...current,ganttSavedOrder:['b','deleted','a','b']};
+  const merge=level=>mergeSharedProjectPayload(current,incoming,{modules:{
+    'planning:timeline':level,'planning:tree':'create',
+  }}).ganttSavedOrder;
+  assert.deepEqual(merge('view'),['a','b']);
+  assert.deepEqual(merge('create'),['b','a']);
+});

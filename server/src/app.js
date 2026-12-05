@@ -270,11 +270,13 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
     allowBaseline,
     allowPlanningEdits,
   );
+  const validOrderIds = allowBaseline && Array.isArray(incoming?.ganttSavedOrder) ? taskIds(tasks) : null;
   return {
     ...current,
     ...(allowBaseline && incoming?.baselineSetAt
       ? {baselineFinish:incoming.baselineFinish,baselineSetAt:incoming.baselineSetAt,
         ...(Array.isArray(incoming.baselineVersions)?{baselineVersions:incoming.baselineVersions,activeBaselineNumber:incoming.activeBaselineNumber}:{})} : {}),
+    ...(validOrderIds ? {ganttSavedOrder:[...new Set(incoming.ganttSavedOrder.filter(id => typeof id === 'string' && validOrderIds.has(id)))]} : {}),
     tasks,
     ...(Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)?{standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)}:{}),
     ...Object.fromEntries([['contacts','people'],['activityTemplates','activities']]

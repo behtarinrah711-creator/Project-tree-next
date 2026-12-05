@@ -2,6 +2,7 @@ import {projectWithPlannedSchedule, requiredScheduleStart, scheduleDate, schedul
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTimelineRows, sortTimelineRows } from './timelineRows.js';
+import { saveTimelineOrder } from "../../domain/wbs/timelineChain.js";
 import { actualProgress, plannedProgressOf, jalaliDayNumber } from '../../domain/wbs/scheduling.js';
 import { ganttLevelOptions, setGanttLevelVisible } from './timelineViewOptions.js';
 
@@ -141,4 +142,26 @@ test('filtered descendants and work tasks inherit the root stage color',()=>{
   assert.deepEqual(rows.map(({item,branchColor})=>[item.id,branchColor]),[
     ['inner','#add8f5'],['work','#add8f5'],['task','#add8f5'],['other',''],
   ]);
+});
+
+test('saved order round-trips and appends unranked work in WBS order', () => {
+  const parent = {id:'stage',kind:'stage',workTasks:['a','b','c','new'].map(id => task(id))};
+  const source = {id:'p',tasks:[parent],ganttSavedOrder:['a','b','c','deleted']};
+  const saved = saveTimelineOrder(source,[{id:'c'},{id:'a'}]);
+  assert.deepEqual(saved.ganttSavedOrder,['c','a','b']);
+  const reopened = JSON.parse(JSON.stringify(saved));
+  const options = {expanded:()=>true,savedOrder:reopened.ganttSavedOrder};
+  const ids = orderMode => buildTimelineRows(reopened.tasks,'p',{...options,orderMode}).map(row => row.item.id);
+  assert.deepEqual(ids('saved'),['stage','c','a','b','new']);
+  assert.deepEqual(ids('wbs'),['stage','a','b','c','new']);
+  assert.deepEqual(source.ganttSavedOrder,['a','b','c','deleted']);
+});
+
+test('filtering the saved view retains the relative order of selected work', () => {
+  const parent = {id:'stage',kind:'stage',workTasks:['a','b','c'].map(id => task(id))};
+  const rows = buildTimelineRows([parent],'p',{
+    orderMode:'saved',savedOrder:['c','b','a'],expanded:()=>true,
+    branchKeys:new Set(['task:stage:a','task:stage:c']),
+  });
+  assert.deepEqual(rows.map(row => row.item.id),['c','a']);
 });
