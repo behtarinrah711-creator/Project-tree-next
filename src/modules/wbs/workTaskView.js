@@ -290,7 +290,7 @@ function displayWorkSaveErrors(root, titleEditor, errors){
   return false;
 }
 
-function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone }){
+function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   const parentTitles = [];
   if(task?.parentTaskId){
@@ -325,11 +325,13 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   let titleEditor;
   let saving=false;
   let milestoneField;
+  let dismissForm;
   const overlay=openWbsSheet({
     title:subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
     historyKey:`wbs-work-task:${projectId}:${task?.id || work.id}`,
-    saveLabel:'ذخیره',readOnly,
-    body(root){
+    saveLabel:'ذخیره',readOnly,keepParent,
+    body(root,dismiss){
+      dismissForm=dismiss;
       root.classList.add('wbs-compact-task-form');
       if(path)root.append(workPathRow(path));
       const section=text=>{
@@ -786,7 +788,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         if(JSON.stringify(actual)!==JSON.stringify(expected)){
           throw new Error('مسئول پیگیری در سرور ذخیره نشد');
         }
-        if(overlay.isConnected)closeWbsSheet();
+        if(overlay.isConnected)dismissForm();
         onChanged?.();
       }).catch(error=>{
         if(overlay.isConnected)displayWorkSaveErrors(root,titleEditor,[{
@@ -874,7 +876,7 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
           const value=document.createElement('span');value.textContent=selected?.title||'انتخاب مرحله یا کار';
           value.className=selected?'execution-details-filter-value':'is-placeholder';
           pick.append(label,value);
-          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true});
+          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true,keepParent:true});
           row.append(pick);
           if(selected){
             const clear=document.createElement('button');clear.type='button';clear.className='execution-details-filter-clear';clear.textContent='×';
