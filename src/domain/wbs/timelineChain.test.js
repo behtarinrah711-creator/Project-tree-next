@@ -153,8 +153,28 @@ test('swapping SS rows keeps their connected group and moves only the following 
   assert.deepEqual(timelineChainGroups(reordered,candidates),[['a','c','b'],['d']]);
   const result = previewTimelineChain(source,reordered,'');
   assert.equal(result.error,undefined);
-  assert.deepEqual(result.items[1].dependencies,[links('b'),links('a')]);
-  assert.deepEqual(result.items[2].dependencies,[links('a')]);
+  assert.deepEqual(result.items[1].dependencies,[links('a')]);
+  assert.deepEqual(result.items[2].dependencies,[links('c')]);
   assert.deepEqual(result.items[3].dependencies,[links('x','FS'),links('b','FS')]);
   assert.equal(result.items[3].scheduleStart,'1405/09/24');
+});
+
+test('only an adjacent SS relationship continues the displayed group', () => {
+  const sources = new Map([
+    ['b',{item:{dependencies:[{predecessorId:'a',type:'SS'}]}}],
+    ['c',{item:{dependencies:[{predecessorId:'a',type:'SS'}]}}],
+  ]);
+  const selected = ['a','b','c'].map(id => ({id,duration:2}));
+  assert.deepEqual(timelineChainGroups(selected,sources),[['a','b'],['c']]);
+  assert.deepEqual(timelineChainGroups([
+    selected[0],{...selected[1],relation:'none'},selected[2],
+  ],sources),[['a'],['b'],['c']]);
+});
+
+test('reordering an SS group leaves an independent following row unlinked', () => {
+  const candidates = new Map([['b',{item:{dependencies:[{predecessorId:'a',type:'SS'}]}}]]);
+  const selected = ['a','b','c'].map(id => ({id,duration:2}));
+  const reordered = reorderTimelineChain(selected,['b','a','c'],[['a','b'],['c']],candidates,'b');
+  assert.equal(reordered[2].relation,undefined);
+  assert.deepEqual(timelineChainGroups(reordered,candidates),[['b','a'],['c']]);
 });
