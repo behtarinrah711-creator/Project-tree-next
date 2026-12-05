@@ -805,7 +805,7 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
           const value=document.createElement('span');value.textContent=selected?.title||'انتخاب مرحله یا کار';
           value.className=selected?'execution-details-filter-value':'is-placeholder';
           pick.append(label,value);
-          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true});
+          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true,keepParent:true});
           row.append(pick);
           if(selected){
             const clear=document.createElement('button');clear.type='button';clear.className='execution-details-filter-clear';clear.textContent='×';
