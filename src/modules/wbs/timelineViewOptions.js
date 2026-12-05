@@ -10,6 +10,7 @@ const config = {
 };
 
 const levels = new Map();
+export const GANTT_ORDER_MODES = Object.freeze(['date','wbs','saved']);
 let orderMode = 'date';
 
 function levelKey(entry){
@@ -55,7 +56,7 @@ export function ganttLevelState(){ return new Map(levels); }
 export function ganttOrderMode(){ return orderMode; }
 
 export function setGanttOrderMode(value){
-  if(value !== 'date' && value !== 'wbs') return false;
+  if(!GANTT_ORDER_MODES.includes(value)) return false;
   orderMode = value;
   return true;
 }
