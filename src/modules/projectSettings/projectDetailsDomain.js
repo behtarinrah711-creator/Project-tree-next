@@ -27,6 +27,7 @@ export function projectDetailsDraft(project){
   const details = project.settings?.projectDetails || {};
   return {
     name: project.name || '',
+    purchaseFinanceApproval:project.settings?.purchaseFinanceApproval || 'optional',
     responsibilities:Object.fromEntries(PROJECT_RESPONSIBILITIES.map(([role])=>[role,projectResponsibleIds(project,role)])),
     provinceId: details.provinceId || '', cityId: details.cityId || '',
     projectType: details.projectType || '', address: details.address || '',
@@ -55,7 +56,10 @@ export function updateProjectDetails(project, draft){
   if(draft.employerId && !(project.contacts || []).some(item => !item.trashed && String(item.id) === String(draft.employerId))) throw new Error('کارفرما در لیست مخاطبین موجود نیست.');
   return {
     ...project, name,
-    settings: { ...project.settings, projectDetails: {
+    settings: { ...project.settings,
+      ...(['optional','required','locked'].includes(draft.purchaseFinanceApproval) && {
+        purchaseFinanceApproval:draft.purchaseFinanceApproval,
+      }), projectDetails: {
       ...(draft.responsibilities && {responsibilities:normalizeProjectResponsibilities(project,draft.responsibilities)}),
       provinceId, cityId, projectType: draft.projectType || '',
       address: String(draft.address || '').trim(), currency: draft.currency,
