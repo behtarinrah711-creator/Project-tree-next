@@ -296,3 +296,23 @@ test('work form saves record old and new values and history survives soft deleti
   assert.equal(record.trashed,true);
   assert.deepEqual(record.formHistory.map(event=>event.action),['work_form_saved','work_form_deleted']);
 });
+
+test('purchase lines keep their identities through edits and reject incomplete quantities', ()=>{
+  installFixture();
+  const line={id:'line-1',name:' کابل ',unit:' متر ',quantity:2.375,specification:' مسی '};
+  const purchase=draft({type:'خرید',purchaseItems:[line]});
+  assert.equal(workTaskApi.create('p1','w1',{...purchase,purchaseItems:[{...line,quantity:0}]}).code,'purchase_items');
+  assert.equal(workTaskApi.create('p1','w1',{...purchase,purchaseItems:[line,line]}).code,'purchase_items');
+  const created=workTaskApi.create('p1','w1',purchase);
+  assert.equal(created.ok,true);
+  const id=created.task.id;
+  assert.deepEqual(workTaskApi.get('p1','w1',id).purchaseItems,[
+    {id:'line-1',name:'کابل',unit:'متر',quantity:2.375,specification:'مسی'},
+  ]);
+  assert.equal(workTaskApi.update('p1','w1',id,{purchaseItems:[{...line,unit:''}]}).code,'purchase_items');
+  assert.equal(workTaskApi.update('p1','w1',id,{purchaseItems:[{...line,quantity:3.5}]}).ok,true);
+  assert.equal(workTaskApi.get('p1','w1',id).purchaseItems[0].id,'line-1');
+  assert.equal(workTaskApi.get('p1','w1',id).purchaseItems[0].quantity,3.5);
+  assert.equal(workTaskApi.update('p1','w1',id,{purchaseItems:[]}).ok,true);
+  assert.deepEqual(workTaskApi.get('p1','w1',id).purchaseItems,[]);
+});
