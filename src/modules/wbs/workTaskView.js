@@ -234,6 +234,62 @@ export function workFormResponsibleIds(project,task,{contractLocked=false}={}){
   };
 }
 
+const workSaveErrors = {
+  title:['عنوان کار را وارد کنید.'],
+  type:['نوع کار معتبر را انتخاب کنید.','[name="taskType"]'],
+  priority:['درجهٔ اهمیت معتبر را انتخاب کنید.','[name="taskPriority"]'],
+  weight:['وزن باید عددی بزرگ‌تر از صفر باشد.','[name="taskWeight"]'],
+  assignee:['مسئول پیگیری معتبر را انتخاب کنید.','[data-work-field="assignee"]'],
+  finance:['مسئول مالی معتبر را انتخاب کنید.','[data-work-field="finance"]'],
+  counterparty:['طرف کار را دوباره از فهرست انتخاب کنید.','[name="taskCounterparty"]'],
+  contractor:['پیمانکار معتبر را انتخاب کنید.','[name="taskCounterparty"]'],
+  activity:['فعالیت معتبر را انتخاب کنید.','[name="taskActivity"]'],
+  contract_template:['قالب قرارداد معتبر را انتخاب کنید.','[name="taskContractTemplate"]'],
+  hasContract:['وضعیت قرارداد را بررسی کنید.','[name="hasContract"]'],
+  approver:['مسئولان تأیید کار را بررسی کنید.','[name="taskApprover"]'],
+  contractApprover:['مسئولان تأیید قرارداد را بررسی کنید.','[data-work-field="contractApprover"]'],
+  dates:['تاریخ شروع و پایان را کامل کنید. تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد.','[name="taskEnd"]'],
+  updatedStart:['تاریخ شروع برنامهٔ به‌روز معتبر نیست.','[name="updatedTaskStart"]'],
+  updatedDuration:['مدت برنامهٔ به‌روز باید عدد صحیح بین ۱ تا ۹۹٬۹۹۹ روز باشد.','[name="updatedTaskDuration"]'],
+  automatic_schedule:['پیش‌نیاز معتبر با تاریخ شروع و پایان لازم است.','.wbs-predecessor-field'],
+  duration:['مدت کار باید عدد صحیح و حداقل یک روز باشد.','[name="taskDuration"]'],
+  cycle:['این انتخاب وابستگی دوری ایجاد می‌کند.','.wbs-predecessor-field'],
+  self:['یک کار نمی‌تواند پیش‌نیاز خودش باشد.','.wbs-predecessor-field'],
+  missing:['پیش‌نیاز انتخاب‌شده دیگر در پروژه موجود نیست.','.wbs-predecessor-field'],
+  duplicate_scope:['مرحله و یکی از زیرمجموعه‌های آن را هم‌زمان به‌عنوان پیش‌نیاز انتخاب نکنید.','.wbs-predecessor-field'],
+  work:['مسیر این کار در پروژه دیگر در دسترس نیست.'],
+  not_found:['این کار دیگر در فهرست پروژه پیدا نشد.'],
+  forbidden:['شما مجوز ذخیرهٔ این کار را ندارید.'],
+  persist:['ثبت تغییرات کار ناموفق بود. دوباره تلاش کنید.'],
+};
+
+function displayWorkSaveErrors(root, titleEditor, errors){
+  root.querySelectorAll('.wbs-work-save-error').forEach(message=>message.remove());
+  let firstMessage;
+  for(const error of errors){
+    const field=error.field || error.code;
+    const [fallback,selector]=Object.hasOwn(workSaveErrors,field)?workSaveErrors[field]:[];
+    const control=selector?root.querySelector(selector):null;
+    const anchor=(control?.closest('.wbs-field') || control);
+    const message=root.ownerDocument.createElement('p');
+    message.className='wbs-work-save-error';
+    message.style.color='var(--danger, #b91c1c)';
+    message.setAttribute('role','alert');
+    message.textContent=error.message || fallback || 'ذخیرهٔ کار انجام نشد. دوباره تلاش کنید.';
+    if(field==='title'){
+      root.prepend(message);
+      titleEditor.focus();
+    }else if(anchor && !anchor.closest('[hidden]')){
+      anchor.after(message);
+    }else{
+      root.prepend(message);
+    }
+    firstMessage ||= message;
+  }
+  firstMessage?.scrollIntoView?.({block:'nearest'});
+  return false;
+}
+
 function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   const parentTitles = [];
@@ -498,16 +554,20 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       if(!subwork)section('مسئولان');
 
       let assigneeIds=initialResponsibilities.followUp;
-      if(!subwork)root.append(fieldRow('مسئول پیگیری کار',responsibleContactPicker({
+      const assigneeRow=fieldRow('مسئول پیگیری کار',responsibleContactPicker({
         contacts,ids:assigneeIds,label:'مسئول پیگیری کار',contextKey:'wbs-task-assignee:'+work.id,
         readOnly,onChange:ids=>{assigneeIds=ids;},
-      })));
+      }));
+      assigneeRow.dataset.workField='assignee';
+      if(!subwork)root.append(assigneeRow);
       root._assigneeIds=()=>assigneeIds;
       let financeIds=initialResponsibilities.finance;
-      if(!subwork)root.append(fieldRow('مسئول مالی',responsibleContactPicker({
+      const financeRow=fieldRow('مسئول مالی',responsibleContactPicker({
         contacts,ids:financeIds,label:'مسئول مالی',contextKey:'wbs-task-finance:'+work.id,
         readOnly,onChange:ids=>{financeIds=ids;},
-      })));
+      }));
+      financeRow.dataset.workField='finance';
+      if(!subwork)root.append(financeRow);
       root._financeIds=()=>financeIds;
 
       const approvers=documentRef.createElement('div');
@@ -542,6 +602,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       root._executionApproverIds=()=>approverIds;
 
       const contractApprovers=documentRef.createElement('div');
+      contractApprovers.dataset.workField='contractApprover';
       let contractApproverContactIds=initialResponsibilities.contractApproval;
       paintContractApprovers=()=>{
         contractApprovers.replaceChildren();
@@ -641,101 +702,111 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       }
     },
     onSave(root){
-      if(saving)return false;
-      const dependencyCheck = root._taskDependency?.validate();
-      if(dependencyCheck && !dependencyCheck.ok){
-        documentRef.defaultView?.KarhaUI?.showToast?.(dependencyCheck.code === 'cycle' ? 'وابستگی دوری مجاز نیست' : 'انتخاب پیش‌نیاز تکراری یا نامعتبر است');
-        return false;
+      try{
+        return saveWork(root);
+      }catch(error){
+        console.error('Work form save failed',error);
+        return displayWorkSaveErrors(root,titleEditor,[{code:'persist'}]);
       }
-      const responsibilities={
-        followUp:root._assigneeIds(),finance:root._financeIds(),
-        workApproval:root._executionApproverIds(),contractApproval:root._contractApproverIds(),
-      };
-      const clearedResponsibilityRoles=Object.keys(responsibilities).filter(role=>
-        !responsibilities[role].length && (initialResponsibilities[role].length || task?.clearedResponsibilityRoles?.includes(role)));
-      const draft = {
-        title:(titleEditor.textContent || '').trim(),
-        type:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? ''),
-        scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
-        scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
-        ...(!saveStandalone?{scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
-          scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value)}:{}),
-        priority:root.querySelector('[name="taskPriority"]').value||'normal',
-        assigneeContactIds:responsibilities.followUp,
-        financeContactIds:responsibilities.finance,
-        assigneeContactId:responsibilities.followUp[0] || '',
-        clearedResponsibilityRoles,
-        activityId:root.querySelector('[name="taskActivity"]')?.dataset.value || '',
-        contractTemplateId:root.querySelector('[name="taskContractTemplate"]')?.dataset.value || '',
-        counterpartyContactId:root.querySelector('[name="taskCounterparty"]')?.dataset.value || '',
-        executionApproverContactIds:responsibilities.workApproval,
-        contractApproverContactIds:responsibilities.contractApproval,
-        contractorContactId:'',
-        weight:Number(root.querySelector('[name="taskWeight"]').dataset.value),
-        amount:Number(root.querySelector('[name="taskAmount"]')?.dataset.value) || 0,
-        predecessorIds:root._taskDependency?.value() || [],
-        dependencies:root._taskDependency?.relations() || [],
-        hasContract:!!root.querySelector('[name="hasContract"]')?.checked,
-        hasProgressReport:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? '')==='پیمانکار'
-          ?Boolean(task?.type==='پیمانکار' && task.hasProgressReport):!!root.querySelector('[name="hasProgressReport"]')?.checked,
-        hasInvoice:!!root.querySelector('[name="hasInvoice"]')?.checked,
-        hasPreInvoice:!!root.querySelector('[name="hasPreInvoice"]')?.checked,
-        hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
-        isRental:!!root.querySelector('[name="isRental"]')?.checked,
-      };
-      if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
-        scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
-      if(draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
-        root.querySelector('.wbs-sheet-hint')?.scrollIntoView?.({block:'nearest'});
-        return false;
-      }
-      const result = saveStandalone ? saveStandalone(draft) : editing
-        ? workTaskApi.update(projectId, work.id, task.id, draft, Date.now, {fromForm:true})
-        : workTaskApi.create(projectId, work.id, draft);
-      if(!result.ok){
-        documentRef.defaultView?.KarhaUI?.showToast?.(result.code === 'dates'
-          ? 'تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد'
-          : result.code === 'automatic_schedule' ? 'برای زمان‌بندی خودکار، پیش‌نیاز تاریخ‌دار و مدت معتبر لازم است'
-          : result.code === 'contract_locked' ? 'برای برداشتن تیک قرارداد، ابتدا خود قرارداد را حذف کنید'
-          : result.code === 'approver' ? 'مسئول تأیید را انتخاب کنید'
-          : 'اطلاعات کار را کامل و معتبر وارد کنید');
-        return false;
-      }
-      if(!saveStandalone)milestoneField?.save(projectId,result.task.id);
-      if(editing && !saveStandalone && isSaosaHost()){
-        saving=true;
-        const button=overlay.querySelector('.wbs-sheet-save');
-        button.disabled=true;
-        button.textContent='در حال ذخیره…';
-        void confirmSaosaWorkspaceSave().then(snapshot=>{
-          if(!snapshot)throw new Error(saosaWorkspaceSaveDiagnostic() || 'save_response_unavailable');
-          const project=snapshot?.projects?.find(row=>String(row.id)===String(projectId));
-          const confirmed=findInTree(project?.tasks||[],work.id)?.item.workTasks?.find(row=>String(row.id)===String(task.id));
-          if(!confirmed || confirmed.updatedAt!==result.task.updatedAt)throw new Error('HTTP 200 · work_edit_not_confirmed');
-          if(confirmed.scheduleStart!==result.task.scheduleStart || confirmed.scheduleEnd!==result.task.scheduleEnd){
-            throw new Error('HTTP 200 · work_schedule_not_confirmed');
-          }
-          const actual=(confirmed.assigneeContactIds?.length?confirmed.assigneeContactIds:[confirmed.assigneeContactId]).filter(Boolean).map(String);
-          const expected=(result.task.assigneeContactIds?.length?result.task.assigneeContactIds:[result.task.assigneeContactId]).filter(Boolean).map(String);
-          if(JSON.stringify(actual)!==JSON.stringify(expected)){
-            throw new Error('مسئول پیگیری در سرور ذخیره نشد');
-          }
-          if(overlay.isConnected)dismissForm();
-          onChanged?.();
-        }).catch(error=>{
-          window.KarhaUI?.showToast?.('ذخیره در سرور تأیید نشد ('+error.message+'). دوباره تلاش کنید.');
-        }).finally(()=>{
-          saving=false;
-          button.disabled=false;
-          button.textContent='ذخیره';
-        });
-        return false;
-      }
-      if(!saveStandalone && !editing && !isExpanded(projectId, work.id)) toggleExpanded(projectId, work.id);
-      onChanged?.();
-      return true;
     },
   });
+  function saveWork(root){
+    if(saving)return false;
+    displayWorkSaveErrors(root,titleEditor,[]);
+    const errors=[];
+    const dependencyCheck = root._taskDependency?.validate();
+    if(dependencyCheck && !dependencyCheck.ok)errors.push(dependencyCheck);
+    const responsibilities={
+      followUp:root._assigneeIds(),finance:root._financeIds(),
+      workApproval:root._executionApproverIds(),contractApproval:root._contractApproverIds(),
+    };
+    const clearedResponsibilityRoles=Object.keys(responsibilities).filter(role=>
+      !responsibilities[role].length && (initialResponsibilities[role].length || task?.clearedResponsibilityRoles?.includes(role)));
+    const draft = {
+      title:(titleEditor.textContent || '').trim(),
+      type:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? ''),
+      scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
+      scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
+      ...(!saveStandalone?{scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
+        scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value)}:{}),
+      priority:root.querySelector('[name="taskPriority"]').value||'normal',
+      assigneeContactIds:responsibilities.followUp,
+      financeContactIds:responsibilities.finance,
+      assigneeContactId:responsibilities.followUp[0] || '',
+      clearedResponsibilityRoles,
+      activityId:root.querySelector('[name="taskActivity"]')?.dataset.value || '',
+      contractTemplateId:root.querySelector('[name="taskContractTemplate"]')?.dataset.value || '',
+      counterpartyContactId:root.querySelector('[name="taskCounterparty"]')?.dataset.value || '',
+      executionApproverContactIds:responsibilities.workApproval,
+      contractApproverContactIds:responsibilities.contractApproval,
+      contractorContactId:'',
+      weight:Number(root.querySelector('[name="taskWeight"]').dataset.value),
+      amount:Number(root.querySelector('[name="taskAmount"]')?.dataset.value) || 0,
+      predecessorIds:root._taskDependency?.value() || [],
+      dependencies:root._taskDependency?.relations() || [],
+      hasContract:!!root.querySelector('[name="hasContract"]')?.checked,
+      hasProgressReport:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? '')==='پیمانکار'
+        ?Boolean(task?.type==='پیمانکار' && task.hasProgressReport):!!root.querySelector('[name="hasProgressReport"]')?.checked,
+      hasInvoice:!!root.querySelector('[name="hasInvoice"]')?.checked,
+      hasPreInvoice:!!root.querySelector('[name="hasPreInvoice"]')?.checked,
+      hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
+      isRental:!!root.querySelector('[name="isRental"]')?.checked,
+    };
+    if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
+      scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
+    if(!draft.title)errors.push({code:'title'});
+    if(!Number.isFinite(draft.weight) || draft.weight<=0)errors.push({code:'weight'});
+    if(draft.scheduleMode==='auto'){
+      if(!Number.isInteger(draft.scheduleDuration) || draft.scheduleDuration<1)errors.push({code:'duration'});
+      if(dependencyCheck?.ok!==false && (!draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd) && draft.scheduleDuration>0))){
+        errors.push({code:'automatic_schedule',message:draft.predecessorIds.length
+          ? 'تاریخ پیش‌نیازها را بررسی کنید تا شروع و پایان کار محاسبه شود.'
+          : 'برای زمان‌بندی خودکار، حداقل یک پیش‌نیاز انتخاب کنید.'});
+      }
+    }
+    if(errors.length)return displayWorkSaveErrors(root,titleEditor,errors);
+    const result = saveStandalone ? saveStandalone(draft) : editing
+      ? workTaskApi.update(projectId, work.id, task.id, draft, Date.now, {fromForm:true})
+      : workTaskApi.create(projectId, work.id, draft);
+    if(!result.ok)return displayWorkSaveErrors(root,titleEditor,[result]);
+    if(!saveStandalone)milestoneField?.save(projectId,result.task.id);
+    if(editing && !saveStandalone && isSaosaHost()){
+      saving=true;
+      const button=overlay.querySelector('.wbs-sheet-save');
+      button.disabled=true;
+      button.textContent='در حال ذخیره…';
+      void confirmSaosaWorkspaceSave().then(snapshot=>{
+        if(!snapshot)throw new Error(saosaWorkspaceSaveDiagnostic() || 'save_response_unavailable');
+        const project=snapshot?.projects?.find(row=>String(row.id)===String(projectId));
+        const confirmed=findInTree(project?.tasks||[],work.id)?.item.workTasks?.find(row=>String(row.id)===String(task.id));
+        if(!confirmed || confirmed.updatedAt!==result.task.updatedAt)throw new Error('HTTP 200 · work_edit_not_confirmed');
+        if(confirmed.scheduleStart!==result.task.scheduleStart || confirmed.scheduleEnd!==result.task.scheduleEnd){
+          throw new Error('HTTP 200 · work_schedule_not_confirmed');
+        }
+        const actual=(confirmed.assigneeContactIds?.length?confirmed.assigneeContactIds:[confirmed.assigneeContactId]).filter(Boolean).map(String);
+        const expected=(result.task.assigneeContactIds?.length?result.task.assigneeContactIds:[result.task.assigneeContactId]).filter(Boolean).map(String);
+        if(JSON.stringify(actual)!==JSON.stringify(expected)){
+          throw new Error('مسئول پیگیری در سرور ذخیره نشد');
+        }
+        if(overlay.isConnected)dismissForm();
+        onChanged?.();
+      }).catch(error=>{
+        if(overlay.isConnected)displayWorkSaveErrors(root,titleEditor,[{
+          field:error.message.endsWith('work_schedule_not_confirmed')?'dates':
+            error.message==='مسئول پیگیری در سرور ذخیره نشد'?'assignee':undefined,
+          message:'ذخیره در سرور تأیید نشد ('+error.message+'). دوباره تلاش کنید.',
+        }]);
+      }).finally(()=>{
+        saving=false;
+        button.disabled=false;
+        button.textContent='ذخیره';
+      });
+      return false;
+    }
+    if(!saveStandalone && !editing && !isExpanded(projectId, work.id)) toggleExpanded(projectId, work.id);
+    onChanged?.();
+    return true;
+  }
   overlay.classList.add('wbs-task-form-overlay');
   titleEditor=documentRef.createElement('span');titleEditor.className='wbs-stage-edit-title';titleEditor.contentEditable=readOnly?'false':'true';titleEditor.setAttribute('role','textbox');titleEditor.setAttribute('aria-label',subwork?'عنوان زیرکار':'عنوان کار');titleEditor.textContent=task?.title || '';titleEditor.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});overlay.querySelector('.sheet-caption').append(' ',titleEditor);
 }
