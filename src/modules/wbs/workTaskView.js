@@ -28,6 +28,7 @@ import { closeWbsSheet, fieldRow, openWbsSheet, workPathRow } from './wbsSheet.j
 import { openWorkCreationSheet } from './workCreationSheet.js';
 import { predecessorField } from './predecessorField.js';
 
+import { purchaseOrderField } from './purchaseOrderField.js';
 import { purchaseItemsField } from './purchaseItemsField.js';
 import { validatePurchaseItems } from '../../domain/wbs/purchaseItems.js';
 
@@ -273,11 +274,12 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   let saving=false;
   let milestoneField;
   let purchaseItems;
+  let purchaseDocuments;
   let dismissForm;
   const overlay=openWbsSheet({
     title:subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
     historyKey:`wbs-work-task:${projectId}:${task?.id || work.id}`,
-    saveLabel:'ذخیره',readOnly,keepParent,
+    saveLabel:'ذخیره',readOnly,keepParent,onClose:()=>purchaseDocuments?.destroy(),
     body(root,dismiss){
       dismissForm=dismiss;
       root.classList.add('wbs-compact-task-form');
@@ -329,6 +331,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         });
         paintContractSummary();
         if(purchaseItems)purchaseItems.element.hidden=val!=='خرید';
+        if(purchaseDocuments)purchaseDocuments.element.hidden=val!=='خرید';
         renderCounterparty(counterpartyContainer, {
           type:val, contacts, activities, value:counterpartyContactId, workId:work.id, documentRef,
           onSelect:value => { counterpartyContactId = value; },
@@ -351,7 +354,15 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       if(!subwork)root.appendChild(counterpartyContainer);
       if(!subwork)renderTypeFields(initialType);
       else amountContainer.append(fieldRow('مبلغ',numericButton('taskAmount',amount,{money:true})));
-      if(!subwork)root.append(activityContainer,purchaseItems.element);
+      if(!subwork){
+        root.append(activityContainer,purchaseItems.element);
+        if(task && !saveStandalone){
+          purchaseDocuments=purchaseOrderField({documentRef,projectId,task,readOnly,numericButton,dateField,
+            items:purchaseItems.value,notify:message=>documentRef.defaultView?.KarhaUI?.showToast?.(message)});
+          purchaseDocuments.element.hidden=initialType!=='خرید';
+          root.append(purchaseDocuments.element);
+        }
+      }
       const templateContainer=documentRef.createElement('div');
       const templateButton=documentRef.createElement('button');templateButton.type='button';templateButton.name='taskContractTemplate';templateButton.className='wbs-input';
       templateButton.dataset.value=task?.contractTemplateId || linkedContract?.templateId || '';
@@ -703,6 +714,11 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           return false;
         }
         draft.purchaseItems=result.items;
+        if(purchaseDocuments?.isBusy()){
+          documentRef.defaultView?.KarhaUI?.showToast?.('ابتدا بارگذاری پیش‌فاکتور را کامل کنید');
+          return false;
+        }
+        if(purchaseDocuments)Object.assign(draft,purchaseDocuments.value(draft.counterpartyContactId));
       }
       const result = saveStandalone ? saveStandalone(draft) : editing
         ? workTaskApi.update(projectId, work.id, task.id, draft, Date.now, {fromForm:true})
@@ -712,6 +728,9 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           ? 'تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد'
           : result.code === 'automatic_schedule' ? 'برای زمان‌بندی خودکار، پیش‌نیاز تاریخ‌دار و مدت معتبر لازم است'
           : result.code === 'contract_locked' ? 'برای برداشتن تیک قرارداد، ابتدا خود قرارداد را حذف کنید'
+          : result.code === 'purchase_quote_required' ? 'برای ثبت سفارش، ابتدا پیش‌فاکتور را کامل و پیوست کنید'
+          : result.code === 'purchase_quote' ? 'فروشنده، شماره، تاریخ، مبلغ و پیوست پیش‌فاکتور را بررسی کنید'
+          : result.code === 'purchase_order' ? 'فروشنده، موعد تحویل و اقلام معتبر سفارش را مشخص کنید'
           : result.code === 'approver' ? 'مسئول تأیید را انتخاب کنید'
           : 'اطلاعات کار را کامل و معتبر وارد کنید');
         return false;

@@ -1,0 +1,29 @@
+import { scheduleDate } from './scheduling.js';
+
+export function validatePurchaseOrder(task, projectId, taskId){
+  const quote=task.purchaseQuote;
+  const order=task.purchaseOrder;
+  const supplierId=String(task.counterpartyContactId || '');
+  if(quote){
+    if(!supplierId || quote.supplierId!==supplierId || typeof quote.number!=='string' || !quote.number.trim()
+      || !scheduleDate(quote.date) || !Number.isFinite(quote.amount) || quote.amount<=0
+      || (quote.deliveryDate && !scheduleDate(quote.deliveryDate))
+      || !Array.isArray(quote.files) || !quote.files.length || quote.files.some(file=>
+        file?.category!=='purchase-quotes' || String(file.projectId)!==String(projectId)
+        || String(file.recordId)!==String(taskId) || typeof file.id!=='string' || !file.id
+        || !['application/pdf','image/jpeg'].includes(file.mime)))return 'purchase_quote';
+  }
+  if(!order)return '';
+  if(task.hasPreInvoice && !quote)return 'purchase_quote_required';
+  if(!supplierId || order.supplierId!==supplierId || !scheduleDate(order.deliveryDate)
+    || !Array.isArray(order.lines) || !order.lines.length)return 'purchase_order';
+  const items=new Map((task.purchaseItems||[]).map(item=>[item.id,item]));
+  const ids=new Set();
+  for(const line of order.lines){
+    const item=items.get(line?.itemId);
+    if(!item || ids.has(line.itemId) || !Number.isFinite(line.quantity) || line.quantity<=0
+      || (line.unitPrice!=null && (!Number.isFinite(line.unitPrice) || line.unitPrice<0)))return 'purchase_order';
+    ids.add(line.itemId);
+  }
+  return '';
+}

@@ -115,7 +115,7 @@ function isReportAssignee(row,work){
 export function createFileUploadHandler({pool,sessionSecret,storage}){
   let active=0;
   return async function handleFiles(request,response,url){
-    const match=/^\/api\/v1\/projects\/([^/]+)\/files\/(contacts|contracts|reports|oddjob-invoices|advance-receipts)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    const match=/^\/api\/v1\/projects\/([^/]+)\/files\/(contacts|contracts|reports|oddjob-invoices|advance-receipts|purchase-quotes)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
     if(!match)return false;
     let projectId,category,recordId,id;
     try{[projectId,category,recordId,id]=match.slice(1).map(value=>value===undefined?undefined:decodeURIComponent(value));}
@@ -160,7 +160,13 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const invoice=category==='oddjob-invoices';
     const invoiceWork=invoice && (row?.payload?.standaloneWorks||[]).find(item=>!item.trashed && String(item.id)===recordId);
     const invoiceAttached=invoiceWork && (invoiceWork.invoices||[]).some(file=>file.id===id);
-    const allowed=receipt ? !!advance && (write
+    const purchaseQuote=category==='purchase-quotes';
+    const purchase=purchaseQuote?reportWork(row?.payload?.tasks,recordId):null;
+    const planningAccess=['planning:tree','planning:timeline'].some(module=>canAccessFiles(row,accountId,write,module));
+    const attachedQuote=purchase?.purchaseQuote?.files?.some(file=>file.id===id);
+    const allowed=purchaseQuote ? purchase?.type==='خرید' && (write ? planningAccess
+      : planningAccess || (attachedQuote && canAccessFiles(row,accountId,false,'execution:shopping')))
+      : receipt ? !!advance && (write
       ? advance.accountingStatus==='accepted' && advance.netAmount>(advance.paidAmount||0) && canAccessFiles(row,accountId,true,advanceScope)
       : canAccessFiles(row,accountId,false,advanceScope) || (receiptAttached && canAccessFiles(row,accountId,false,'contracts')))
       : invoice ? /^oddjob-[a-z0-9]+$/.test(recordId) && canAccessFiles(row,accountId,write,'execution:today')
@@ -179,7 +185,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
         const file=await prepareFile(input,url.searchParams.get('name'));
         if((category==='reports' || invoice) && file.mime!=='image/jpeg'){sendJson(response,415,{error:'unsupported_report_type'});return true;}
         const fileId=randomUUID();
-        if((category==='contracts' || receipt) && !['image/jpeg','application/pdf'].includes(file.mime)){sendJson(response,415,{error:'unsupported_signed_type'});return true;}
+        if((category==='contracts' || receipt || purchaseQuote) && !['image/jpeg','application/pdf'].includes(file.mime)){sendJson(response,415,{error:'unsupported_signed_type'});return true;}
         const metadata={id:fileId,projectId,category,recordId,name:file.name,mime:file.mime,size:file.bytes.length,
           width:file.width,height:file.height,hasThumbnail:!!file.thumbnail,sha256:createHash('sha256').update(file.bytes).digest('hex'),createdAt:Date.now(),uploadedBy:accountId};
         await storage.put(prefix+fileId,metadata,file.bytes,file.thumbnail);
@@ -195,6 +201,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
           sendJson(response,403,{error:'forbidden_project_files'});return true;
         }
         if(receipt && !receiptAttached && String(metadata.uploadedBy)!==String(accountId)){sendJson(response,403,{error:'forbidden_project_files'});return true;}
+        if(purchaseQuote && !attachedQuote && String(metadata.uploadedBy)!==String(accountId)){sendJson(response,403,{error:'forbidden_project_files'});return true;}
         if(invoice && !invoiceAttached && String(metadata.uploadedBy)!==String(accountId)){sendJson(response,403,{error:'forbidden_project_files'});return true;}
         const thumbnail=url.searchParams.get('variant')==='thumbnail' && metadata.hasThumbnail;
         const bytes=await storage.read(prefix+id,thumbnail);

@@ -9,7 +9,7 @@ export function mountFileUploader(root,{projectId,recordId,files,onChange=()=>{}
   root.classList.add('saosa-file-uploader');
   const input=document.createElement('input');input.type='file';input.multiple=!singleFile;
   const imagesOnly=['reports','oddjob-invoices'].includes(category);
-  const pdfOrImage=['contracts','advance-receipts'].includes(category);
+  const pdfOrImage=['contracts','advance-receipts','purchase-quotes'].includes(category);
   input.accept=imagesOnly?'image/jpeg,image/png,image/heic,image/heif,image/avif,image/webp,.heic,.heif':pdfOrImage?'image/jpeg,image/png,image/heic,image/heif,.heic,.heif,.pdf':'image/jpeg,image/png,image/heic,image/heif,image/avif,image/webp,.heic,.heif,.pdf,.docx,.xlsx,.pptx';
   input.setAttribute('aria-label',label);input.disabled=true;root.appendChild(input);
   const note=document.createElement('p');note.className='saosa-file-note';note.textContent=imagesOnly?'هر عکس ذخیره‌شده تا ۲ مگابایت':pdfOrImage?'عکس ذخیره‌شده تا ۲ مگابایت؛ PDF تا ۲۵ مگابایت':'عکس ذخیره‌شده تا ۲ مگابایت؛ PDF و فایل‌های اداری تا ۲۵ مگابایت';root.appendChild(note);
