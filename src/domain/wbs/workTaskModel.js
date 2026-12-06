@@ -77,6 +77,17 @@ export function pendingExecutionApproverIds(task){
   return executionApproverIds(task).filter(id=>!voted.has(id));
 }
 
+export function normalizePurchasePayment(task){
+  if(task?.type !== 'خرید') return null;
+  const approval=task.purchaseFinanceApproval;
+  const route=task.purchasePaymentRoute;
+  return {
+    purchaseFinanceApproval:['required','not_required'].includes(approval) ? approval : '',
+    purchasePaymentRoute:['company','custodian'].includes(route) ? route : '',
+    purchaseCustodianId:route==='custodian' ? String(task.purchaseCustodianId || '').trim() : '',
+  };
+}
+
 export function normalizeWorkTask(task, workId = ''){
   if(!task || typeof task !== 'object') return task;
   const activityId = task.type === FOLLOW_UP_WORK_TYPE ? '' : String(task.activityId || task.activityIds?.[0] || task.activities?.[0] || '');
@@ -111,6 +122,7 @@ export function normalizeWorkTask(task, workId = ''){
     workflowStatus:task.workflowStatus || 'not_started',
     hasContract:Boolean(task.hasContract),
     hasProgressReport:Boolean(task.hasProgressReport),
+    ...normalizePurchasePayment(task),
     hasInvoice:Boolean(task.hasInvoice),
     hasPreInvoice:Boolean(task.hasPreInvoice),
     hasLaborPayroll:Boolean(task.hasLaborPayroll),

@@ -62,6 +62,11 @@ function strip(item){
       workflowStatus:task.workflowStatus || 'not_started',
       hasContract:Boolean(task.hasContract),
       hasProgressReport:Boolean(task.hasProgressReport),
+      ...(task.type==='خرید' && {
+        purchaseFinanceApproval:task.purchaseFinanceApproval || '',
+        purchasePaymentRoute:task.purchasePaymentRoute || '',
+        purchaseCustodianId:task.purchaseCustodianId || '',
+      }),
       hasInvoice:Boolean(task.hasInvoice),
       hasPreInvoice:Boolean(task.hasPreInvoice),
       ...(task.type==='خرید' && Array.isArray(task.purchaseItems) && {purchaseItems:task.purchaseItems}),

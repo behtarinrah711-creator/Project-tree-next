@@ -1,3 +1,5 @@
+import { canManageFinancialSettings, requestFinancialSettings } from '../financialSettings/client.js';
+import { financeActive } from '../../domain/financialSettings.js';
 import { baselineVersions } from '../../domain/wbs/baseline.js';
 import { projectInterruptionForecast } from '../../domain/wbs/scheduling.js';
 import { workMilestoneField } from './stageMilestoneSheet.js';
@@ -17,7 +19,7 @@ import { activityRepository } from '../../data/activityRepository.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { FOLLOW_UP_WORK_TYPE, ODD_JOB_TYPES, WORK_TYPES, WORK_TYPE_TOGGLES, taskCostOf } from '../../domain/wbs/normalize.js';
 import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
-import { TASK_PRIORITIES, activeWorkTasks, executionApproverIds, isTaskComplete } from '../../domain/wbs/workTaskModel.js';
+import { TASK_PRIORITIES, activeWorkTasks, executionApproverIds, isTaskComplete, normalizePurchasePayment } from '../../domain/wbs/workTaskModel.js';
 import { formatJalaliWithWeekday } from '../../ui/jalali.js';
 import { toEnglishDigits } from '../../ui/digits.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
@@ -326,7 +328,50 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       let paintContractApprovers=()=>{};
       let refreshPurchaseApprovers=()=>{};
       let paintTemplate=()=>{};
+      const purchaseFields=documentRef.createElement('div');
+      const purchasePolicy=projectDefaults?.settings?.purchaseFinanceApproval || 'optional';
+      const defaultRequired=purchasePolicy!=='optional';
+      const approvalChoices=[
+        {id:'',name:'طبق تنظیمات پروژه ('+(defaultRequired?'لازم است':'لازم نیست')+')'},
+        {id:'required',name:'لازم است'},
+        ...(purchasePolicy==='locked' ? [] : [{id:'not_required',name:'لازم نیست'}]),
+      ];
+      const custodianFields=documentRef.createElement('div');
+      const custodianId=documentRef.createElement('input');
+      custodianId.type='hidden';
+      custodianId.name='purchaseCustodianId';
+      custodianId.value=task?.purchaseCustodianId || '';
+      const paymentRoute=optionButton({name:'purchasePaymentRoute',value:task?.purchasePaymentRoute,options:[
+        {id:'',name:'بعداً مشخص شود'},{id:'company',name:'پرداخت مستقیم شرکت'},{id:'custodian',name:'تنخواه‌دار'},
+      ],onChange:value=>{custodianFields.hidden=value!=='custodian';}});
+      custodianFields.hidden=task?.purchasePaymentRoute!=='custodian';
+      purchaseFields.append(
+        fieldRow('نیاز به تأیید مالی',optionButton({name:'purchaseFinanceApproval',
+          value:purchasePolicy==='locked' && task?.purchaseFinanceApproval==='not_required'?'':task?.purchaseFinanceApproval,
+          options:approvalChoices})),
+        fieldRow('مسیر پرداخت',paymentRoute),custodianId,custodianFields,
+      );
+      let custodiansRequested=false;
+      function loadPurchaseCustodians(){
+        if(custodiansRequested || subwork || readOnly || !canManageFinancialSettings(projectId))return;
+        custodiansRequested=true;
+        requestFinancialSettings(projectId).then(data=>{
+          const options=data.custodians.filter(financeActive).flatMap(record=>{
+            const contact=contacts.find(item=>String(item.id)===String(record.contactId));
+            return contact?[{id:String(record.id),name:contactName(contact)}]:[];
+          });
+          custodianFields.append(fieldRow('تنخواه‌دار پیشنهادی',optionButton({
+            value:custodianId.value,placeholder:'بعداً مشخص شود',
+            options:[{id:'',name:'بعداً مشخص شود'},...options],
+            onChange:value=>{custodianId.value=value;},
+          })));
+        }).catch(()=>{
+          custodianFields.textContent='فهرست تنخواه‌داران بارگیری نشد.';
+        });
+      }
       const renderTypeFields = val => {
+        purchaseFields.hidden=val!=='خرید';
+        if(val==='خرید')loadPurchaseCustodians();
         renderToggles(togglesContainer, val, task,{
           contractLocked:Boolean(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft')),
         });
@@ -353,7 +398,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)root.appendChild(fieldRow('نوع کار',type));
       if(!subwork)root.append(togglesContainer, contractSummary);
-      if(!subwork)root.appendChild(counterpartyContainer);
+      if(!subwork)root.append(counterpartyContainer,purchaseFields);
       if(!subwork)renderTypeFields(initialType);
       else amountContainer.append(fieldRow('مبلغ',numericButton('taskAmount',amount,{money:true})));
       if(!subwork){
@@ -712,6 +757,11 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
         isRental:!!root.querySelector('[name="isRental"]')?.checked,
       };
+      if(!subwork)Object.assign(draft,normalizePurchasePayment({...draft,
+        purchaseFinanceApproval:root.querySelector('[name="purchaseFinanceApproval"]')?.value,
+        purchasePaymentRoute:root.querySelector('[name="purchasePaymentRoute"]')?.value,
+        purchaseCustodianId:root.querySelector('[name="purchaseCustodianId"]')?.value,
+      }));
       if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
         scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
       if(draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
