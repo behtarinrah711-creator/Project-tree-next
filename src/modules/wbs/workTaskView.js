@@ -30,6 +30,9 @@ import { closeWbsSheet, fieldRow, openWbsSheet, workPathRow } from './wbsSheet.j
 import { openWorkCreationSheet } from './workCreationSheet.js';
 import { predecessorField } from './predecessorField.js';
 
+import { purchaseItemsField } from './purchaseItemsField.js';
+import { validatePurchaseItems } from '../../domain/wbs/purchaseItems.js';
+
 const PRIORITY_LABELS = Object.freeze({ low:'بحرانی', normal:'عادی', high:'مهم' });
 const TYPE_CLASSES = new Map([
   ['پیمانکار','type-1'], ['خرید','type-2'], ['نیروی کار','type-3'], ['حمل و نقل','type-4'],
@@ -103,15 +106,15 @@ function optionButton({ name, value, options, onChange, placeholder = 'انتخ�
   paint();return clear?.wrap||root;
 }
 
-function numericButton(name, value, { money=false, suffix='', onChange }={}){
+function numericButton(name, value, { money=false, suffix='', onChange, decimal=name==='taskWeight', unit }={}){
   const button=document.createElement('button');
   button.type='button';button.name=name;button.className='wbs-input wbs-inline-number';button.dataset.value=String(value ?? 0);
-  const paint=()=>{button.textContent=`${new Intl.NumberFormat('fa-IR').format(Number(button.dataset.value)||0)}${money?' تومان':suffix}`;};
+  const paint=()=>{button.textContent=`${new Intl.NumberFormat('fa-IR',unit?{maximumSignificantDigits:15}:{}).format(Number(button.dataset.value)||0)}${money?' تومان':suffix}`;};
   button.addEventListener('click',()=>{
-    openNumpadGeneric('',raw=>{
+    openNumpadGeneric(unit?button.dataset.value:'',raw=>{
       if(raw==='')return;
       button.dataset.value=toEnglishDigits(String(raw)).replace(/[^\d.]/g,'');paint();onChange?.(Number(button.dataset.value));
-    },{group:money,allowDecimal:name==='taskWeight',suffix:money?' تومان':suffix,maxLen:onChange?5:16});
+    },{group:money,allowDecimal:decimal,suffix:money?' تومان':unit?.() ? ' '+unit() : suffix,maxLen:unit?15:onChange?5:16});
   });
   paint();return button;
 }
@@ -271,6 +274,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   let titleEditor;
   let saving=false;
   let milestoneField;
+  let purchaseItems;
   let dismissForm;
   const overlay=openWbsSheet({
     title:subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
@@ -369,6 +373,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           contractLocked:Boolean(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft')),
         });
         paintContractSummary();
+        if(purchaseItems)purchaseItems.element.hidden=val!=='خرید';
         renderCounterparty(counterpartyContainer, {
           type:val, contacts, activities, value:counterpartyContactId, workId:work.id, documentRef,
           onSelect:value => { counterpartyContactId = value; },
@@ -384,13 +389,14 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         paintTemplate();
       };
       const initialType=task?.type || '';
+      if(!subwork)purchaseItems=purchaseItemsField(documentRef,task?.purchaseItems,{readOnly,numericButton});
       const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)root.appendChild(fieldRow('نوع کار',type));
       if(!subwork)root.append(togglesContainer, contractSummary);
       if(!subwork)root.append(counterpartyContainer,purchaseFields);
       if(!subwork)renderTypeFields(initialType);
       else amountContainer.append(fieldRow('مبلغ',numericButton('taskAmount',amount,{money:true})));
-      if(!subwork)root.appendChild(activityContainer);
+      if(!subwork)root.append(activityContainer,purchaseItems.element);
       const templateContainer=documentRef.createElement('div');
       const templateButton=documentRef.createElement('button');templateButton.type='button';templateButton.name='taskContractTemplate';templateButton.className='wbs-input';
       templateButton.dataset.value=task?.contractTemplateId || linkedContract?.templateId || '';
@@ -738,6 +744,15 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       if(draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
         root.querySelector('.wbs-sheet-hint')?.scrollIntoView?.({block:'nearest'});
         return false;
+      }
+      if(draft.type==='خرید' && purchaseItems){
+        const result=validatePurchaseItems(purchaseItems.value());
+        if(!result.ok){
+          purchaseItems.focus(result.index);
+          documentRef.defaultView?.KarhaUI?.showToast?.('برای هر قلم، نام، مقدار بیشتر از صفر و واحد را وارد کنید');
+          return false;
+        }
+        draft.purchaseItems=result.items;
       }
       const result = saveStandalone ? saveStandalone(draft) : editing
         ? workTaskApi.update(projectId, work.id, task.id, draft, Date.now, {fromForm:true})

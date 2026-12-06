@@ -1,3 +1,4 @@
+import { validatePurchaseItems } from './purchaseItems.js';
 import { workFormHistoryEntry } from './workFormHistory.js';
 import {hasWorkTaskContract} from '../deleteGuard.js';
 import {currentExecutionActor} from '../../modules/wbs/executionActor.js';
@@ -58,7 +59,10 @@ function validate(projectId, workId, input){
     || (!input.isSubwork && (!input.scheduleStart || !input.scheduleEnd)) || !input.predecessorIds?.length))return {ok:false,code:'automatic_schedule'};
   if(!validDateRange(input.scheduleStart || '', input.scheduleEnd || '')) return { ok:false, code:'dates' };
   if(workId && !workTaskRepository.work(projectId, workId)) return { ok:false, code:'work' };
-  return { ok:true, value:{ ...input, title, weight, assigneeContactId, counterpartyContactId, contractorContactId,
+  const purchaseItems=input.type==='خرید' && input.purchaseItems!==undefined
+    ? validatePurchaseItems(input.purchaseItems) : null;
+  if(purchaseItems && !purchaseItems.ok)return {ok:false,code:'purchase_items'};
+  return { ok:true, value:{ ...input, ...(purchaseItems && {purchaseItems:purchaseItems.items}), title, weight, assigneeContactId, counterpartyContactId, contractorContactId,
     contractTemplateId:input.hasContract ? contractTemplateId : '',
     activityId, activityIds:activityId ? [activityId] : [], activities:activityId ? [activityId] : [],
     requiresManagementApproval:Boolean(approvalContactId),

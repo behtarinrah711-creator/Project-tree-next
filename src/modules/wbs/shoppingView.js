@@ -56,6 +56,21 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     openDailyExecutionReport({projectId:activeProjectId,item,actor:currentActor,onChanged,onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
   }});
   card.querySelector('.today-task-primary').appendChild(complete);
+  const items=Array.isArray(entity.purchaseItems)?entity.purchaseItems.filter(item=>item?.name):[];
+  if(items.length){
+    const details=documentRef.createElement('details');
+    const summary=documentRef.createElement('summary');
+    summary.textContent=`اقلام خرید · ${toPersianDigits(items.length)} قلم`;
+    const list=documentRef.createElement('ul');
+    const quantities=new Intl.NumberFormat('fa-IR',{maximumSignificantDigits:15});
+    for(const item of items){
+      const line=documentRef.createElement('li');
+      line.textContent=[item.name,item.specification,quantities.format(item.quantity)+' '+item.unit].filter(Boolean).join(' · ');
+      list.append(line);
+    }
+    details.append(summary,list);
+    card.append(details);
+  }
   const actions=documentRef.createElement('div');actions.className='today-task-actions';
   if(approval){
     if(approval.action){
