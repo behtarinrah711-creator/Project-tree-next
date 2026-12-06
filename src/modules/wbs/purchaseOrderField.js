@@ -19,7 +19,10 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
     el.textContent=label;
     return el;
   };
-  const date=(name,label,value)=>dateField(documentRef,name,label,value);
+  const date=(name,label,value)=>{
+    const wrap=dateField(documentRef,name,label,value);
+    return {wrap,button:wrap.querySelector('[name="'+name+'"]')};
+  };
   const number=text(task.purchaseQuote?.number);
   const quoteDate=date('quoteDate','تاریخ پیش‌فاکتور',task.purchaseQuote?.date);
   const quoteDelivery=date('quoteDelivery','موعد پیشنهادی تحویل',task.purchaseQuote?.deliveryDate);
@@ -28,8 +31,8 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
   const quote=documentRef.createElement('details');
   const quoteHeading=documentRef.createElement('summary');
   quoteHeading.textContent='پیش‌فاکتور';
-  quote.append(quoteHeading,fieldRow('شماره پیش‌فاکتور',number),fieldRow('تاریخ پیش‌فاکتور',quoteDate.wrap),
-    fieldRow('مبلغ کل پیش‌فاکتور',money),fieldRow('موعد پیشنهادی تحویل',quoteDelivery.wrap),attachments);
+  quote.append(quoteHeading,fieldRow('شماره پیش‌فاکتور',number),quoteDate.wrap,
+    fieldRow('مبلغ کل پیش‌فاکتور',money),quoteDelivery.wrap,attachments);
   let upload;
   quote.addEventListener('toggle',()=>{
     if(quote.open && !upload)upload=mountFileUploader(attachments,{
@@ -77,7 +80,7 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
   enabled.addEventListener('change',()=>{
     if(enabled.checked && !lineFields.size)renderLines(items(),[]);
   });
-  order.append(orderHeading,fieldRow('ثبت سفارش برای این خرید',enabled),fieldRow('موعد تحویل سفارش',delivery.wrap),refresh,lines);
+  order.append(orderHeading,fieldRow('ثبت سفارش برای این خرید',enabled),delivery.wrap,refresh,lines);
   if(readOnly){
     money.disabled=true;
     for(const field of [quoteDate,quoteDelivery,delivery]){

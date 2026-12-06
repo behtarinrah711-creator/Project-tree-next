@@ -120,6 +120,13 @@ export default {
         () => picker('انتخاب کارفرمای پروژه', contacts.map(item => ({ id:String(item.id), name:contactName(item) })).sort((a,b) => a.name.localeCompare(b.name, 'fa')), item => { draft.employerId = item.id; }));
       selectField('تاریخ شروع پروژه', draft.startDate && formatJalaliDisplay(draft.startDate),
         () => openJalaliPicker(draft.startDate, value => { draft.startDate = value; render(); }));
+      const purchasePolicies=[
+        {id:'optional',name:'پیش‌فرض: لازم نیست'},
+        {id:'required',name:'پیش‌فرض: لازم است'},
+        {id:'locked',name:'الزامی برای همهٔ خریدها'},
+      ];
+      selectField('تأیید مالی خرید',purchasePolicies.find(item=>item.id===draft.purchaseFinanceApproval)?.name,
+        () => picker('تأیید مالی خرید',purchasePolicies,item=>{draft.purchaseFinanceApproval=item.id;}));
       const responsibilities=document.createElement('h3');
       responsibilities.className='wbs-task-form-section';
       responsibilities.textContent='مسئولان پیش‌فرض';
