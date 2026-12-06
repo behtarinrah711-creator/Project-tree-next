@@ -410,8 +410,28 @@ body:has(.wbs-home-root){background:#fff;}
 .wbs-chain-preview-table select { width: 100%; min-width: 0; min-height: 34px; font-size: 12px; }
 .wbs-chain-preview-table input[type="checkbox"] { margin: 0; accent-color: #237b3e; }
 .wbs-chain-preview-table .wbs-gantt-grip { margin: 0; padding: 0; width: 100%; min-width: 0; }
-.wbs-chain-preview-row.wbs-drop-before { box-shadow: inset 0 3px #033e8a; }
-.wbs-chain-preview-row.wbs-drop-after { box-shadow: inset 0 -3px #033e8a; }
+.wbs-chain-preview-row.wbs-drop-before > td:first-child::before,
+.wbs-chain-preview-row.wbs-drop-after > td:first-child::after {
+  content: "";
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  height: 4px;
+  background: #7c3aed;
+  box-shadow: 0 1px 4px rgba(124, 58, 237, 0.5);
+  pointer-events: none;
+}
+.wbs-chain-preview-row.wbs-drop-before > td:first-child::before {
+  top: 0;
+  transform: translateY(-2px);
+}
+.wbs-chain-preview-row.wbs-drop-after > td:first-child::after {
+  bottom: 0;
+  transform: translateY(2px);
+}
+.wbs-chain-preview-table td {
+  position: relative;
+}
 .wbs-chain-preview-overlay .sheet-head { grid-template-columns: minmax(84px,1fr) minmax(0,3fr) minmax(84px,1fr); }
 .wbs-chain-preview-overlay .sheet-head > .wbs-sheet-save {
   white-space: nowrap;
