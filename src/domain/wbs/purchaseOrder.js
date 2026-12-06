@@ -1,3 +1,4 @@
+import { executionApproverIds } from './workTaskModel.js';
 import { scheduleDate } from './scheduling.js';
 
 export function validatePurchaseOrder(task, projectId, taskId){
@@ -26,4 +27,35 @@ export function validatePurchaseOrder(task, projectId, taskId){
     ids.add(line.itemId);
   }
   return '';
+}
+
+export function purchaseQuoteKey(task){
+  const quote=task?.purchaseQuote;
+  if(task?.type!=='خرید' || !task.hasPreInvoice || !quote)return '';
+  return JSON.stringify([quote.supplierId,quote.number,quote.date,quote.amount,quote.deliveryDate,
+    (Array.isArray(quote.files)?quote.files:[]).map(file=>file?.id).sort(),executionApproverIds(task).sort()]);
+}
+
+export function pendingPurchaseQuoteApprovers(task){
+  const key=purchaseQuoteKey(task);
+  if(!key)return [];
+  const votes=task.purchaseQuoteApproval?.key===key?task.purchaseQuoteApproval.votes||[]:[];
+  return executionApproverIds(task).filter(id=>!votes.some(vote=>vote.contactId===id));
+}
+
+export function approvePurchaseQuote(task,actor,at){
+  if(!pendingPurchaseQuoteApprovers(task).includes(actor?.contactId))return null;
+  const key=purchaseQuoteKey(task);
+  const votes=task.purchaseQuoteApproval?.key===key?task.purchaseQuoteApproval.votes:[];
+  return {...task,purchaseQuoteApproval:{key,votes:[...votes,{contactId:actor.contactId,at}]},updatedAt:at};
+}
+
+export function purchaseOrderApprovalRequired(task,previous){
+  if(task?.type!=='خرید' || !task.hasPreInvoice || !task.purchaseOrder)return false;
+  const orderKey=({supplierId,deliveryDate,lines=[]})=>JSON.stringify([
+    supplierId,deliveryDate,(Array.isArray(lines)?lines:[]).map(line=>[line?.itemId,line?.quantity,line?.unitPrice??null]),
+  ]);
+  if(previous?.purchaseOrder && purchaseQuoteKey(task)===purchaseQuoteKey(previous)
+    && orderKey(task.purchaseOrder)===orderKey(previous.purchaseOrder))return false;
+  return !purchaseQuoteKey(task) || !executionApproverIds(task).length || pendingPurchaseQuoteApprovers(task).length>0;
 }

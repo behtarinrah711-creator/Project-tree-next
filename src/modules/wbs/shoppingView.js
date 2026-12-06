@@ -1,3 +1,5 @@
+import {executionApproverIds} from '../../domain/wbs/workTaskModel.js';
+import {pendingPurchaseQuoteApprovers,purchaseQuoteKey} from '../../domain/wbs/purchaseOrder.js';
 import {openFileViewer} from '../files/fileViewer.js';
 import {renderTodayView} from './todayView.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
@@ -90,6 +92,11 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       row.textContent=['پیش‌فاکتور '+quote.number,formatDate(quote.date),formatMoney(quote.amount),
         quote.deliveryDate && 'موعد پیشنهادی '+formatDate(quote.deliveryDate)].filter(Boolean).join(' · ');
       details.append(row);
+      if(purchaseQuoteKey(entity)){
+        const state=documentRef.createElement('p');
+        state.textContent=!executionApproverIds(entity).length?'مسئول تأیید پیش‌فاکتور مشخص نشده':pendingPurchaseQuoteApprovers(entity).length?'پیش‌فاکتور در انتظار تأیید':'پیش‌فاکتور تأیید شده';
+        details.append(state);
+      }
       for(const file of quote.files||[]){
         const open=documentRef.createElement('button');
         open.type='button';

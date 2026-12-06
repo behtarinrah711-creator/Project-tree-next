@@ -1,3 +1,5 @@
+import {approvePurchaseQuote} from '../../src/domain/wbs/purchaseOrder.js';
+import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
 import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
@@ -49,17 +51,28 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(kind==='execution-approvals'){
         const scope=body.scope;
         const rejecting=body.action==='reject_execution';
+        const quoteReview=body.action==='approve_purchase_quote';
         const reason=typeof body.reason==='string'?body.reason.trim():'';
-        if((rejecting ? scope!=='execution:today' || reason.length<5 : body.action!=='approve_execution')
+        if((rejecting ? scope!=='execution:today' || reason.length<5 : !quoteReview && body.action!=='approve_execution')
           || !['execution:today','execution:shopping'].includes(scope)){
           sendJson(response,400,{message:'عملیات نامعتبر است'});return true;
         }
         if(!canAccessFiles(row,accountId,true,scope)){
           sendJson(response,403,{message:'اجازه تأیید این مورد را ندارید'});return true;
         }
-        const item=executionApprovalItem(row.payload,{id:contractId,kind:body.kind,workId:body.workId});
+        const item=quoteReview?collectShoppingItems(row.payload,undefined,{includeApproved:true}).find(item=>
+          item.id===contractId && item.kind===body.kind && item.workId===String(body.workId))
+          : executionApprovalItem(row.payload,{id:contractId,kind:body.kind,workId:body.workId});
         if(!item || Number(item.entity.updatedAt||0)!==Number(body.updatedAt)){
           sendJson(response,409,{message:'این مورد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
+        }
+        if(quoteReview){
+          const entity=scope==='execution:shopping'?approvePurchaseQuote(item.entity,actor,Date.now()):null;
+          if(!entity){sendJson(response,403,{message:'این پیش‌فاکتور در انتظار تأیید شما نیست'});return true;}
+          const project=applyExecutionApproval(row.payload,item,entity);
+          await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(project)]);
+          await client.query('COMMIT');committed=true;sendJson(response,200,{entity});
+          return true;
         }
         const actualScope=item.kind!=='standalone' && item.entity.type==='خرید'?'execution:shopping':'execution:today';
         const reviewers=item.entity.oddJobType?[String(item.entity.expenseApproverContactId||'')]:pendingExecutionApproverIds(item.entity);
