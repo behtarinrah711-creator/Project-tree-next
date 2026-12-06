@@ -953,6 +953,15 @@ async function saveWorkspace(pool, accountId, snapshot){
           error.statusCode=403;
           throw error;
         }
+        const priorPurchasePolicy=currentPayload.settings?.purchaseFinanceApproval;
+        const purchasePolicy=project.settings?.purchaseFinanceApproval ?? priorPurchasePolicy;
+        if(purchasePolicy!==priorPurchasePolicy &&
+          (String(existing.rows[0].owner_account_id)!==String(accountId) ||
+            !['optional','required','locked'].includes(purchasePolicy))){
+          const error=new Error('تنظیم تأیید مالی خرید فقط توسط مالک پروژه قابل تغییر است');
+          error.statusCode=403;
+          throw error;
+        }
         const requestedStageMode=stageModeOf(project);
         const stageModeChanged=project.settings && requestedStageMode!==stageModeOf(currentPayload);
         if(stageModeChanged){
@@ -1038,6 +1047,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         let savedProject=onlyStandalone?{...currentPayload,standaloneWorks}:assignedExecution?.ok?{...assignedExecution.project,...(standaloneChanged?{standaloneWorks}:{})}:mergeSharedProjectPayload(currentPayload,project,permissions,{id:String(accountId),name:membership.rows[0].phone});
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
+        if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=withStageMode(savedProject);
         if(deletedBaselineNumbers.length)savedProject.deletedBaselineNumbers=deletedBaselineNumbers;
         if(breaksActiveWorkContract(currentPayload,savedProject)){
