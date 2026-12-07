@@ -527,7 +527,9 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const automatic=item.scheduleMode==='auto' && Number.isInteger(duration) && duration>0
         && !item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
       const ongoing=!item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
-      const links=forecast && ongoing && !item.actualStart?dependencyRows(item):[];
+      // Like the task form, ignore references to tasks absent from the active tree.
+      const activeDependencies=dependencyRows(item).filter(link=>byId.has(link.predecessorId));
+      const links=forecast && ongoing && !item.actualStart?activeDependencies:[];
       const movedPredecessor=links.some(link=>{
         const current=resolve(link.predecessorId);
         const source=byId.get(link.predecessorId);
@@ -536,9 +538,9 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       });
       const bound=forecast
         ? (Number.isInteger(duration) && duration>0 && (movedPredecessor || revised && automatic)
-          ? requiredScheduleStart(item,duration,resolve):null)
+          ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null)
         : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
-          ? requiredScheduleStart(item,duration,resolve):null;
+          ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null;
       const editedStart=jalaliDayNumber(revised?.start);
       const floor=editedStart??nominal?.start;
       const start=forecast
