@@ -1,3 +1,4 @@
+import { validatePurchaseOrder } from './purchaseOrder.js';
 import { validatePurchaseItems } from './purchaseItems.js';
 import { workFormHistoryEntry } from './workFormHistory.js';
 import {hasWorkTaskContract} from '../deleteGuard.js';
@@ -62,6 +63,10 @@ function validate(projectId, workId, input){
   const purchaseItems=input.type==='خرید' && input.purchaseItems!==undefined
     ? validatePurchaseItems(input.purchaseItems) : null;
   if(purchaseItems && !purchaseItems.ok)return {ok:false,code:'purchase_items'};
+  if(input.type==='خرید'){
+    const code=validatePurchaseOrder(input,projectId,input.id);
+    if(code)return {ok:false,code};
+  }
   return { ok:true, value:{ ...input, ...(purchaseItems && {purchaseItems:purchaseItems.items}), title, weight, assigneeContactId, counterpartyContactId, contractorContactId,
     contractTemplateId:input.hasContract ? contractTemplateId : '',
     activityId, activityIds:activityId ? [activityId] : [], activities:activityId ? [activityId] : [],

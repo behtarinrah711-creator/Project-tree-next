@@ -1,3 +1,4 @@
+import {openFileViewer} from '../files/fileViewer.js';
 import {renderTodayView} from './todayView.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { todayApi, COMMENT_MIN_LENGTH, REJECTION_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
@@ -69,6 +70,50 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       list.append(line);
     }
     details.append(summary,list);
+    card.append(details);
+  }
+  if(entity.purchaseQuote || entity.purchaseOrder){
+    const details=documentRef.createElement('details');
+    const summary=documentRef.createElement('summary');
+    summary.textContent='پیش‌فاکتور و سفارش';
+    details.append(summary);
+    const quote=entity.purchaseQuote;
+    const supplier=(project.contacts||[]).find(contact=>!contact.trashed &&
+      String(contact.id)===String(entity.purchaseOrder?.supplierId || quote?.supplierId));
+    if(supplier){
+      const seller=documentRef.createElement('p');
+      seller.textContent='فروشنده: '+contactName(supplier);
+      details.append(seller);
+    }
+    if(quote){
+      const row=documentRef.createElement('p');
+      row.textContent=['پیش‌فاکتور '+quote.number,formatDate(quote.date),formatMoney(quote.amount),
+        quote.deliveryDate && 'موعد پیشنهادی '+formatDate(quote.deliveryDate)].filter(Boolean).join(' · ');
+      details.append(row);
+      for(const file of quote.files||[]){
+        const open=documentRef.createElement('button');
+        open.type='button';
+        open.textContent=file.name || 'مشاهدهٔ پیش‌فاکتور';
+        open.onclick=()=>openFileViewer(file,{onError:message=>window.KarhaUI?.showToast?.(message)});
+        details.append(open);
+      }
+    }
+    if(entity.purchaseOrder){
+      const row=documentRef.createElement('p');
+      row.textContent='سفارش ثبت‌شده · موعد تحویل '+formatDate(entity.purchaseOrder.deliveryDate);
+      details.append(row);
+      const list=documentRef.createElement('ul');
+      const quantitiesForOrder=new Intl.NumberFormat('fa-IR',{maximumSignificantDigits:15});
+      for(const line of entity.purchaseOrder.lines||[]){
+        const item=items.find(value=>value.id===line.itemId);
+        if(!item)continue;
+        const entry=documentRef.createElement('li');
+        entry.textContent=[item.name,quantitiesForOrder.format(line.quantity)+' '+item.unit,
+          line.unitPrice!=null && formatMoney(line.unitPrice)+' / '+item.unit].filter(Boolean).join(' · ');
+        list.append(entry);
+      }
+      details.append(list);
+    }
     card.append(details);
   }
   const actions=documentRef.createElement('div');actions.className='today-task-actions';

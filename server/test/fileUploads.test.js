@@ -111,3 +111,31 @@ test('report photos require the assigned writer and become readable with the sav
   row.permissions.modules={};
   assert.equal((await fetch(url+'/'+file.id,{headers})).status,403);
 });
+
+test('purchase quotes require planning write and attached quotes respect shopping read access',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'saosa-purchase-quotes-'));
+  const task={id:'task-1',type:'خرید'};
+  const row={owner_account_id:'owner',membership_status:'active',phone:'0912',
+    permissions:{modules:{'planning:tree':'view','execution:shopping':'create'}},
+    payload:{projectMembers:[{mobile:'0912',status:'active'}],tasks:[{id:'work-1',kind:'work',workTasks:[task]}]}};
+  const pool={async query(sql,args){
+    if(sql.includes('SELECT account_id'))return {rows:args[0]===hashToken('valid','secret')?[{account_id:'member'}]:[]};
+    return {rows:args[0]==='project-1'?[row]:[]};
+  }};
+  const server=createServer(createApp({pool,sessionSecret:'secret',fileStorage:createLocalFileStorage(root),logger:{error(){}}}));
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
+  const url='http://127.0.0.1:'+server.address().port+'/api/v1/projects/project-1/files/purchase-quotes/task-1';
+  const headers={authorization:'Bearer valid','content-type':'application/octet-stream'};
+  const upload=()=>fetch(url+'?name=quote.pdf',{method:'POST',headers,body:'%PDF-1.7\nquote'});
+  assert.equal((await upload()).status,403);
+  row.permissions.modules={'planning:tree':'edit'};
+  const response=await upload();
+  assert.equal(response.status,201);
+  const {file}=await response.json();
+  row.permissions.modules={'execution:shopping':'view'};
+  assert.equal((await fetch(url+'/'+file.id,{headers})).status,403);
+  task.purchaseQuote={files:[file]};
+  assert.equal((await fetch(url+'/'+file.id,{headers})).status,200);
+  assert.equal((await fetch(url.replace('project-1','project-2')+'/'+file.id,{headers})).status,403);
+});

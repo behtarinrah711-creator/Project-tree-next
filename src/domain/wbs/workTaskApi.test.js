@@ -316,3 +316,22 @@ test('purchase lines keep their identities through edits and reject incomplete q
   assert.equal(workTaskApi.update('p1','w1',id,{purchaseItems:[]}).ok,true);
   assert.deepEqual(workTaskApi.get('p1','w1',id).purchaseItems,[]);
 });
+
+test('purchase order reuses item IDs and requires a saved quote only when configured',()=>{
+  installFixture();
+  const purchaseItems=[{id:'line-1',name:'کابل',quantity:100,unit:'متر'}];
+  const created=workTaskApi.create('p1','w1',draft({type:'خرید',counterpartyContactId:'c1',hasPreInvoice:true,purchaseItems}));
+  assert.equal(created.ok,true);
+  const id=created.task.id;
+  const purchaseOrder={supplierId:'c1',deliveryDate:'1405/06/04',lines:[{itemId:'line-1',quantity:80,unitPrice:1000}]};
+  const save=patch=>workTaskApi.update('p1','w1',id,patch);
+  assert.equal(save({purchaseOrder}).code,'purchase_quote_required');
+  const file={id:'file-1',recordId:id,projectId:'p1',category:'purchase-quotes',mime:'application/pdf'};
+  const purchaseQuote={supplierId:'c1',number:'1',date:'1405/06/02',amount:80000,files:[file]};
+  assert.equal(save({purchaseQuote:{...purchaseQuote,files:[{...file,projectId:'other'}]},purchaseOrder}).code,'purchase_quote');
+  assert.equal(save({purchaseQuote,purchaseOrder:{...purchaseOrder,lines:[{itemId:'missing',quantity:80}]}}).code,'purchase_order');
+  assert.equal(save({purchaseQuote,purchaseOrder}).ok,true);
+  assert.deepEqual(workTaskApi.get('p1','w1',id).purchaseOrder,purchaseOrder);
+  assert.equal(workTaskApi.get('p1','w1',id).purchaseItems[0].quantity,100);
+  assert.equal(save({hasPreInvoice:false,purchaseQuote:null,purchaseOrder}).ok,true);
+});

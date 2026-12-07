@@ -70,6 +70,8 @@ function strip(item){
       hasInvoice:Boolean(task.hasInvoice),
       hasPreInvoice:Boolean(task.hasPreInvoice),
       ...(task.type==='خرید' && Array.isArray(task.purchaseItems) && {purchaseItems:task.purchaseItems}),
+      ...(task.type==='خرید' && task.purchaseQuote && {purchaseQuote:task.purchaseQuote}),
+      ...(task.type==='خرید' && task.purchaseOrder && {purchaseOrder:task.purchaseOrder}),
       hasLaborPayroll:Boolean(task.hasLaborPayroll),
       isRental:Boolean(task.isRental),
       executionReports:task.executionReports || [],
