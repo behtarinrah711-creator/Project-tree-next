@@ -231,3 +231,22 @@ test('planned stop preview uses the execution window after an unallowed stop',()
   assert.equal(result.conflicts,false);
   assert.equal(result.window.remaining,3);
 });
+
+test('deleting one predecessor keeps the automatic Gantt dates tied to the surviving predecessor', () => {
+  const active={id:'facade-frame',kind:'work',scheduleStart:'1405/10/23',scheduleEnd:'1405/10/29'};
+  const deleted={id:'removed',kind:'work',trashed:true,scheduleStart:'1405/10/20',scheduleEnd:'1405/10/28'};
+  const facade={id:'facade',title:'اجرای سیمان کاری نما',scheduleMode:'auto',scheduleDuration:17,
+    scheduleStart:'1405/10/22',scheduleEnd:'1405/11/08',
+    dependencies:[{predecessorId:'removed',type:'FS',lagDays:0},{predecessorId:'facade-frame',type:'FS',lagDays:0}]};
+  const next={id:'next',scheduleMode:'auto',scheduleDuration:2,scheduleStart:'1405/11/09',scheduleEnd:'1405/11/10',
+    predecessorIds:['facade']};
+  const project={tasks:[active,deleted,{id:'work',kind:'work',workTasks:[facade,next]}]};
+  const gantt=projectInterruptionForecast(rescheduleAutomaticTasks(project,null)).project;
+  assert.deepEqual(gantt.tasks[2].workTasks.map(t=>[t.scheduleStart,t.scheduleEnd]),[
+    ['1405/10/30','1405/11/16'],['1405/11/17','1405/11/18'],
+  ]);
+  assert.deepEqual(gantt.tasks[2].workTasks[0].dependencies,facade.dependencies);
+
+  const undated={...project,tasks:[{...active,scheduleStart:'',scheduleEnd:''},deleted,project.tasks[2]]};
+  assert.equal(rescheduleAutomaticTasks(undated,null).tasks[2].workTasks[0].scheduleStart,'1405/10/22');
+});
