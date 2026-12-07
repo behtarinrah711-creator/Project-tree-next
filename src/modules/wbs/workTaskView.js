@@ -326,6 +326,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       const amountContainer=documentRef.createElement('div');
       let amount=taskCostOf(task);
       let paintContractApprovers=()=>{};
+      let refreshPurchaseApprovers=()=>{};
       let paintTemplate=()=>{};
       const purchaseFields=documentRef.createElement('div');
       const purchasePolicy=projectDefaults?.settings?.purchaseFinanceApproval || 'optional';
@@ -390,6 +391,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         }
         paintContractApprovers();
         paintTemplate();
+        refreshPurchaseApprovers();
       };
       const initialType=task?.type || '';
       if(!subwork)purchaseItems=purchaseItemsField(documentRef,task?.purchaseItems,{readOnly,numericButton});
@@ -600,8 +602,18 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         approvers.append(add);
       };
       paintApprovers();
-      if(!subwork)root.append(fieldRow('مسئولان تأیید کار',approvers));
-      root._executionApproverIds=()=>approverIds;
+      const approverRow=fieldRow('مسئولان تأیید کار',approvers);
+      refreshPurchaseApprovers=()=>{
+        const purchase=type.querySelector('[name="taskType"]').value==='خرید';
+        approverRow.hidden=purchase && !togglesContainer.querySelector('[name="hasPreInvoice"]')?.checked;
+        approverRow.querySelector('.wbs-field-label').textContent=purchase?'مسئولان تأیید خرید و پیش‌فاکتور':'مسئولان تأیید کار';
+      };
+      if(!subwork){
+        root.append(approverRow);
+        refreshPurchaseApprovers();
+        togglesContainer.addEventListener('change',refreshPurchaseApprovers);
+      }
+      root._executionApproverIds=()=>approverRow.hidden?[]:approverIds;
 
       const contractApprovers=documentRef.createElement('div');
       let contractApproverContactIds=initialResponsibilities.contractApproval;
@@ -778,6 +790,8 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           ? 'تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد'
           : result.code === 'automatic_schedule' ? 'برای زمان‌بندی خودکار، پیش‌نیاز تاریخ‌دار و مدت معتبر لازم است'
           : result.code === 'contract_locked' ? 'برای برداشتن تیک قرارداد، ابتدا خود قرارداد را حذف کنید'
+          : result.code === 'purchase_quote_approver' ? 'مسئول تأیید پیش‌فاکتور را مشخص کنید'
+          : result.code === 'purchase_quote_approval_required' ? 'پیش‌فاکتور را جداگانه ذخیره کنید تا مسئول آن را تأیید کند؛ سپس سفارش را ثبت کنید'
           : result.code === 'purchase_quote_required' ? 'برای ثبت سفارش، ابتدا پیش‌فاکتور را کامل و پیوست کنید'
           : result.code === 'purchase_quote' ? 'فروشنده، شماره، تاریخ، مبلغ و پیوست پیش‌فاکتور را بررسی کنید'
           : result.code === 'purchase_order' ? 'فروشنده، موعد تحویل و اقلام معتبر سفارش را مشخص کنید'

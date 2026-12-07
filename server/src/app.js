@@ -1,3 +1,4 @@
+import {purchaseOrderApprovalRequired} from '../../src/domain/wbs/purchaseOrder.js';
 import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
 import {baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
@@ -304,6 +305,40 @@ function taskIds(tasks){
   });
   visit(Array.isArray(tasks)?tasks:[]);
   return ids;
+}
+
+export function preservePurchaseQuoteApprovals(current, incoming){
+  const saved=new Map();
+  function index(items, parent=''){
+    for(const item of items||[]){
+      if(!item)continue;
+      const key=parent+'/'+item.id;
+      saved.set(key,item);
+      index(item.subtasks,key+'/subtasks');
+      index(item.workTasks,key+'/workTasks');
+    }
+  }
+  function protect(items,parent=''){
+    return items.map(item=>{
+      if(!item)return item;
+      const key=parent+'/'+item.id;
+      const prior=saved.get(key);
+      const {purchaseQuoteApproval,...protectedItem}=item;
+      if(prior?.purchaseQuoteApproval)protectedItem.purchaseQuoteApproval=prior.purchaseQuoteApproval;
+      if(!item.trashed && purchaseOrderApprovalRequired(protectedItem,prior)){
+        const error=new Error('پیش‌فاکتور باید قبل از ثبت سفارش تأیید شود');
+        error.statusCode=409;
+        throw error;
+      }
+      for(const field of ['subtasks','workTasks']){
+        if(Array.isArray(item[field]))protectedItem[field]=protect(item[field],key+'/'+field);
+      }
+      return protectedItem;
+    });
+  }
+  if(!Array.isArray(incoming.tasks))return incoming;
+  index(current?.tasks);
+  return {...incoming,tasks:protect(incoming.tasks)};
 }
 
 export function projectTasksChanged(previous,next){
@@ -857,6 +892,7 @@ async function saveWorkspace(pool, accountId, snapshot){
       const projectId = String(project.id);
       const existing = await client.query('SELECT id,owner_account_id,payload FROM projects WHERE id = $1 FOR UPDATE', [projectId]);
       if(!existing.rowCount){
+        project=preservePurchaseQuoteApprovals(null,project);
         stampContractCreation(project,null,accountId);
         await assignContractNumbers(client,project,accountId);
         await client.query(
@@ -1048,7 +1084,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
-        savedProject=withStageMode(savedProject);
+        savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
         if(deletedBaselineNumbers.length)savedProject.deletedBaselineNumbers=deletedBaselineNumbers;
         if(breaksActiveWorkContract(currentPayload,savedProject)){
           const error=new Error('این کار یا یکی از زیرمجموعه‌های آن قرارداد ثبت‌شده دارد');

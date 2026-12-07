@@ -1,3 +1,4 @@
+import {preservePurchaseQuoteApprovals} from '../src/app.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
@@ -689,4 +690,36 @@ test('finance reviews a paid interim correction without losing the payment and c
   assert.deepEqual(result.result.contract.payments,[]);
   assert.deepEqual(result.result.contract.financeHistory.at(-1).payment,{amount:100,at:1});
   assert.equal((await act('void_statement_payment',{paymentIndex:0,reason:'ثبت اشتباه'})).status,400);
+});
+
+test('purchase quote approval needs the assigned reviewer and shopping write access',async()=>{
+  const f=fixture();
+  f.payload.contacts=[{id:'reviewer',phones:['0912']}];
+  const task={id:'buy',type:'خرید',hasPreInvoice:true,approvalContactId:'other',updatedAt:1,
+    purchaseQuote:{supplierId:'vendor',number:'1',date:'1405/06/01',amount:120,files:[{id:'file'}]}};
+  f.payload.tasks=[{id:'w',kind:'work',workTasks:[task]}];
+  const approve=()=>f.call({action:'approve_purchase_quote',kind:'task',scope:'execution:shopping',workId:'w',updatedAt:1},
+    '/api/v1/projects/p/execution-approvals/buy/handoff');
+  f.setPermissions({modules:{'execution:shopping':'view'}});
+  assert.equal((await approve()).status,403);
+  f.setPermissions({modules:{'execution:shopping':'edit'}});
+  assert.equal((await approve()).status,403);
+  task.approvalContactId='reviewer';
+  const response=await approve();
+  assert.equal(response.status,200);
+  assert.equal(response.result.entity.purchaseQuoteApproval.votes[0].contactId,'reviewer');
+  assert.equal(response.result.entity.completed,undefined);
+  assert.equal((await approve()).status,409);
+});
+
+test('workspace saves cannot manufacture purchase quote approval or bypass the order gate',()=>{
+  const task={id:'buy',type:'خرید',hasPreInvoice:true,approvalContactId:'reviewer',
+    purchaseQuote:{supplierId:'vendor',number:'1',date:'1405/06/01',amount:120,files:[{id:'file'}]}};
+  const current={tasks:[{id:'w',workTasks:[task]}]};
+  const forged={...task,purchaseQuoteApproval:{key:'forged',votes:[{contactId:'reviewer'}]}};
+  const withTask=row=>({tasks:[{id:'w',workTasks:[row]}]});
+  assert.equal(preservePurchaseQuoteApprovals(current,withTask(forged)).tasks[0].workTasks[0].purchaseQuoteApproval,undefined);
+  const purchaseOrder={supplierId:'vendor',deliveryDate:'1405/06/10',lines:[{itemId:'line',quantity:1}]};
+  assert.throws(()=>preservePurchaseQuoteApprovals(current,withTask({...forged,purchaseOrder})),{statusCode:409});
+  assert.doesNotThrow(()=>preservePurchaseQuoteApprovals(current,withTask({...task,purchaseOrder,hasPreInvoice:false})));
 });

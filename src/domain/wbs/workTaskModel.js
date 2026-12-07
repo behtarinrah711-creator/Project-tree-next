@@ -64,6 +64,7 @@ function normalizeDependencies(value){
 }
 
 export function executionApproverIds(task){
+  if(task?.type==='خرید' && task.hasPreInvoice===false && task.completionState!=='pending_approval')return [];
   return [...new Set((Array.isArray(task?.executionApproverContactIds)
     ? task.executionApproverContactIds : [task?.approvalContactId]).map(id=>String(id||'')).filter(Boolean))];
 }

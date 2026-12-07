@@ -1,4 +1,4 @@
-import { validatePurchaseOrder } from './purchaseOrder.js';
+import { purchaseOrderApprovalRequired, validatePurchaseOrder } from './purchaseOrder.js';
 import { validatePurchaseItems } from './purchaseItems.js';
 import { workFormHistoryEntry } from './workFormHistory.js';
 import {hasWorkTaskContract} from '../deleteGuard.js';
@@ -28,7 +28,7 @@ function validDateRange(start, end){
   return /^\d{4}\/\d{2}\/\d{2}$/.test(start) && /^\d{4}\/\d{2}\/\d{2}$/.test(end) && end >= start;
 }
 
-function validate(projectId, workId, input){
+function validate(projectId, workId, input, previous){
   const title = String(input?.title || '').trim();
   const weight = Number(input?.weight);
   const assigneeContactId = String(input?.assigneeContactId || '');
@@ -66,6 +66,8 @@ function validate(projectId, workId, input){
   if(input.type==='خرید'){
     const code=validatePurchaseOrder(input,projectId,input.id);
     if(code)return {ok:false,code};
+    if(input.hasPreInvoice && input.purchaseQuote && !executionApproverContactIds.length)return {ok:false,code:'purchase_quote_approver'};
+    if(purchaseOrderApprovalRequired(input,previous))return {ok:false,code:'purchase_quote_approval_required'};
   }
   return { ok:true, value:{ ...input, ...(purchaseItems && {purchaseItems:purchaseItems.items}), title, weight, assigneeContactId, counterpartyContactId, contractorContactId,
     contractTemplateId:input.hasContract ? contractTemplateId : '',
@@ -221,7 +223,7 @@ export const workTaskApi = {
       JSON.stringify([...(next.contractApproverContactIds || [])].map(String).sort())!==JSON.stringify([...(current.contractApproverContactIds || [])].map(String).sort()))return {ok:false,code:'contract_locked'};
     const dependencyCheck = validatePredecessors(projectRepository.find(projectId)?.tasks || [], taskId, next.predecessorIds || []);
     if(!dependencyCheck.ok) return dependencyCheck;
-    const checked = validate(projectId, workId, next);
+    const checked = validate(projectId, workId, next,current);
     if(!checked.ok) return checked;
     const beforeKey = cardFundingKey(projectRepository.find(projectId), taskId);
     const at=clock();
