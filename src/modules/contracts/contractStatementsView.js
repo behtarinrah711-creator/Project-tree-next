@@ -639,8 +639,11 @@ function statementPreviewContent(project,contract,record,signature=null){
         : 0;
       return datedReceipts+legacyReceipts;
     });
+    const totalAmountLabel=basis===null && statementWorkRows(account,[]).some(row=>row.measured && row.limit===null)
+      ? 'پس از تعیین مقدار نهایی عملیات محاسبه می‌شود'
+      : summaryMoney(basis);
     const totals=table([
-      [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',summaryMoney(basis)],
+      [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',totalAmountLabel],
       ...(priorGross>0?[['کارکرد تأییدشدهٔ دوره‌های قبل',summaryMoney(priorGross)]]:[]),
       ['کارکرد این دوره',summaryMoney(currentWork)],
       ['کارکرد تجمیعی تا این صورت‌وضعیت',summaryMoney(cumulative)],
