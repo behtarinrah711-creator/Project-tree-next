@@ -31,3 +31,11 @@ export function resolveStatementWork(rows,entries){
   }
   return operations;
 }
+
+export function statementLineProgress(operation,snapshot){
+  const {limit,cumulative}=snapshot||{};
+  if(!Number.isFinite(limit) || limit<=0 || !Number.isFinite(cumulative) || cumulative<0)return null;
+  const measured=operation.pricingMode==='quantity';
+  const current=numericValue(measured?operation.quantity:operation.agreedPrice);
+  return {limit,cumulative,current,unit:measured?operation.unit||'':'تومان'};
+}
