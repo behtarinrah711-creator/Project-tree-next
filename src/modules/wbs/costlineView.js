@@ -1,3 +1,4 @@
+import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource, visibleBaselineVersions } from '../../domain/wbs/baseline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
 import {openCreateWorkTaskSheet} from './workTaskView.js';
@@ -10,7 +11,7 @@ import { createViewToolbar } from './viewHeader.js';
 import { uid } from '../../data/projectFactories.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { markDirty, persist } from '../../sync/persistAdapter.js';
-import { firstFundingShortage, fundingCoverage, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
+import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
@@ -43,6 +44,7 @@ export function renderCostline(project, access = {}){
   const historical=filters.source!=='actual';
   const workPermissions=historical?{canWrite:false,canDelete:false}:permissions;
   const sourceWorks=costlineWorksForSource(project,filters.source);
+  const coveredIn=fundingCoverage(project,historical?undefined:sourceWorks);
   const tree = selectableWbsTree(project);
   const chartFrame = document.createElement('section');
   chartFrame.className = 'wbs-costline-frame wbs-view-frame is-costline-frame';
@@ -59,6 +61,8 @@ export function renderCostline(project, access = {}){
     rangeId:range.id, originWeekday, trigger:exportButton, branch:filters.branch, source:filters.source,
   });
   const results = document.createElement('div');
+  const fundingSummary=document.createElement('div');
+  fundingSummary.className='wbs-costline-results-summary';
   let chart;
   const paint = () => {
     const query = filters.query.trim().toLocaleLowerCase('fa');
@@ -73,7 +77,24 @@ export function renderCostline(project, access = {}){
         (!filters.type || work.type === filters.type) && (!branches.length ||
           matchingNodes.has('branch:'+work.itemId) || matchingNodes.has('task:'+work.itemId+':'+work.id)) : undefined,
     });
-    const nextChart = renderChart(project, model, bucket => {
+    const today=tehranTodayDayNumber();
+    const period=!historical && fundingSummaryPeriod({rangeId:range.id,originWeekday,day:today,
+      start:filters.dates?.startDay,end:filters.dates?.endDay});
+    fundingSummary.replaceChildren();
+    fundingSummary.hidden=!period || !model.works.length;
+    if(period && model.works.length){
+      const need=fundingNeedForPeriod(model.works,period,today,(work,bucket)=>coveredIn(work.id,bucket));
+      const heading=document.createElement('strong');
+      heading.textContent='نیاز به تأمین بودجه · '+rangeText(period);
+      fundingSummary.append(heading);
+      for(const [label,value] of [
+        ['کسری دوره‌های قبل',need.overdue],
+        ['برآورد این دوره',need.scheduled],
+        ['تأمین‌شدهٔ این دوره',need.covered],
+        ['جمع نیاز به تأمین',need.total],
+      ])fundingSummary.append(costlineDetailRow(label,money(value)+' تومان'));
+    }
+    const nextChart = renderChart(model, coveredIn, bucket => {
       filters.dates = { startDay:bucket.startDay, endDay:bucket.endDay };
       paint();
       results.scrollIntoView?.({block:'nearest'});
@@ -82,7 +103,7 @@ export function renderCostline(project, access = {}){
     else chartFrame.append(nextChart);
     chart = nextChart;
     results.replaceChildren();
-    if(active || historical)results.append(renderEstimateTable(project, model.buckets, workPermissions, refresh));
+    if(active || historical)results.append(renderEstimateTable(project, model.buckets, workPermissions, refresh, coveredIn, filters.source));
     selections.replaceChildren();
     for(const [key,label,value] of [
       ['branch','مرحله',branches.map(({node})=>node.title).join('، ')],
@@ -161,7 +182,7 @@ export function renderCostline(project, access = {}){
   selections.className = 'wbs-costline-filter-selections today-task-secondary';
   selections.setAttribute('aria-label','فیلترهای انتخاب‌شده');
   controls.append(search, buttons, selections);
-  chartFrame.append(toolbar);
+  chartFrame.append(toolbar,fundingSummary);
   root.append(controls, chartFrame, results, renderFundingPanel(project, refresh, permissions));
   paint();
   return root;
@@ -349,11 +370,10 @@ function addEstimatePaymentCells(row,project,work,bucket,access,refresh){
   }
 }
 
-function renderEstimateTable(project, buckets, access, refresh){
+function renderEstimateTable(project, buckets, access, refresh, coverage, source){
   const frame = document.createElement('section');
   frame.className = 'wbs-costline-frame wbs-costline-results';
   const visible = buckets.filter(bucket => bucket.works.length);
-  const coverage = fundingCoverage(project);
   const table = document.createElement('table');
   const head = table.createTHead().insertRow();
   const headers=['کار و مسیر','نوع کار','برآورد (تومان)','تأمین‌شده (تومان)','مسیر تأمین','روش پرداخت','زمان تأمین','مبلغ تخصیص (تومان)'];
@@ -383,7 +403,7 @@ function renderEstimateTable(project, buckets, access, refresh){
       title.type = 'button';
       title.className = 'wbs-costline-mode';
       title.textContent = work.text || work.path || '—';
-      title.onclick = () => openBucketSheet(project, {...bucket, works:[work], total:work.sliceAmount}, refresh, access);
+      title.onclick = () => openBucketSheet(project, {...bucket, works:[work], total:work.sliceAmount}, refresh, access, source);
       const name = row.insertCell();
       name.append(title);
       if(work.path && work.path !== work.text){
@@ -756,8 +776,8 @@ function renderMoney(value, { className = '', negative = false } = {}){
   return line;
 }
 
-function bucketFundingBreakdown(project, bucket){
-  const coveredIn = fundingCoverage(project);
+function bucketFundingBreakdown(project, bucket, source){
+  const coveredIn = fundingCoverage(project, source === 'actual' ? bucket.works : undefined);
   const cards = bucket.works.map(work => ({
     work,
     allocated: coveredIn(work.id, bucket),
@@ -768,7 +788,7 @@ function bucketFundingBreakdown(project, bucket){
   };
 }
 
-function renderChart(project, model, onSelect){
+function renderChart(model, coveredIn, onSelect){
   const wrap = document.createElement('div');
   wrap.className = 'wbs-costline-chart wbs-view-body';
   const scroll = document.createElement('div');
@@ -784,7 +804,7 @@ function renderChart(project, model, onSelect){
     const col = document.createElement('button');
     col.type = 'button';
     col.className = 'wbs-costline-col';
-    const allocated = Math.min(bucket.total, bucketFundingBreakdown(project, bucket).total);
+    const allocated = bucket.works.reduce((sum,work)=>sum+Math.min(work.sliceAmount,coveredIn(work.id,bucket)),0);
     const shortage = Math.max(0, bucket.total - allocated);
     col.setAttribute('aria-label', `${bucket.label}، مورد نیاز ${money(chartMoney(bucket.total))} تومان، تأمین شده ${money(chartMoney(allocated))} تومان، کسری ${money(chartMoney(shortage))} تومان`);
     const values = document.createElement('span');
@@ -827,7 +847,7 @@ function costlineDetailRow(label, value, className = ''){
   return row;
 }
 
-function openBucketSheet(project, initialBucket, refresh, access){
+function openBucketSheet(project, initialBucket, refresh, access, source){
   let bucket = initialBucket;
   openWbsSheet({
     title: `برآورد هزینه ${bucket.label}`,
@@ -847,7 +867,7 @@ function openBucketSheet(project, initialBucket, refresh, access){
         Object.assign(document.createElement('span'), { textContent:`${money(poolRemaining(current))} تومان` }),
       );
       host.appendChild(pool);
-      const { cards, total } = bucketFundingBreakdown(current, bucket);
+      const { cards, total } = bucketFundingBreakdown(current, bucket, source);
       host.appendChild(costlineDetailRow('جمع وجه اختصاص داده شده در این بازه', `${money(total)} تومان`));
       if(!bucket.works.length){
         const empty = document.createElement('p');
@@ -896,7 +916,9 @@ function openBucketSheet(project, initialBucket, refresh, access){
             changeAccrual(project,work,option.id,()=>{
               const updated = projectRepository.getActiveProject(project.id) || project;
               const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
-              const model = plannedCostline(updated.tasks || [], { rangeId:range.id, originWeekday });
+              const model = plannedCostline(updated.tasks || [], {
+                rangeId:range.id, originWeekday, works:costlineWorksForSource(updated, source),
+              });
               const ids = new Set(initialBucket.works.map(item => String(item.id)));
               const works = model.works.filter(item => ids.has(String(item.id)))
                 .map(item => ({...item,sliceAmount:sliceShare(item,initialBucket)})).filter(item => item.sliceAmount > 0);

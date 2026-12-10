@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocatedForBucket, openFundingStops, placeCardFunding, poolAllocated, poolRemaining, receiptTotalAllowed, resetLegacyFunding, setBucketFunding } from './fundingReceipts.js';
+import { allocatedForBucket, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, openFundingStops, placeCardFunding, poolAllocated, poolRemaining, receiptTotalAllowed, resetLegacyFunding, setBucketFunding } from './fundingReceipts.js';
 import { jalaliDayNumber, plannedCostline } from './costline.js';
 
 const mdfTasks = accrual => [{
@@ -241,4 +241,34 @@ test('allocations from smaller ranges remain attached to the same card in the mo
   const [month] = plannedCostline(tasks, { rangeId:'month' }).buckets;
   assert.equal(allocatedForBucket(project, month.works[0].id, month), 35000000);
   assert.equal(poolRemaining(project), 265000000);
+});
+
+test('unfunded installments join the current funding need without changing the schedule', () => {
+  const prior='1405/09/12';
+  const current='1405/09/19';
+  const project={
+    tasks:[{
+      id:'stairs', kind:'work', quantity:1, unitCost:80_000_000,
+      scheduleStart:prior, scheduleEnd:current,
+      costPaymentPlan:[{date:prior,amount:60_000_000},{date:current,amount:20_000_000}],
+    }],
+    fundingAllocations:[{taskId:'stairs',day:jalaliDayNumber(prior),amount:20_000_000}],
+  };
+  const today=jalaliDayNumber(current);
+  const works=plannedCostline(project.tasks,{rangeId:'day'}).works;
+  const snapshot=structuredClone(project);
+  const summary=(day,rangeId='day',start=day)=>{
+    const period=fundingSummaryPeriod({rangeId,day,start,end:start});
+    const coverage=fundingCoverage(project,works);
+    return fundingNeedForPeriod(works,period,day,(work,bucket)=>coverage(work.id,bucket));
+  };
+
+  assert.deepEqual(summary(today),{overdue:40_000_000,scheduled:20_000_000,covered:0,total:60_000_000});
+  assert.deepEqual(summary(today-1,'day',today+1),{overdue:40_000_000,scheduled:0,covered:0,total:40_000_000});
+  assert.deepEqual(summary(today+1),{overdue:60_000_000,scheduled:0,covered:0,total:60_000_000});
+  assert.equal(fundingSummaryPeriod({rangeId:'day',day:today,end:today-1}),null);
+  assert.deepEqual(project,snapshot);
+
+  project.fundingAllocations[0].amount=65_000_000;
+  assert.deepEqual(summary(today),{overdue:0,scheduled:20_000_000,covered:5_000_000,total:15_000_000});
 });

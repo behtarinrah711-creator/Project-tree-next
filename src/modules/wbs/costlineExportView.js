@@ -1,8 +1,9 @@
+import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource } from '../../domain/wbs/baseline.js';
 import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 import { paginateCostlinePrint } from './costlinePrintPagination.js';
 import { assignWorksToBuckets, buildBuckets, COSTLINE_RANGES, jalaliDayNumber, jalaliFromDay, sliceShare, scheduledPayments, FUNDING_ROUTES, WEEKDAYS } from '../../domain/wbs/costline.js';
-import { firstFundingShortage, fundingCoverage, fundingReceiptsOf, poolReceived, poolRemaining } from '../../domain/wbs/fundingReceipts.js';
+import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, fundingReceiptsOf, poolReceived, poolRemaining } from '../../domain/wbs/fundingReceipts.js';
 import { formatJalaliDisplay, JALALI_MONTHS, todayJalaliStr } from '../../ui/jalali.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { installNotebookExportView } from '../notebook/notebookExportView.js';
@@ -108,7 +109,7 @@ export function costlineDocument(project,{rangeId,originWeekday,start,end,overvi
   const works=worksInBranch(costlineWorksForSource(project,source,{includeUndated:true}),branch);
   const dated=works.filter(work=>jalaliDayNumber(work.start)!=null || scheduledPayments(work).length);
   const buckets=selectedReportBuckets(dated,{rangeId,originWeekday,start,end,route});
-  const coveredIn=fundingCoverage(project);
+  const coveredIn=fundingCoverage(project,source==='actual'?dated:undefined);
   for(const bucket of buckets){
     bucket.label=reportDateRange(bucket.startDay,bucket.endDay);
     for(const work of bucket.works){
@@ -133,6 +134,15 @@ ${Number.isFinite(start)&&Number.isFinite(end)?`<p class="cost-report-range">ب�
 ${sourceLabel?`<p>مبنای برآورد ${esc(sourceLabel)}</p>`: ''}
 ${scope.length?`<p>${esc(scope.join(' · '))}</p>`:''}`;
   let html=`<article class="nb-export-document cost-report">`;
+  const today=tehranTodayDayNumber();
+  const period=overview && showAllocation && source==='actual' && dated.length &&
+    fundingSummaryPeriod({rangeId,originWeekday,start,end,day:today});
+  const fundingSummary=period?fundingNeedForPeriod(dated,period,today,(work,bucket)=>
+    routeAllocation(work,bucket,Math.min(sliceShare(work,bucket),coveredIn(work.id,bucket)),route),route):null;
+  const summaryHtml=fundingSummary?`<h2>نیاز به تأمین بودجه | ${reportDateRange(period.startDay,period.endDay)}</h2>
+${table(['کسری دوره‌های قبل','برآورد این دوره','تأمین‌شدهٔ این دوره','جمع نیاز به تأمین'],
+  [[fundingSummary.overdue,fundingSummary.scheduled,fundingSummary.covered,fundingSummary.total].map(money)])}`:'';
+
   const costColumns=showAllocation?columns:columns.slice(0,1);
   const workColumns=showAllocation?detailColumns:detailColumns.slice(0,1);
   const costCells=(need,allocated)=>costs(need,allocated,showAllocation);
@@ -153,13 +163,13 @@ ${scope.length?`<p>${esc(scope.join(' · '))}</p>`:''}`;
       cumulative+=bucket.allocated;
       return [bucket.label,...costCells(bucket.total,bucket.allocated),...shareCells(bucket.works),...periodFundingCells(bucket.routeShortage,cumulative)];
     });
-    html+=`<section class="cost-summary">${title}
+    html+=`<section class="cost-summary">${title}${summaryHtml}
 <h2>جمع بازهٔ انتخاب‌شده</h2>
 ${table(['بستهٔ کاری',...costColumns,...shareColumns],packageRows(selectedWorks,showAllocation,true),rangeTotal)}
 <h2>بودجه‌بندی دوره‌ای${showAllocation?' · کسری به تفکیک مسیر':''}</h2>
 ${table(['دوره',...costColumns,...shareColumns,...periodFundingHeaders],rows,[...rangeTotal,...periodFundingCells(totalShortage,allocated)])}</section>`;
   }
-  if(!overview || !buckets.length) html+=title;
+  if(!overview || !buckets.length) html+=title+summaryHtml;
   if((overview || details) && !buckets.length) html+='<p>در این بازه برآورد دوره‌ای وجود ندارد.</p>';
   if(packages && buckets.length && (!overview || buckets.length>1)) html+=`<section class="cost-packages">
 ${buckets.map(bucket=>`<h2>${bucket.label} | تفکیک بسته های کاری</h2>${table(['بستهٔ کاری',...costColumns],packageRows(bucket.works,showAllocation),['جمع این بازه',...costCells(bucket.total,bucket.allocated)])}`).join('')}</section>`;

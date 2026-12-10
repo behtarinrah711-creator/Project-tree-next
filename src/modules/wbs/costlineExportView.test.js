@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBuckets, jalaliDayNumber } from '../../domain/wbs/costline.js';
+import { buildBuckets, jalaliDayNumber, jalaliFromDay } from '../../domain/wbs/costline.js';
+import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineDocument } from './costlineExportView.js';
 
 test('two-month export periods use paired Solar Hijri months across year boundaries',()=>{
@@ -101,4 +102,21 @@ test('allocation columns are opt-in while funding shares remain visible and add 
   assert.equal([...withAllocation.matchAll(/scope="col">تخصیص‌یافته/g)].length,6);
   assert.equal([...withAllocation.matchAll(/scope="col">تخصیص تجمعی/g)].length,1);
   assert.match(withAllocation,/<td>سوئیت<\/td><td>۱٬۰۰۰<\/td><td>۰<\/td><td>۱٬۰۰۰<\/td><td>۳۰۰<\/td><td>۷۰۰<\/td>/);
+});
+
+test('the current estimate export shows carried funding separately from this period',()=>{
+  const today=tehranTodayDayNumber();
+  const prior=jalaliFromDay(today-7);
+  const current=jalaliFromDay(today);
+  const project={name:'آزمایش',tasks:[{
+    id:'stairs',kind:'work',text:'اجرای پله',quantity:1,unitCost:80_000_000,
+    scheduleStart:prior,scheduleEnd:current,
+    costPaymentPlan:[{date:prior,amount:60_000_000},{date:current,amount:20_000_000}],
+  }],fundingAllocations:[{taskId:'stairs',day:today-7,amount:20_000_000}]};
+  const options={rangeId:'day',start:today,end:today,source:'actual',showAllocation:true};
+  const report=costlineDocument(project,options);
+  assert.match(report,/کسری دوره‌های قبل/);
+  assert.match(report,/<td>۴۰٬۰۰۰٬۰۰۰<\/td><td>۲۰٬۰۰۰٬۰۰۰<\/td><td>۰<\/td><td>۶۰٬۰۰۰٬۰۰۰<\/td>/);
+  assert.doesNotMatch(costlineDocument(project,{...options,showAllocation:false}),/نیاز به تأمین بودجه/);
+  assert.doesNotMatch(costlineDocument(project,{...options,source:'1'}),/نیاز به تأمین بودجه/);
 });

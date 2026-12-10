@@ -1,6 +1,6 @@
 import { jalaliMonthLength } from '../../ui/jalali.js';
 import { tehranTodayJalali } from './todayDomain.js';
-import { buildBuckets, collectPlannedWorks, jalaliDayNumber, sliceShare } from './costline.js';
+import { buildBuckets, collectPlannedWorks, jalaliDayNumber, jalaliFromDay, sliceShare } from './costline.js';
 
 export function fundingReceiptsOf(project){
   return (project?.fundingReceipts || []).filter(row => row && !row.trashed);
@@ -206,9 +206,9 @@ export function allocationsOf(project){
   return rowsFromMap(absorbAll(project));
 }
 
-export function fundingCoverage(project){
+export function fundingCoverage(project, plannedWorks=collectPlannedWorks(project?.tasks || [])){
   const map = absorbAll(project);
-  const works = new Map(collectPlannedWorks(project?.tasks || []).map(work => [String(work.id), work]));
+  const works = new Map(plannedWorks.map(work => [String(work.id), work]));
   return (taskId, bucket) => {
     if(!bucket || !Number.isFinite(Number(bucket.startDay)) || !Number.isFinite(Number(bucket.endDay))) return 0;
     const key = String(taskId);
@@ -225,6 +225,36 @@ export function fundingCoverage(project){
     });
     return total;
   };
+}
+
+export function fundingNeedForPeriod(works, period, today, coveredIn, route=null){
+  const totals={overdue:0,scheduled:0,covered:0,total:0};
+  const overdueEnd=Math.min(today,period.startDay)-1;
+  for(const work of works){
+    const span=fundingSpan(work);
+    if(span && span.start<=overdueEnd){
+      const overdue={startDay:span.start,endDay:overdueEnd};
+      totals.overdue+=unfunded(work,overdue);
+    }
+    const due=sliceShare(work,period,route);
+    totals.scheduled+=due;
+    totals.covered+=due-unfunded(work,period);
+  }
+  totals.total=totals.overdue+totals.scheduled-totals.covered;
+  return totals;
+
+  function unfunded(work,bucket){
+    return Math.max(0,sliceShare(work,bucket,route)-coveredIn(work,bucket));
+  }
+}
+
+export function fundingSummaryPeriod({rangeId,originWeekday,start=-Infinity,end=Infinity,day}){
+  if(end<day)return null;
+  const anchor=Math.max(start,day);
+  const date=jalaliFromDay(anchor);
+  const [period]=buildBuckets({rangeId,originWeekday,works:[{start:date}]});
+  if(!period)return null;
+  return {...period,startDay:Math.max(period.startDay,start),endDay:Math.min(period.endDay,end)};
 }
 
 export function allocatedForBucket(project, taskId, bucket){
