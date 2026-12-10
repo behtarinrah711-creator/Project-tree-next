@@ -5,7 +5,7 @@ import { isStage } from '../../domain/wbs/normalize.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
 import { viewTitle } from './viewFrame.js';
 
-import { TIMELINE_BAR_HEIGHT as BAR_HEIGHT, TIMELINE_BAR_Y as BAR_Y } from './timelineExecutionLane.js';
+import { TIMELINE_BAR_HEIGHT as BAR_HEIGHT, TIMELINE_BAR_Y as BAR_Y, subtractIntervals } from './timelineExecutionLane.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function svgElement(documentRef, name, attrs = {}){
@@ -38,7 +38,8 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const barX = Number(barForeign.getAttribute('x')) || 0;
   const barWidth = Math.max(1, Number(barForeign.getAttribute('width')) || 1);
   const barY = BAR_Y;
-  for(const part of canvas.querySelectorAll('.wbs-gantt-bar')){
+  const bars=Array.from(canvas.querySelectorAll('.wbs-gantt-bar'));
+  for(const part of bars){
     const foreign=part.closest('.wbs-gantt-scale-foreign');
     foreign.setAttribute('height', String(BAR_HEIGHT));
     foreign.setAttribute('y', String(barY));
@@ -51,17 +52,20 @@ function paintRowDetails(documentRef, line, entry, domain, today){
     canvas.appendChild(detailForeignObject(documentRef, { className:`wbs-gantt-detail-title${isStage(entry.item) ? ' is-stage' : ''}`, x:titleX, y:Math.max(6, barY - 11), width:titleWidth, height:12, text:title }));
   }
 
-  const dateWidth = 46; const dateY = Math.min(rowHeight - 11, barY + BAR_HEIGHT + 1);
+  const dateWidth = 46;
+  const dateY = barY;
   if(entry.item.kind==='milestone'){
-    const dateX=clamp(barX+(barWidth-dateWidth)/2,0,Math.max(0,canvasWidth-dateWidth));
+    const dateX=clamp(barX+barWidth-4,0,Math.max(0,canvasWidth-dateWidth));
     canvas.appendChild(detailForeignObject(documentRef,{className:'wbs-gantt-detail-date is-finish',
-      x:dateX,y:dateY,width:dateWidth,height:10,text:formatTimelineDate(entry.range.endDate),dir:'ltr'}));
+      x:dateX,y:dateY,width:dateWidth,height:BAR_HEIGHT,text:formatTimelineDate(entry.range.endDate),dir:'ltr'}));
     return;
   }
   const startX = clamp(barX - dateWidth + 4, 0, Math.max(0, canvasWidth - dateWidth));
-  const finishX = clamp(barX + barWidth - 4, 0, Math.max(0, canvasWidth - dateWidth));
-  canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-start', x:startX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.startDate), dir:'ltr' }));
-  canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-finish', x:finishX, y:dateY, width:dateWidth, height:10, text:formatTimelineDate(entry.range.endDate), dir:'ltr' }));
+  const lastBar=bars.at(-1).closest('.wbs-gantt-scale-foreign');
+  const endEdge=Number(lastBar.getAttribute('x'))+Number(lastBar.getAttribute('width'));
+  const finishX = clamp(endEdge - 4, 0, Math.max(0, canvasWidth - dateWidth));
+  canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-start', x:startX, y:dateY, width:dateWidth, height:BAR_HEIGHT, text:formatTimelineDate(entry.range.startDate), dir:'ltr' }));
+  canvas.appendChild(detailForeignObject(documentRef, { className:'wbs-gantt-detail-date is-finish', x:finishX, y:dateY, width:dateWidth, height:BAR_HEIGHT, text:formatTimelineDate(entry.range.endDate), dir:'ltr' }));
   const baseline=entry.baseline||null;
   const planned=plannedMarker(entry,bar,today,baseline);
   if(domain && planned){
@@ -94,27 +98,29 @@ function paintActualPercentage(documentRef,canvas,bar,entry,barX,barWidth,barY,c
   const text=`٪${new Intl.NumberFormat('fa-IR',{useGrouping:false,maximumFractionDigits:1}).format(progress)}${entry.actual?.end!=null?' ✓':''}`;
   const width=Math.max(23,text.length*7+6);
   const geometry=element=>{
-    const start=Number(element.getAttribute('x'));
-    return {start,end:start+Number(element.getAttribute('width'))};
+    const x=Number(element.getAttribute('x'));
+    return {start:Math.max(0,x),end:Math.min(canvasWidth,x+Number(element.getAttribute('width')))};
   };
-  const stops=[...canvas.querySelectorAll('.wbs-gantt-stop-bar')].map(geometry);
-  const fits=(start,end)=>end-start>=width && stops.every(stop=>end<=stop.start || start>=stop.end);
-  const currentEdge=clamp(barX+barWidth*progress/100,0,canvasWidth);
-  let start=clamp(currentEdge-width,0,Math.max(0,canvasWidth-width));
-  let y=barY;
-  if(entry.actual || !fits(start,start+width)){
-    const parts=entry.actual?[
-      ...Array.from(canvas.querySelectorAll('.wbs-gantt-actual-bar rect')).reverse(),
-      ...canvas.querySelectorAll('.wbs-gantt-remaining-bar rect'),
-    ]:[...canvas.querySelectorAll('.wbs-gantt-scale-foreign > .wbs-gantt-bar')].map(part=>part.parentElement);
-    const placement=parts.map(geometry).find(part=>fits(part.end-width,part.end) && part.start<=part.end-width
-      && part.end<=canvasWidth);
-    if(placement)start=placement.end-width;
-    else y=Math.min(Number(canvas.getAttribute('height'))-BAR_HEIGHT,barY+BAR_HEIGHT+6);
+  const rects=selector=>Array.from(canvas.querySelectorAll(selector),geometry);
+  const stops=rects('.wbs-gantt-stop-bar');
+  let filled;
+  let unfilled;
+  if(entry.actual){
+    filled=rects('.wbs-gantt-actual-bar rect').reverse();
+    unfilled=rects('.wbs-gantt-remaining-bar rect');
+  }else{
+    const segments=rects('.wbs-gantt-scale-foreign');
+    const fillEdge=barX+barWidth*progress/100;
+    filled=[{start:barX,end:Math.min(canvasWidth,fillEdge)}];
+    unfilled=subtractIntervals(segments,filled);
   }
+  const findSpace=segments=>subtractIntervals(segments,stops).find(part=>part.end-part.start>=width);
+  const onFill=findSpace(filled);
+  const placement=onFill || findSpace(unfilled);
+  if(!placement)return;
   canvas.appendChild(detailForeignObject(documentRef,{
-    className:'wbs-gantt-detail-actual'+(y!==barY?' is-outside-bar':''),
-    x:start,y,width,height:BAR_HEIGHT,text,dir:'rtl',
+    className:'wbs-gantt-detail-actual'+(onFill?'':' is-unfilled'),
+    x:placement.end-width,y:barY,width,height:BAR_HEIGHT,text,dir:'rtl',
   }));
 }
 
@@ -320,14 +326,13 @@ export function applyTimelineDetails(gantt, entries, documentRef = document){
     const titleCount = String(entry.item?.text || entry.item?.title || '').trim() ? 1 : 0;
     const baseline=entry.baseline||null;
     const plannedCount = domain && plannedMarker(entry,bar,today,baseline) ? 1 : 0;
-    const actualCount = Number(bar.dataset.progress) > 0 ? 1 : 0;
-    return sum + titleCount + (entry.item.kind==='milestone'?1:2) + plannedCount + actualCount;
+    return sum + titleCount + (entry.item.kind==='milestone'?1:2) + plannedCount;
   }, 0);
   const shouldShowToday = domain && today >= domain.start && today < domain.endExclusive;
   const todayReady = shouldShowToday ? Boolean(gantt.querySelector('.wbs-gantt-today-line')) : !gantt.querySelector('.wbs-gantt-today-line');
   const shouldShowBaseline = Number.isFinite(Number(gantt.dataset.baselineDay || NaN));
   const baselineReady = shouldShowBaseline ? Boolean(gantt.querySelector('.wbs-gantt-baseline-line')) : !gantt.querySelector('.wbs-gantt-baseline-line');
-  if(gantt.dataset.timelineDetailsSignature === signature && gantt.querySelectorAll('.wbs-gantt-detail').length === expectedDetails && todayReady && baselineReady) return;
+  if(gantt.dataset.timelineDetailsSignature === signature && gantt.querySelectorAll('.wbs-gantt-detail:not(.wbs-gantt-detail-actual)').length === expectedDetails && todayReady && baselineReady) return;
   separatorRows(gantt, entries);
   lines.forEach((line, index) => paintRowDetails(documentRef, line, entries[index], domain, today));
   paintTodayIndicator(gantt, documentRef);
