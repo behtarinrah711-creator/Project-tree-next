@@ -49,7 +49,7 @@ export function executionLane(entry, today){
       .filter(segment=>segment.end>segment.start),[...inactive,...downtime])};
 }
 
-function subtractIntervals(segments, gaps){
+export function subtractIntervals(segments, gaps){
   for(const gap of gaps){
     segments = segments.flatMap(segment=>{
       if(gap.end<=segment.start || gap.start>=segment.end)return [segment];

@@ -90,4 +90,4 @@
 .wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color .wbs-gantt-progress-meter::-webkit-progress-value{background:#1b5e20!important;}
 .wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color .wbs-gantt-progress-meter::-moz-progress-bar{background:#1b5e20!important;}
 
-.wbs-gantt-detail-actual.is-outside-bar .wbs-gantt-detail-label{color:#504941;text-shadow:none}
+.wbs-gantt-detail-actual.is-unfilled .wbs-gantt-detail-label{color:#504941;text-shadow:none}
