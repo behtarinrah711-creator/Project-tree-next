@@ -416,10 +416,23 @@ export function projectWithPlannedSchedule(project){
   return rescheduleAutomaticTasks(project,null);
 }
 
+export function executionDateRange(item){
+  const reported=item.completed || item.done || ['pending_approval','approved'].includes(item.completionState);
+  const completed=reported && item.executionHistory?.findLast(event=>event?.type==='marked_complete');
+  const end=reported?(jalaliDayNumber(completed?.day) ?? jalaliDayNumber(item.actualFinishDay)):null;
+  const start=jalaliDayNumber(item.actualStart) ?? end;
+  return start===null?null:{start,end:end!==null && end>=start?end:null};
+}
+
+function baselineDates(item){
+  const start=jalaliDayNumber(item.baselineStart),end=jalaliDayNumber(item.baselineEnd);
+  return start!==null && end!==null && end>=start?{start,end}:null;
+}
+
 function scheduleInputKey(project, rows){
   const values=JSON.stringify([project.activeBaselineNumber,project.baselineSetAt,rows.map(({id,kind,item})=>[
     id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,item.actualStart,
-    item.completed,item.done,item.completionState,item.baselineStart,item.baselineEnd,
+    item.completed,item.done,item.completionState,executionDateRange(item)?.end,item.baselineStart,item.baselineEnd,
     item.updatedSchedule?.start,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
     dependencyRows(item),item.subworkChildren?.map(child=>String(child.id)),
     (item.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle'].includes(event?.type)).map(event=>[
@@ -434,20 +447,13 @@ function scheduleInputKey(project, rows){
     first=Math.imul(first^code,16777619);
     second=Math.imul(second,33)^code;
   }
-  return `1:${values.length}:${first>>>0}:${second>>>0}`;
+  return `2:${values.length}:${first>>>0}:${second>>>0}`;
 }
 
-export function executionDateRange(item){
-  const submitted=['pending_approval','approved'].includes(item.completionState) || item.completed || item.done;
-  const completion=submitted && item.executionHistory?.findLast(event=>event?.type==='marked_complete');
-  const end=jalaliDayNumber(completion?.day) ?? jalaliDayNumber(item.actualFinishDay);
-  const start=jalaliDayNumber(item.actualStart) ?? end;
-  return start===null ? null : {start,end:end!==null && end>=start?end:null};
-}
-
-export function projectInterruptionForecast(project,{includeActual=false}={}){
+export function projectInterruptionForecast(project){
+  if(project)project=projectWithPlannedSchedule(project);
   const rows=flattenDependencyCandidates(project?.tasks);
-  if(project && rows.length && (!includeActual || !rows.some(({item})=>executionDateRange(item)))){
+  if(project && rows.length){
     const key=scheduleInputKey(project,rows);
     let latest=null;
     for(const {item} of rows){
@@ -465,7 +471,7 @@ export function projectInterruptionForecast(project,{includeActual=false}={}){
   }
   const segments = new Map();
   const starts = new Map();
-  return {project:rescheduleAutomaticTasks(project,null,segments,starts,includeActual),segments,starts};
+  return {project:rescheduleAutomaticTasks(project,null,segments,starts),segments,starts};
 }
 
 export function interruptionImpact(beforeProject,afterProject,itemId){
@@ -481,13 +487,14 @@ export function interruptionImpact(beforeProject,afterProject,itemId){
     (row.item.scheduleStart!==oldRows.get(key).item.scheduleStart || row.item.scheduleEnd!==oldRows.get(key).item.scheduleEnd))
     .map(([key,row])=>({id:key,title:row.title,before:dateFields(oldRows.get(key)),after:dateFields(row)}));
   const affected=affectedRows.map(row=>row.title);
-  const rawRows=flattenDependencyCandidates(afterProject.tasks);
+  const scheduled=projectWithPlannedSchedule(afterProject);
+  const rawRows=flattenDependencyCandidates(scheduled.tasks);
   const dates=rawRows.flatMap(row=>{
     const revised=newRows.get(row.id);
-    if(row.kind!=='workTask' || !revised || (row.item.scheduleStart===revised.item.scheduleStart && row.item.scheduleEnd===revised.item.scheduleEnd))return [];
+    if(row.kind==='stage' || !revised || (row.item.scheduleStart===revised.item.scheduleStart && row.item.scheduleEnd===revised.item.scheduleEnd))return [];
     return [[row.id,dateFields(revised)]];
   });
-  const checkpoint={key:scheduleInputKey(afterProject,rawRows),dates,segments:[...forecast.segments],starts:[...forecast.starts]};
+  const checkpoint={key:scheduleInputKey(scheduled,rawRows),dates,segments:[...forecast.segments],starts:[...forecast.starts]};
   return {checkpoint,affectedRows,before:dateFields(oldRows.get(id)),after:dateFields(newRows.get(id)),affected,
     float:previous.rows.get(id)?.totalFloat??null,afterFloat:current.rows.get(id)?.totalFloat??null,
     projectDelay:Number.isFinite(previous.calculatedFinish) && Number.isFinite(current.calculatedFinish)
@@ -503,11 +510,11 @@ export function projectWithInterruptionEntity(project,ref,entity){
   return {...project,tasks:replace(project.tasks)};
 }
 
-export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null, interruptionStarts = null, includeActual = false){
+export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null, interruptionStarts = null){
   const rows=flattenDependencyCandidates(project?.tasks);
   if(!forecast && !rows.some(row=>row.kind==='workTask' && row.item.scheduleMode==='auto'))return project;
   const byId=new Map(rows.map(row=>[row.id,row]));
-  const changes=new Map(), ranges=new Map(), visiting=new Set(), advanced=new Set();
+  const changes=new Map(), ranges=new Map(), visiting=new Set();
   function resolve(id){
     if(ranges.has(id))return ranges.get(id);
     if(visiting.has(id))return null;
@@ -516,7 +523,9 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
     visiting.add(id);
     let {item}=row;
     const {kind}=row;
-    const actual=includeActual && ['work','workTask'].includes(kind)?executionDateRange(item):null;
+    const leafWork=kind==='work' && !activeWorkTasks(item).length && !item.subtasks?.some(child=>child&&!child.trashed);
+    const actual=forecast && (kind==='workTask' || leafWork)?executionDateRange(item):null;
+    const baseline=forecast && project.activeBaselineNumber?baselineDates(item):null;
     if(forecast && project.activeBaselineNumber && item.baselineStart && item.baselineEnd){
       const history=(item.executionHistory||[]).filter(event=>event.baselineNumber===project.activeBaselineNumber);
       if(history.some(event=>['planned_pause','execution_obstacle'].includes(event.type))){
@@ -529,8 +538,8 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
     if(kind==='workTask' && item.subworkChildren?.length){
       const childRanges=item.subworkChildren.map(child=>resolve(String(child.id)));
       range=childRanges.every(Boolean)?{start:Math.min(...childRanges.map(value=>value.start)),end:Math.max(...childRanges.map(value=>value.end))}:null;
-    }else if(kind==='workTask' || (actual && kind==='work' && !activeWorkTasks(item).length && !item.subtasks?.some(child=>child&&!child.trashed))){
-      const nominal=scheduleRangeOf({...item,kind:'workTask'});
+    }else if(kind==='workTask' || forecast && leafWork){
+      const nominal=baseline ?? scheduleRangeOf({...item,kind});
       const revised=forecast?item.updatedSchedule:null;
       const duration=revised?.duration || (forecast && nominal?nominal.end-nominal.start+1:item.scheduleDuration);
       const automatic=item.scheduleMode==='auto' && Number.isInteger(duration) && duration>0
@@ -538,24 +547,28 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const ongoing=!item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
       // Like the task form, ignore references to tasks absent from the active tree.
       const activeDependencies=dependencyRows(item).filter(link=>byId.has(link.predecessorId));
-      const links=forecast && ongoing && !actual && !item.actualStart?activeDependencies:[];
+      const links=forecast && ongoing && !item.actualStart?activeDependencies:[];
       const movedPredecessor=links.some(link=>{
         const current=resolve(link.predecessorId);
         const source=byId.get(link.predecessorId);
         const original=source?scheduleRangeOf({...source.item,kind:source.kind}):null;
-        return current && original && (current.start!==original.start || current.end!==original.end);
+        const reference=baseline && source?baselineDates(source.item) ?? original:original;
+        return current && reference && (current.start!==reference.start || current.end!==reference.end);
       });
-      const canAdvance=links.some(link=>advanced.has(link.predecessorId));
       const bound=forecast
         ? (Number.isInteger(duration) && duration>0 && (movedPredecessor || revised && automatic)
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null)
         : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null;
       const editedStart=jalaliDayNumber(revised?.start);
-      const floor=editedStart??(canAdvance?null:nominal?.start);
-      const forecastStart=bound!==null?Math.max(floor??bound,bound):editedStart??(revised?nominal?.start??null:null);
-      const anchorActual=actual && (actual.end!==null || editedStart===null && Number.isInteger(duration) && duration>0);
-      const start=forecast?(anchorActual?actual.start:forecastStart):bound;
+      const baselineBound=baseline && movedPredecessor
+        ? requiredScheduleStart({dependencies:activeDependencies},baseline.end-baseline.start+1,
+          id=>baselineDates(byId.get(id).item)):null;
+      const gap=baselineBound===null?null:Math.max(0,baseline.start-baselineBound);
+      const floor=editedStart??nominal?.start;
+      const forecastStart=bound===null?editedStart??(revised?nominal?.start??null:null)
+        : gap===null?Math.max(floor??bound,bound):Math.max(editedStart??-Infinity,bound+gap);
+      const start=forecast?(actual?.end!=null?actual.start:forecastStart):bound;
       if(start!==null){
         const end=actual?.end ?? start+duration-1;
         range={start,end};
@@ -566,13 +579,12 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         if(item.scheduleStart || item.scheduleEnd)changes.set(id,{scheduleStart:'',scheduleEnd:''});
       }else range=nominal;
       if(forecast && range){
-        const {segments,windows}=actual?.end!=null
-          ? {segments:[range],windows:new Map()}
+        const {segments,windows}=actual?.end!=null?{segments:[range],windows:new Map()}
           : plannedPauseProjection(item,range,resolve,{includeExecutionStops:true,remainingDuration:revised?.remainingDuration});
         forecast.set(id,segments);
         if(windows.size)interruptionStarts?.set(id,range.start);
         range={start:segments[0].start,end:segments.at(-1).end};
-        const original=scheduleRangeOf({...row.item,kind:'workTask'});
+        const original=scheduleRangeOf({...row.item,kind});
         if(!original || range.start!==original.start || range.end!==original.end){
           changes.set(id,{scheduleStart:scheduleDate(range.start),scheduleEnd:scheduleDate(range.end)});
         }
@@ -581,10 +593,6 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const children=[...(item.workTasks||[]),...(item.subtasks||[])].filter(child=>child&&!child.trashed);
       const childRanges=children.map(child=>resolve(String(child.id))).filter(Boolean);
       range=childRanges.length?{start:Math.min(...childRanges.map(value=>value.start)),end:Math.max(...childRanges.map(value=>value.end))}:scheduleRangeOf(item);
-    }
-    if(range && includeActual){
-      const original=scheduleRangeOf({...row.item,kind});
-      if(original && (range.start<original.start || range.end<original.end))advanced.add(id);
     }
     visiting.delete(id);
     ranges.set(id,range);

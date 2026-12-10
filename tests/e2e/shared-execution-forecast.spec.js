@@ -1,0 +1,58 @@
+import { test, expect } from '@playwright/test';
+import { captureBaseline } from '../../src/domain/wbs/baseline.js';
+import { collectTodayItems } from '../../src/domain/wbs/todayDomain.js';
+import { collectShoppingItems } from '../../src/domain/wbs/shoppingDomain.js';
+
+test('reported completion updates work and purchase forms, execution lists and cost together',async({page})=>{
+  const raw={id:'forecast-test',name:'پروژهٔ پیش‌بینی',tasks:[{id:'package',kind:'work',text:'فونداسیون',workTasks:[
+    {id:'a',title:'اجرای پایه',type:'اجرا',scheduleStart:'1405/09/01',scheduleEnd:'1405/09/07'},
+    {id:'b',title:'خرید آهن',type:'خرید',amount:70,scheduleStart:'1405/09/09',scheduleEnd:'1405/09/15',
+      dependencies:[{predecessorId:'a',type:'FS'}]},
+    {id:'c',title:'نصب آهن',type:'اجرا',amount:70,scheduleStart:'1405/09/16',scheduleEnd:'1405/09/22',
+      dependencies:[{predecessorId:'b',type:'FS'}]},
+  ]}]};
+  const {project}=captureBaseline(raw);
+  const a=project.tasks[0].workTasks[0];
+  Object.assign(a,{actualStart:'1405/09/01',completed:true,progress:100,actualFinishDay:'1405/09/05',
+    executionHistory:[{type:'marked_complete',day:'1405/09/05'}]});
+
+  expect(collectShoppingItems(project,'1405/09/07')[0].entity.scheduleStart).toBe('1405/09/07');
+  expect(collectTodayItems(project,'1405/09/14').find(item=>item.id==='c').entity.scheduleStart).toBe('1405/09/14');
+  await page.route(url=>url.origin!=='http://127.0.0.1:4173',route=>route.abort());
+  await page.route('**/src/config/deploymentConfig.js',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,body:(await response.text()).replace('cloudEnabled: !isSaosaDeployment','cloudEnabled: false')});
+  });
+  await page.addInitScript(seed=>{
+    localStorage.clear();
+    localStorage.setItem('saosa:v1:sms-session',JSON.stringify({accountId:'e2e',phone:'09120000000',token:'test',expiresAt:Date.now()+3600000}));
+    localStorage.setItem('ptnext-v1:app-data',JSON.stringify({schemaVersion:8,projects:[seed],activeTab:seed.id,viewMode:'simple',starredOrder:[]}));
+  },project);
+  await page.goto('/index.html#/projects/forecast-test/planning');
+  await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+  await page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle').click();
+  const gantt=page.locator('.wbs-gantt');
+  await expect(gantt.locator('.wbs-gantt-actual-bar')).toHaveCount(1);
+
+  const sheet=page.locator('#wbsSheetOverlay');
+  for(const [title,baseline,start,end] of [
+    ['خرید آهن','1405/09/09','1405/09/07','1405/09/13'],
+    ['نصب آهن','1405/09/16','1405/09/14','1405/09/20'],
+  ]){
+    await gantt.locator('.wbs-gantt-line').filter({has:page.locator('.wbs-gantt-detail-title',{hasText:title})}).locator('.wbs-gantt-bar').click();
+    await expect(sheet.locator('[name="taskStart"]')).toHaveAttribute('data-value',baseline);
+    await expect(sheet.locator('[name="taskStart"]')).toBeDisabled();
+    await expect(sheet.locator('[name="updatedTaskStart"]')).toHaveAttribute('data-value',start);
+    await expect(sheet.locator('[name="updatedTaskEnd"]')).toHaveAttribute('data-value',end);
+    await sheet.locator('.close-btn').click();
+  }
+
+  await page.locator('.wbs-tab[aria-label="برآورد هزینه"]').click();
+  const source=page.getByRole('combobox',{name:'مبنای برآورد هزینه'});
+  await expect(source).toHaveValue('actual');
+  const currentPeriods=await page.locator('.wbs-costline-col').count();
+  expect(currentPeriods).toBeGreaterThan(0);
+  await source.selectOption('1');
+  await expect(page.getByRole('combobox',{name:'مبنای برآورد هزینه'})).toHaveValue('1');
+  await expect(page.getByRole('table').getByText('خرید آهن',{exact:true}).first()).toBeVisible();
+});
