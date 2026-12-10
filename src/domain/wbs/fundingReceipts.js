@@ -1,6 +1,6 @@
 import { jalaliMonthLength } from '../../ui/jalali.js';
 import { tehranTodayJalali } from './todayDomain.js';
-import { buildBuckets, collectPlannedWorks, jalaliDayNumber, jalaliFromDay, sliceShare } from './costline.js';
+import { buildBuckets, collectPlannedWorks, jalaliDayNumber, jalaliFromDay, scheduledPayments, sliceShare } from './costline.js';
 
 export function fundingReceiptsOf(project){
   return (project?.fundingReceipts || []).filter(row => row && !row.trashed);
@@ -225,6 +225,44 @@ export function fundingCoverage(project, plannedWorks=collectPlannedWorks(projec
     });
     return total;
   };
+}
+
+export function planUnfundedCost(project, work, dueDate){
+  const due = jalaliDayNumber(dueDate);
+  const allocated = allocatedForTask(project, work.id);
+  if(due == null || allocated >= work.amount) return null;
+  const outstanding = work.amount - allocated;
+
+  // If the old form was used to put the entire outstanding amount on the
+  // selected date, reconstruct coverage from the plan before that entry.
+  const plan = work.paymentPlan || [];
+  const original = {...work, paymentPlan:plan.filter(payment =>
+    !(!payment?.movedFundingBalance && plan.length === 1 &&
+      jalaliDayNumber(payment?.date) === due && Number(payment?.amount) === outstanding))};
+  const span = fundingSpan(original);
+  const originalPayments = scheduledPayments(original);
+  const coverage = fundingCoverage(project, [original]);
+  const funded = [];
+  let remaining = allocated;
+  for(let day = span?.start; remaining > 0 && day <= span?.end && day <= due; day++){
+    const bucket = {startDay:day,endDay:day};
+    let amount = Math.min(remaining, coverage(work.id,bucket), sliceShare(original,bucket));
+    if(!amount) continue;
+    remaining -= amount;
+    for(const payment of originalPayments){
+      if(payment.day !== day || !amount) continue;
+      const share = Math.min(amount, payment.amount);
+      funded.push({date:payment.date, amount:share, route:payment.route, method:payment.method});
+      amount -= share;
+    }
+    if(amount) funded.push({date:jalaliFromDay(day), amount, route:work.fundingRoute, method:work.paymentMethod});
+  }
+  if(remaining) return null;
+
+  const moved = plan.find(payment => payment?.movedFundingBalance) ||
+    plan.find(payment => jalaliDayNumber(payment?.date) === due && Number(payment?.amount) === outstanding);
+  return [...funded, {date:dueDate, amount:outstanding, route:moved?.route ?? work.fundingRoute,
+    method:moved?.method ?? work.paymentMethod, movedFundingBalance:true}];
 }
 
 export function fundingNeedForPeriod(works, period, today, coveredIn, route=null){

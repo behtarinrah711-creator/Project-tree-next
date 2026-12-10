@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COSTLINE_RANGES, assignWorksToBuckets, buildBuckets, collectPlannedWorks, plannedCostline } from './costline.js';
+import { COSTLINE_RANGES, assignWorksToBuckets, buildBuckets, collectPlannedWorks, jalaliDayNumber, plannedCostline } from './costline.js';
 
 import { lineTotal } from './normalize.js';
 const tasks = [
@@ -84,4 +84,15 @@ test('legacy follow-up amounts do not contribute to estimates or planned costs',
   };
   assert.equal(lineTotal(work), 20);
   assert.deepEqual(collectPlannedWorks([work]).map(({ id, amount }) => [id, amount]), [['purchase', 20]]);
+});
+
+test('a date filter can clip either edge of a forecast independently', () => {
+  const work={id:'stairs',start:'1405/09/15',end:'1405/09/22',amount:80,accrual:'spread'};
+  const cut=jalaliDayNumber('1405/09/21');
+  const from=plannedCostline([], {rangeId:'week',works:[work],bounds:{startDay:cut,endDay:null}});
+  const upto=plannedCostline([], {rangeId:'week',works:[work],bounds:{startDay:null,endDay:cut}});
+  assert.equal(from.buckets[0].startDay,cut);
+  assert.equal(from.buckets.reduce((sum,bucket)=>sum+bucket.total,0),20);
+  assert.equal(upto.buckets.at(-1).endDay,cut);
+  assert.equal(upto.buckets.reduce((sum,bucket)=>sum+bucket.total,0),70);
 });

@@ -285,16 +285,17 @@ export function assignWorksToBuckets(buckets, works, route=null){
 export function plannedCostline(tasks, options = {}){
   const allWorks = options.works ?? collectPlannedWorks(tasks);
   const works = options.filter ? allWorks.filter(options.filter) : allWorks;
+  const startDay = options.bounds?.startDay ?? -Infinity;
+  const endDay = options.bounds?.endDay ?? Infinity;
   const buckets = buildBuckets({
     rangeId: options.rangeId,
     originWeekday: options.originWeekday ?? 4,
     works: allWorks,
-  }).filter(bucket => !options.bounds ||
-    bucket.endDay >= options.bounds.startDay && bucket.startDay <= options.bounds.endDay);
+  }).filter(bucket => bucket.endDay >= startDay && bucket.startDay <= endDay);
   if(options.bounds){
     for(const bucket of buckets){
-      bucket.startDay = Math.max(bucket.startDay, options.bounds.startDay);
-      bucket.endDay = Math.min(bucket.endDay, options.bounds.endDay);
+      bucket.startDay = Math.max(bucket.startDay, startDay);
+      bucket.endDay = Math.min(bucket.endDay, endDay);
     }
   }
   assignWorksToBuckets(buckets, works);
