@@ -20,7 +20,7 @@ export function approveExecutionEntity(entity,kind,actor,at){
   }
   return {
     ...entity,completed:true,done:true,completionState:'approved',workflowStatus:'approved',
-    completedAt:at,actualFinishDay:tehranTodayJalali(new Date(at)),
+    completedAt:at,actualFinishDay:entity.executionHistory?.findLast(event=>event?.type==='marked_complete')?.day || tehranTodayJalali(new Date(at)),
     approvedAt:at,approvedBy:actor,
     ...(kind==='work'?{progress:100,status:'completed'}:{}),
     executionHistory:[...(entity.executionHistory||[]),{id:uid(),type:'approved',actor,at}],updatedAt:at,

@@ -8,7 +8,7 @@ import { applyTimelineDependencies } from './timelineDependencies.js';
 import { applyTimelineStickyHeader } from './timelineStickyHeader.js';
 import {ensureViewToolbar, selectedGanttBaselines} from './viewToolbar.js';
 import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
-import { actualProgress, jalaliDayNumber, plannedProgressOf, scheduleRangeOf, tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
+import { actualProgress, executionDateRange, jalaliDayNumber, plannedProgressOf, scheduleDate, scheduleRangeOf, tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { ganttConfig } from './timelineViewOptions.js';
 import { applyTimelineCpm } from './timelineCpm.js';
 
@@ -143,7 +143,7 @@ function yearStart(day){
 
 function rawTimelineRange(entries, baselineDay = null){
   const points = entries.flatMap(entry => [
-    entry.range?.start,entry.range?.end,entry.interruptionStart,entry.item.due,...(entry.baselines||[]).flatMap(range=>[range.start,range.end]),
+    entry.range?.start,entry.range?.end,entry.actual?.start,entry.actual?.end,entry.interruptionStart,entry.item.due,...(entry.baselines||[]).flatMap(range=>[range.start,range.end]),
     ...(entry.segments||[]).flatMap(segment=>[segment.start,segment.end]),
   ].filter(Number.isFinite));
   if(Number.isFinite(baselineDay)) points.push(baselineDay);
@@ -259,7 +259,8 @@ function restoreRowAction(line){
 function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth){
   const days = domain.endExclusive - domain.start;
   const dayWidth = canvasWidth / days;
-  const rowHeight = 50 + Math.max(0,(entry.baselines?.length||0)-1)*16;
+  const extraBaselineHeight=Math.max(0,(entry.baselines?.length||0)-1)*16;
+  const rowHeight=50+extraBaselineHeight+(entry.actual?16:0);
   const svg = svgElement(documentRef, 'svg', {
     class:'wbs-gantt-scale-canvas',
     width:canvasWidth,
@@ -291,6 +292,33 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
     badge.append(text);
     svg.append(baseline,badge);
   }
+  if(entry.actual){
+    const {start,end}=entry.actual;
+    const x=(start-domain.start)*dayWidth;
+    const y=51+extraBaselineHeight;
+    const width=end===null?0:(end-start+1)*dayWidth;
+    const marker=end===null
+      ? svgElement(documentRef,'circle',{cx:x+4,cy:y+3,r:4,fill:'#14776a'})
+      : svgElement(documentRef,'rect',{x,y,width,height:6,rx:3,fill:'#14776a'});
+    const actual=svgElement(documentRef,'g',{class:'wbs-gantt-actual-bar'});
+    const title=svgElement(documentRef,'title');
+    const variance=(actualDay,baselineDay)=>{
+      if(baselineDay===undefined)return '';
+      const difference=actualDay-baselineDay;
+      return difference===0?'، مطابق مبنا':`، ${faNumber(Math.abs(difference))} روز ${difference<0?'زودتر':'دیرتر'} از مبنا`;
+    };
+    title.textContent=`شروع واقعی: ${scheduleDate(start)}${variance(start,entry.baseline?.start)}`+
+      (end===null?'؛ در حال اجرا':`؛ پایان واقعی: ${scheduleDate(end)}${variance(end,entry.baseline?.end)}`);
+    const label=svgElement(documentRef,'foreignObject',{
+      class:'wbs-gantt-baseline-row-label wbs-gantt-actual-label',
+      x:Math.min(canvasWidth-61,Math.max(0,x+Math.max(width,61)-61)),y:y-6,width:61,height:10,
+    });
+    const text=documentRef.createElement('div');
+    text.textContent=end===null?'شروع واقعی':'اجرای واقعی';
+    label.append(text);
+    actual.append(title,marker,label);
+    svg.append(actual);
+  }
   const actions=restoreRowAction(line);
   actions.forEach((action,index)=>{
 
@@ -305,7 +333,7 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
       const width = milestone?16:Math.max(8, Math.min(canvasWidth - x, naturalWidth));
       const stage = isStage(entry.item);
       const height = milestone?16:stage?10:20;
-      const y = ((entry.baseline?36:rowHeight) - height) / 2;
+      const y = ((entry.baseline || entry.actual?36:50) - height) / 2;
       if(Number.isFinite(entry.item.due) && entry.item.due!==entry.range.start){
         const dueX=Math.max(0,Math.min(canvasWidth-1,(entry.item.due-domain.start)*dayWidth));
         const due=svgElement(documentRef,'line',{class:'wbs-gantt-milestone-due',x1:dueX,x2:dueX,y1:8,y2:rowHeight-8});
@@ -332,9 +360,9 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
 
 function scaleSignature(entries, domain, scale, lines){
   const rowShape = lines.map(line => line.classList.contains('is-two-line') ? '2' : '1').join('');
-  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments})=>[
+  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments,actual})=>[
     item.id,range?.start,range?.end,item.due,baselines?.map(range=>[range.number,range.start,range.end]),
-    segments?.map(segment=>[segment.start,segment.end]),
+    segments?.map(segment=>[segment.start,segment.end]),actual?.start,actual?.end,
   ]));
   return `${scale.id}:${domain.start}:${domain.endExclusive}:${rowShape}:${ranges}`;
 }
@@ -462,7 +490,8 @@ function enhance(windowRef, documentRef){
       const range=saved?baselineRange({baselineStart:saved.start,baselineEnd:saved.end}):null;
       return range?[{...range,number:version.number}]:[];
     });
-    return {...entry,baselines,baseline:baselines[0]||null};
+    const actual=config.actualDates && ['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
+    return {...entry,baselines,baseline:baselines[0]||null,actual};
   });
   const showBaseline=compared.some(entry=>entry.baselines.length);
   gantt.classList.toggle('hide-gantt-baseline', !showBaseline);

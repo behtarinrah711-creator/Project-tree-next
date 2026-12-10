@@ -1,6 +1,6 @@
 import {purchaseOrderApprovalRequired} from '../../src/domain/wbs/purchaseOrder.js';
 import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
-import {baselineVersions} from '../../src/domain/wbs/baseline.js';
+import {baselineCostWorks,baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -806,8 +806,11 @@ async function readWorkspace(pool, accountId){
         const canRead=key=>access.role==='owner' || (modules
           ? ['view','create','edit','full'].includes(modules[key])
           : row.permissions?.view===true || row.permissions?.edit===true);
-        const project=canRead('execution:today')?row.payload:
+        let project=canRead('execution:today')?row.payload:
           Object.fromEntries(Object.entries(row.payload).filter(([key])=>key!=='standaloneWorks'));
+        if(!canRead('planning:costline') && Array.isArray(project.baselineVersions)){
+          project={...project,baselineVersions:project.baselineVersions.map(({costWorks,...version})=>version)};
+        }
         if(canRead('contracts'))return project;
         const financeKey=Object.hasOwn(modules||{},'accounting-contracts')?'accounting-contracts':'accounting';
         const financial=canRead(financeKey);
@@ -965,6 +968,12 @@ async function saveWorkspace(pool, accountId, snapshot){
           deletedBaselineNumbers=[...new Set([...priorDeleted,...additions])];
         }
         if(deletedBaselineNumbers.length)project={...project,deletedBaselineNumbers};
+        if(Array.isArray(project.baselineVersions)){
+          project={...project,baselineVersions:project.baselineVersions.map(({costWorks,...version},index)=>{
+            const saved=currentPayload.baselineVersions?.[index];
+            return saved?.costWorks?{...version,costWorks:saved.costWorks}:version;
+          })};
+        }
         if(Array.isArray(project.baselineVersions) && !isDeepStrictEqual(project.baselineVersions,currentPayload.baselineVersions)){
           const existingVersions=currentPayload.baselineVersions||[];
           const nextVersions=project.baselineVersions;
@@ -1081,6 +1090,12 @@ async function saveWorkspace(pool, accountId, snapshot){
           const error=new Error('forbidden_costline_write');error.statusCode=403;throw error;
         }
         let savedProject=onlyStandalone?{...currentPayload,standaloneWorks}:assignedExecution?.ok?{...assignedExecution.project,...(standaloneChanged?{standaloneWorks}:{})}:mergeSharedProjectPayload(currentPayload,project,permissions,{id:String(accountId),name:membership.rows[0].phone});
+        if(savedProject.baselineVersions?.length>(currentPayload.baselineVersions?.length||0)){
+          const versions=savedProject.baselineVersions;
+          const latest=versions.at(-1);
+          savedProject={...savedProject,baselineVersions:[...versions.slice(0,-1),
+            {...latest,costWorks:baselineCostWorks(savedProject.tasks,latest.ranges)}]};
+        }
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};

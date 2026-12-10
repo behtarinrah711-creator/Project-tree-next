@@ -2,6 +2,7 @@ const config = {
   title:true,
   dates:true,
   actualProgress:true,
+  actualDates:true,
   plannedProgress:true,
   dependencies:false,
   float:false,

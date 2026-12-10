@@ -1,6 +1,7 @@
+import { costlineWorksForSource } from '../../domain/wbs/baseline.js';
 import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 import { paginateCostlinePrint } from './costlinePrintPagination.js';
-import { assignWorksToBuckets, buildBuckets, collectPlannedWorks, COSTLINE_RANGES, jalaliDayNumber, jalaliFromDay, sliceShare, scheduledPayments, FUNDING_ROUTES, WEEKDAYS } from '../../domain/wbs/costline.js';
+import { assignWorksToBuckets, buildBuckets, COSTLINE_RANGES, jalaliDayNumber, jalaliFromDay, sliceShare, scheduledPayments, FUNDING_ROUTES, WEEKDAYS } from '../../domain/wbs/costline.js';
 import { firstFundingShortage, fundingCoverage, fundingReceiptsOf, poolReceived, poolRemaining } from '../../domain/wbs/fundingReceipts.js';
 import { formatJalaliDisplay, JALALI_MONTHS, todayJalaliStr } from '../../ui/jalali.js';
 import { toPersianDigits } from '../../ui/digits.js';
@@ -102,9 +103,9 @@ function routeAllocation(work,bucket,covered,route){
   return 0;
 }
 
-export function costlineDocument(project,{rangeId,originWeekday,start,end,overview=true,packages=true,showAllocation=false,details,receipts,branchId,route=null}){
+export function costlineDocument(project,{rangeId,originWeekday,start,end,overview=true,packages=true,showAllocation=false,details,receipts,branchId,route=null,source}){
   const branch=selectedWbsBranches(selectableWbsTree(project),branchId);
-  const works=worksInBranch(collectPlannedWorks(project.tasks,{includeUndated:true}),branch);
+  const works=worksInBranch(costlineWorksForSource(project,source,{includeUndated:true}),branch);
   const dated=works.filter(work=>jalaliDayNumber(work.start)!=null || scheduledPayments(work).length);
   const buckets=selectedReportBuckets(dated,{rangeId,originWeekday,start,end,route});
   const coveredIn=fundingCoverage(project);
@@ -125,9 +126,11 @@ export function costlineDocument(project,{rangeId,originWeekday,start,end,overvi
   const allocated=buckets.reduce((sum,bucket)=>sum+bucket.allocated,0);
   const range=ranges.find(item=>item.id===rangeId);
   const scope=[branch.map(({path})=>path.join(' ← ')).join('، '),route!==null?routeLabel(route):''].filter(Boolean);
+  const sourceLabel=source==='actual'?'اجرای واقعی':source?'بیس‌لاین '+toPersianDigits(source):'';
   const title=`<h1>گزارش برآورد هزینه و تأمین بودجه ${esc(project.name)}</h1>
 <div class="cost-meta"><p>تاریخ تهیه ${esc(formatJalaliDisplay(todayJalaliStr()))} | ${rangeId==='week2'?'دوره‌های دوهفته‌ای':esc(range?.label)}${range?.days>1 ? ` | مبدأ ${WEEKDAYS[originWeekday]}` : ''}</p>
 ${Number.isFinite(start)&&Number.isFinite(end)?`<p class="cost-report-range">بازهٔ گزارش ${reportDateRange(start,end)}</p>`:''}</div>
+${sourceLabel?`<p>مبنای برآورد ${esc(sourceLabel)}</p>`: ''}
 ${scope.length?`<p>${esc(scope.join(' · '))}</p>`:''}`;
   let html=`<article class="nb-export-document cost-report">`;
   const costColumns=showAllocation?columns:columns.slice(0,1);
@@ -172,7 +175,7 @@ ${table(['مجموع دریافتی (تومان)','ماندهٔ تخصیص‌ن�
 
 let view, controls;
 
-export async function openCostlineExport(project,{rangeId,originWeekday,trigger,branch:initialBranch}){
+export async function openCostlineExport(project,{rangeId,originWeekday,trigger,branch:initialBranch,source}){
   const { getContractPageStyles }=await import('../contracts/contractTemplateFormModule.js');
   if(!view){
     const source=document.getElementById('notebookExportPage');
@@ -214,7 +217,7 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
       documentBuilder:({project,settings})=>costlineDocument(project,settings()),
     });
   }
-  const works=collectPlannedWorks(project.tasks);
+  const works=costlineWorksForSource(project,source);
   const full=buildBuckets({rangeId,originWeekday,works});
   const startButton=controls.querySelector('[data-start]'), endButton=controls.querySelector('[data-end]');
   const range=controls.querySelector('[data-range]'), origin=controls.querySelector('[data-origin]');
@@ -234,7 +237,7 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
   let packagePreference=true;
   packages.onchange=()=>{packagePreference=packages.checked;};
   let start=full[0]?.startDay ?? -Infinity, end=full.at(-1)?.endDay ?? Infinity;
-  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),start,end,overview:overview.checked,branchId:branch.map(({node})=>node.id),route:route.value==='all'?null:route.value});
+  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),source,start,end,overview:overview.checked,branchId:branch.map(({node})=>node.id),route:route.value==='all'?null:route.value});
   const paint=()=>{
     startButton.textContent=Number.isFinite(start)?date(start):'انتخاب کنید';
     endButton.textContent=Number.isFinite(end)?date(end):'انتخاب کنید';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { baselineRange, baselineVersions, visibleBaselineVersions, removeBaselineVersion, captureBaseline, hasComparableBaseline } from './baseline.js';
+import { costlineWorksForSource, baselineRange, baselineVersions, visibleBaselineVersions, removeBaselineVersion, captureBaseline, hasComparableBaseline } from './baseline.js';
 
 test('captureBaseline copies live dates and leaves later tasks unmarked', () => {
   const captured = captureBaseline({
@@ -57,4 +57,41 @@ test('only older baselines can be removed from reports and comparison',()=>{
   assert.deepEqual(visibleBaselineVersions(updated).map(version=>version.number),[2]);
   assert.equal(updated.activeBaselineNumber,2);
   assert.deepEqual(baselineVersions(updated).map(version=>version.number),[1,2]);
+});
+
+test('actual completion advances dependent costs while a saved baseline keeps its dates and amounts',()=>{
+  const dep=predecessorId=>[{predecessorId,type:'FS'}];
+  const project={tasks:[{id:'work',kind:'work',workTasks:[
+    {id:'a',scheduleStart:'1405/09/01',scheduleEnd:'1405/09/07',amount:70},
+    {id:'b',scheduleStart:'1405/09/08',scheduleEnd:'1405/09/10',amount:30,dependencies:dep('a')},
+    {id:'c',scheduleStart:'1405/09/11',scheduleEnd:'1405/09/12',amount:20,dependencies:dep('b')},
+    {id:'d',scheduleStart:'1405/09/13',scheduleEnd:'1405/09/13',amount:10,
+      dependencies:[...dep('a'),...dep('fixed')]},
+    {id:'fixed',scheduleStart:'1405/09/12',scheduleEnd:'1405/09/12',amount:10},
+  ]}]};
+  const {project:saved}=captureBaseline(project);
+  const [a,b]=saved.tasks[0].workTasks;
+  Object.assign(a,{actualStart:'1405/09/01',completed:true,actualFinishDay:'1405/09/08',
+    executionHistory:[{type:'marked_complete',day:'1405/09/04'}]});
+  b.amount=45;
+  const dates=source=>costlineWorksForSource(saved,source).map(({id,start,end,amount})=>[id,start,end,amount]);
+  assert.deepEqual(dates('actual'),[
+    ['a','1405/09/01','1405/09/04',70],['b','1405/09/05','1405/09/07',45],
+    ['c','1405/09/08','1405/09/09',20],['d','1405/09/13','1405/09/13',10],
+    ['fixed','1405/09/12','1405/09/12',10],
+  ]);
+  assert.deepEqual(dates('1')[1],['b','1405/09/08','1405/09/10',30]);
+  assert.equal(b.scheduleStart,'1405/09/08');
+});
+
+test('older baselines use saved dates with current amounts and omit newly scheduled work',()=>{
+  const project={
+    baselineVersions:[{number:1,ranges:{a:{start:'1405/09/01',end:'1405/09/04'}}}],
+    tasks:[{id:'work',kind:'work',workTasks:[
+      {id:'a',scheduleStart:'1405/09/06',scheduleEnd:'1405/09/07',amount:50},
+      {id:'new',scheduleStart:'1405/09/10',scheduleEnd:'1405/09/11',amount:20},
+    ]}],
+  };
+  assert.deepEqual(costlineWorksForSource(project,'1').map(({id,start,end,amount})=>[id,start,end,amount]),
+    [['a','1405/09/01','1405/09/04',50]]);
 });
