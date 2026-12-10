@@ -1,3 +1,4 @@
+import { projectInterruptionForecast } from './scheduling.js';
 import { activeWorkTasks } from './workTaskModel.js';
 import { isWork, canHoldWorkTasks, lineTotal } from './normalize.js';
 import { executionStatus, timeState, tehranTodayJalali } from './todayDomain.js';
@@ -26,7 +27,7 @@ export function collectShoppingItems(project, today = tehranTodayJalali(), {incl
     }
     walk(node.subtasks, [...ancestors, title]);
   });
-  walk(project?.tasks || []);
+  walk(projectInterruptionForecast(project).project?.tasks || []);
   return result.sort((a,b)=>String(a.entity.scheduleStart||'9999').localeCompare(String(b.entity.scheduleStart||'9999')));
 }
 

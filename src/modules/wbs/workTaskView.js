@@ -1,12 +1,11 @@
 import { canManageFinancialSettings, requestFinancialSettings } from '../financialSettings/client.js';
 import { financeActive } from '../../domain/financialSettings.js';
 import { baselineVersions } from '../../domain/wbs/baseline.js';
-import { projectInterruptionForecast } from '../../domain/wbs/scheduling.js';
 import { workMilestoneField } from './stageMilestoneSheet.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
 import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
-import {flattenDependencyCandidates,jalaliDayNumber,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
+import {executionDateRange,flattenDependencyCandidates,jalaliDayNumber,projectInterruptionForecast,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
 import {confirmSaosaWorkspaceSave,isSaosaHost,saosaWorkspaceSaveDiagnostic} from '../../cloud/saosaWorkspaceSync.js';
 import {workPath} from '../../domain/wbs/costline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
@@ -242,6 +241,7 @@ export function workFormResponsibleIds(project,task,{contractLocked=false}={}){
 
 function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
+  if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
   const parentTitles = [];
   if(task?.parentTaskId){
     const tasks = new Map(activeWorkTasks(work).map(item => [String(item.id), item]));
@@ -263,7 +263,9 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       }))).sort((a,b)=>b.at-a.at):[];
   const forecast=editing && !saveStandalone?projectInterruptionForecast(projectDefaults):null;
   const projected=forecast && flattenDependencyCandidates(forecast.project.tasks).find(row=>row.id===String(task.id))?.item;
-  const locked=Boolean(projected && (task.updatedSchedule || forecast.starts.has(String(task.id)) ||
+  const actualFinish=editing?executionDateRange(task)?.end:null;
+  const locked=Boolean(projected?.scheduleStart && projected.scheduleEnd && (
+    task.baselineStart && task.baselineEnd || task.updatedSchedule || forecast.starts.has(String(task.id)) ||
     projected.scheduleStart!==task.scheduleStart || projected.scheduleEnd!==task.scheduleEnd));
   const stopped=locked && forecast.starts.has(String(task.id));
   const subwork=task?.isSubwork===true;
@@ -548,8 +550,9 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           const day=stopped?segment.start:jalaliDayNumber(first.dataset.value);
           if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
         }});
-        first.disabled=automatic || stopped;
-        last.disabled=automatic || stopped;
+        first.disabled=automatic || stopped || actualFinish!=null;
+        last.disabled=automatic || stopped || actualFinish!=null;
+        revisedDuration.disabled=actualFinish!=null;
         root.append(updatedStart,updatedEnd,fieldRow(stopped?'مدت باقی‌مانده':'مدت انجام کار',revisedDuration));
         root._updatedSchedule=()=>{
           if(stopped)return durationValue===initial?task.updatedSchedule:{...task.updatedSchedule,remainingDuration:durationValue};
