@@ -28,7 +28,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const bar = canvas?.querySelector('.wbs-gantt-bar');
   const barForeign = bar?.closest('.wbs-gantt-scale-foreign');
   if(!canvas || !entry)return;
-  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-delay-hit').forEach(node => node.remove());
+  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-stop-bar,.wbs-gantt-delay-hit').forEach(node => node.remove());
   if(!bar || !barForeign || !entry.range){
     paintDelayDetails(documentRef,canvas,entry,domain,BAR_Y,entry.baseline);
     return;
@@ -49,24 +49,6 @@ function paintRowDetails(documentRef, line, entry, domain, today){
     const titleWidth = Math.min(canvasWidth, Math.max(84, Math.min(180, Math.max(barWidth, title.length * 7))));
     const titleX = clamp(barX + (barWidth - titleWidth) / 2, 0, Math.max(0, canvasWidth - titleWidth));
     canvas.appendChild(detailForeignObject(documentRef, { className:`wbs-gantt-detail-title${isStage(entry.item) ? ' is-stage' : ''}`, x:titleX, y:Math.max(6, barY - 11), width:titleWidth, height:12, text:title }));
-  }
-  const actual = Math.max(0, Math.min(100, Number(bar.dataset.progress) || 0));
-  if(actual > 0){
-    const lastWorked=entry.lane?.worked.at(-1);
-    const actualEdgeX=lastWorked && domain
-      ? (lastWorked.end-domain.start)*canvasWidth/(domain.endExclusive-domain.start)
-      : clamp(barX + (barWidth * actual / 100), 0, canvasWidth);
-    const actualLabelWidth = 42;
-    const actualLabelX = clamp(actualEdgeX - actualLabelWidth, 0, Math.max(0, canvasWidth - actualLabelWidth));
-    canvas.appendChild(detailForeignObject(documentRef, {
-      className:'wbs-gantt-detail-actual',
-      x:actualLabelX,
-      y:barY,
-      width:actualLabelWidth,
-      height:BAR_HEIGHT,
-      text:`٪${new Intl.NumberFormat('fa-IR', { useGrouping:false, maximumFractionDigits:1 }).format(actual)}${entry.actual?.end!=null?' ✓':''}`,
-      dir:'rtl',
-    }));
   }
 
   const dateWidth = 46; const dateY = Math.min(rowHeight - 11, barY + BAR_HEIGHT + 1);
@@ -103,6 +85,37 @@ function paintRowDetails(documentRef, line, entry, domain, today){
     }));
   }
   paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline);
+  paintActualPercentage(documentRef,canvas,bar,entry,barX,barWidth,barY,canvasWidth);
+}
+
+function paintActualPercentage(documentRef,canvas,bar,entry,barX,barWidth,barY,canvasWidth){
+  const progress=Math.max(0,Math.min(100,Number(bar.dataset.progress)||0));
+  if(!progress)return;
+  const text=`٪${new Intl.NumberFormat('fa-IR',{useGrouping:false,maximumFractionDigits:1}).format(progress)}${entry.actual?.end!=null?' ✓':''}`;
+  const width=Math.max(23,text.length*7+6);
+  const geometry=element=>{
+    const start=Number(element.getAttribute('x'));
+    return {start,end:start+Number(element.getAttribute('width'))};
+  };
+  const stops=[...canvas.querySelectorAll('.wbs-gantt-stop-bar')].map(geometry);
+  const fits=(start,end)=>end-start>=width && stops.every(stop=>end<=stop.start || start>=stop.end);
+  const currentEdge=clamp(barX+barWidth*progress/100,0,canvasWidth);
+  let start=clamp(currentEdge-width,0,Math.max(0,canvasWidth-width));
+  let y=barY;
+  if(entry.actual || !fits(start,start+width)){
+    const parts=entry.actual?[
+      ...Array.from(canvas.querySelectorAll('.wbs-gantt-actual-bar rect')).reverse(),
+      ...canvas.querySelectorAll('.wbs-gantt-remaining-bar rect'),
+    ]:[...canvas.querySelectorAll('.wbs-gantt-scale-foreign > .wbs-gantt-bar')].map(part=>part.parentElement);
+    const placement=parts.map(geometry).find(part=>fits(part.end-width,part.end) && part.start<=part.end-width
+      && part.end<=canvasWidth);
+    if(placement)start=placement.end-width;
+    else y=Math.min(Number(canvas.getAttribute('height'))-BAR_HEIGHT,barY+BAR_HEIGHT+6);
+  }
+  canvas.appendChild(detailForeignObject(documentRef,{
+    className:'wbs-gantt-detail-actual'+(y!==barY?' is-outside-bar':''),
+    x:start,y,width,height:BAR_HEIGHT,text,dir:'rtl',
+  }));
 }
 
 function plannedMarker(entry,bar,today,baseline){
@@ -133,11 +146,17 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
     if(end<=start || end<=domain.start || start>=domain.endExclusive)return;
     const x=clamp(position(start),5,width-5);
     const endX=clamp(position(end),0,width);
-    const line=svgElement(documentRef,'line',{
-      class:`wbs-gantt-delay-dash is-${kind}`,x1:Math.max(0,position(start)),x2:endX,y1:y,y2:y,
+    const isStop=kind==='allowed' || kind==='unallowed';
+    const startX=Math.max(0,position(start));
+    const mark=isStop?svgElement(documentRef,'rect',{
+      class:`wbs-gantt-stop-bar is-${kind}`,x:startX,y:barY,width:endX-startX,height:BAR_HEIGHT,rx:3,
+    }):svgElement(documentRef,'line',{
+      class:`wbs-gantt-delay-dash is-${kind}`,x1:startX,x2:endX,y1:y,y2:y,
     });
-    canvas.appendChild(line);
-    const hit=svgElement(documentRef,'foreignObject',{
+    canvas.appendChild(mark);
+    const hit=svgElement(documentRef,'foreignObject',isStop?{
+      class:'wbs-gantt-delay-hit',x:startX,y:barY,width:endX-startX,height:BAR_HEIGHT,
+    }:{
       class:'wbs-gantt-delay-hit',x:x-14,y:y-14,width:28,height:28,
     });
     const button=documentRef.createElement('button');
@@ -169,7 +188,7 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
         root.appendChild(list);
       }});
     });
-    line.addEventListener('click',()=>button.click());
+    mark.addEventListener('click',()=>button.click());
     hit.appendChild(button);
     canvas.appendChild(hit);
   };
