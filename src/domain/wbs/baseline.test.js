@@ -100,3 +100,28 @@ test('older baselines use saved dates with current amounts and omit newly schedu
   assert.deepEqual(costlineWorksForSource(project,'1').map(({id,start,end,amount})=>[id,start,end,amount]),
     [['a','1405/09/01','1405/09/04',50]]);
 });
+
+test('automatic tasks follow edited dependencies and duration without moving their baseline',()=>{
+  const fs=(predecessorId,lagDays=0)=>[{predecessorId,type:'FS',lagDays}];
+  const {project}=captureBaseline({tasks:[{id:'package',kind:'work',workTasks:[
+    {id:'old',scheduleStart:'1405/09/30',scheduleEnd:'1405/09/30'},
+    {id:'new',scheduleStart:'1405/09/28',scheduleEnd:'1405/09/29'},
+    {id:'ceiling',amount:20,scheduleMode:'auto',scheduleDuration:2,dependencies:fs('old'),
+      scheduleStart:'1405/10/01',scheduleEnd:'1405/10/02'},
+    {id:'following',amount:30,scheduleMode:'auto',scheduleDuration:1,dependencies:fs('ceiling'),
+      scheduleStart:'1405/10/03',scheduleEnd:'1405/10/03'},
+  ]}]});
+  const ceiling=project.tasks[0].workTasks[2];
+  const dates=source=>costlineWorksForSource(project,source).map(({id,start,end})=>[id,start,end]);
+  ceiling.dependencies=fs('new');
+  assert.deepEqual(dates('actual'),[
+    ['ceiling','1405/09/30','1405/10/01'],['following','1405/10/02','1405/10/02'],
+  ]);
+  ceiling.updatedSchedule={duration:3};
+  assert.deepEqual(dates('actual'),[
+    ['ceiling','1405/09/30','1405/10/02'],['following','1405/10/03','1405/10/03'],
+  ]);
+  ceiling.dependencies=fs('new',2);
+  assert.deepEqual(dates('actual')[0],['ceiling','1405/10/02','1405/10/04']);
+  assert.deepEqual(dates('1')[0],['ceiling','1405/10/01','1405/10/02']);
+});
