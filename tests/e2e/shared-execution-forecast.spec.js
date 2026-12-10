@@ -10,11 +10,20 @@ test('reported completion updates work and purchase forms, execution lists and c
       dependencies:[{predecessorId:'a',type:'FS'}]},
     {id:'c',title:'نصب آهن',type:'اجرا',amount:70,scheduleMode:'auto',scheduleDuration:7,scheduleStart:'1405/09/16',scheduleEnd:'1405/09/22',
       dependencies:[{predecessorId:'b',type:'FS'}]},
+    {id:'d',title:'اجرای پله',type:'اجرا',scheduleStart:'1405/09/15',scheduleEnd:'1405/09/24'},
   ]}]};
   const {project}=captureBaseline(raw);
   const a=project.tasks[0].workTasks[0];
   Object.assign(a,{actualStart:'1405/09/01',completed:true,progress:100,actualFinishDay:'1405/09/05',
-    executionHistory:[{type:'marked_complete',day:'1405/09/05'}]});
+    executionHistory:[
+      {type:'planned_pause',multiday:true,day:'1405/09/02',resumedOn:'1405/09/03'},
+      {type:'execution_obstacle',multiday:true,day:'1405/09/04',resumedOn:'1405/09/05'},
+      {type:'marked_complete',day:'1405/09/05'},
+    ]});
+  Object.assign(project.tasks[0].workTasks[3],{actualStart:'1405/09/03',progress:25,
+    executionReports:[{reportDay:'1405/09/19',description:'بخشی از کار اجرا شد'}],
+    executionHistory:[{type:'daily_status',status:'inactive',day:'1405/09/16',reason:'عدم حضور پیمانکار'}]});
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
 
   expect(collectShoppingItems(project,'1405/09/07')[0].entity.scheduleStart).toBe('1405/09/07');
   expect(collectTodayItems(project,'1405/09/14').find(item=>item.id==='c').entity.scheduleStart).toBe('1405/09/14');
@@ -32,7 +41,22 @@ test('reported completion updates work and purchase forms, execution lists and c
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
   await page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle').click();
   const gantt=page.locator('.wbs-gantt');
-  await expect(gantt.locator('.wbs-gantt-actual-bar')).toHaveCount(1);
+  await expect(gantt.locator('.wbs-gantt-actual-bar')).toHaveCount(2);
+  const row=title=>gantt.locator('.wbs-gantt-line').filter({has:page.locator('.wbs-gantt-detail-title',{hasText:title})});
+  const completed=row('اجرای پایه');
+  await expect(completed.locator('.wbs-gantt-actual-bar rect')).toHaveCount(3);
+  await expect(completed.locator('.wbs-gantt-remaining-bar rect')).toHaveCount(0);
+  for(const kind of ['allowed','unallowed']){
+    const stop=completed.locator('.wbs-gantt-delay-dash.is-'+kind);
+    await expect(stop).toHaveCSS('stroke','rgb(180, 35, 24)');
+    await expect(stop).toHaveCSS('stroke-dasharray','none');
+  }
+  const inProgress=row('اجرای پله');
+  await expect(inProgress.locator('.wbs-gantt-delay-dash.is-inactive')).toHaveCount(1);
+  const actualY=await inProgress.locator('.wbs-gantt-actual-bar rect').first().getAttribute('y');
+  await expect(inProgress.locator('.wbs-gantt-remaining-bar rect')).toHaveAttribute('y',actualY);
+  await expect(inProgress.locator('.wbs-gantt-detail-date.is-start')).toHaveText('۹/۱۵');
+  await expect(inProgress.locator('.wbs-gantt-detail-date.is-finish')).toHaveText('۹/۲۴');
 
   const sheet=page.locator('#wbsSheetOverlay');
   for(const [title,baseline,start,end] of [

@@ -69,8 +69,14 @@
 .wbs-gantt-baseline-mark{fill:#7a4e12;stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none;}
 
 .wbs-gantt-delay-dash{stroke:#655e54;stroke-width:2;stroke-dasharray:3 3;pointer-events:none}
-.wbs-gantt-delay-dash.is-allowed{stroke:#1764ae}
-.wbs-gantt-delay-dash.is-unallowed{stroke:#b42318}
+.wbs-gantt-delay-dash.is-allowed,.wbs-gantt-delay-dash.is-unallowed{stroke:#b42318;stroke-dasharray:none;pointer-events:stroke;cursor:pointer}
+.wbs-gantt-delay-dash.is-inactive{stroke:#6b7280;stroke-dasharray:none;stroke-width:3}
+.wbs-gantt .wbs-gantt-bar.is-execution-lane{opacity:0}
+.wbs-gantt-actual-bar rect{fill:#14776a;cursor:pointer}
+.wbs-gantt-remaining-bar rect{fill:#a8d1ef;cursor:pointer}
+.wbs-gantt-scale-canvas:has(.is-cpm-critical) .wbs-gantt-remaining-bar rect{fill:#e9a1a1}
+.wbs-gantt-scale-canvas:has(.wbs-gantt-bar.is-execution-lane:focus-visible) :is(.wbs-gantt-actual-bar,.wbs-gantt-remaining-bar) rect{stroke:currentColor;stroke-width:1}
+
 .wbs-gantt-delay-hit{overflow:visible}
 .wbs-gantt-delay-button{display:grid;place-items:center;width:100%;height:100%;padding:0;border:0;background:transparent;color:#655e54;cursor:pointer}
 .wbs-gantt-delay-button.is-allowed{color:#1764ae}
