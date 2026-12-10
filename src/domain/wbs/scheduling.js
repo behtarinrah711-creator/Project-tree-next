@@ -447,7 +447,7 @@ function scheduleInputKey(project, rows){
     first=Math.imul(first^code,16777619);
     second=Math.imul(second,33)^code;
   }
-  return `2:${values.length}:${first>>>0}:${second>>>0}`;
+  return `3:${values.length}:${first>>>0}:${second>>>0}`;
 }
 
 export function projectInterruptionForecast(project){
@@ -556,18 +556,18 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         return current && reference && (current.start!==reference.start || current.end!==reference.end);
       });
       const bound=forecast
-        ? (Number.isInteger(duration) && duration>0 && (movedPredecessor || revised && automatic)
+        ? (Number.isInteger(duration) && duration>0 && (movedPredecessor || automatic && links.length)
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null)
         : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null;
       const editedStart=jalaliDayNumber(revised?.start);
-      const baselineBound=baseline && movedPredecessor
+      const baselineBound=baseline && movedPredecessor && !automatic
         ? requiredScheduleStart({dependencies:activeDependencies},baseline.end-baseline.start+1,
           id=>baselineDates(byId.get(id).item)):null;
       const gap=baselineBound===null?null:Math.max(0,baseline.start-baselineBound);
       const floor=editedStart??nominal?.start;
       const forecastStart=bound===null?editedStart??(revised?nominal?.start??null:null)
-        : gap===null?Math.max(floor??bound,bound):Math.max(editedStart??-Infinity,bound+gap);
+        : automatic?bound:gap===null?Math.max(floor??bound,bound):Math.max(editedStart??-Infinity,bound+gap);
       const start=forecast?(actual?.end!=null?actual.start:forecastStart):bound;
       if(start!==null){
         const end=actual?.end ?? start+duration-1;

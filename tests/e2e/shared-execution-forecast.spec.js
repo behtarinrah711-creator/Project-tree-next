@@ -8,7 +8,7 @@ test('reported completion updates work and purchase forms, execution lists and c
     {id:'a',title:'اجرای پایه',type:'اجرا',scheduleStart:'1405/09/01',scheduleEnd:'1405/09/07'},
     {id:'b',title:'خرید آهن',type:'خرید',amount:70,scheduleStart:'1405/09/09',scheduleEnd:'1405/09/15',
       dependencies:[{predecessorId:'a',type:'FS'}]},
-    {id:'c',title:'نصب آهن',type:'اجرا',amount:70,scheduleStart:'1405/09/16',scheduleEnd:'1405/09/22',
+    {id:'c',title:'نصب آهن',type:'اجرا',amount:70,scheduleMode:'auto',scheduleDuration:7,scheduleStart:'1405/09/16',scheduleEnd:'1405/09/22',
       dependencies:[{predecessorId:'b',type:'FS'}]},
   ]}]};
   const {project}=captureBaseline(raw);
@@ -44,6 +44,23 @@ test('reported completion updates work and purchase forms, execution lists and c
     await expect(sheet.locator('[name="taskStart"]')).toBeDisabled();
     await expect(sheet.locator('[name="updatedTaskStart"]')).toHaveAttribute('data-value',start);
     await expect(sheet.locator('[name="updatedTaskEnd"]')).toHaveAttribute('data-value',end);
+    if(title==='نصب آهن'){
+      await sheet.getByRole('button',{name:'دیرتر',exact:true}).click();
+      await expect(sheet.locator('[name="updatedTaskStart"]')).toHaveAttribute('data-value','1405/09/15');
+      await sheet.locator('[name="updatedTaskDuration"]').click();
+      await page.locator('#numpadBackspace').click();
+      await page.locator('.numpad-key[data-d="9"]').click();
+      await page.locator('#numpadDoneBtn').click();
+      await expect(sheet.locator('[name="updatedTaskEnd"]')).toHaveAttribute('data-value','1405/09/23');
+      await expect(sheet.locator('[name="taskEnd"]')).toHaveAttribute('data-value','1405/09/22');
+      await expect(sheet.locator('[name="taskEnd"]')).toBeDisabled();
+      await sheet.locator('.wbs-sheet-save').click();
+      await expect(sheet).toBeHidden();
+      await gantt.locator('.wbs-gantt-line').filter({has:page.locator('.wbs-gantt-detail-title',{hasText:title})}).locator('.wbs-gantt-bar').click();
+      await expect(sheet.locator('[name="updatedTaskStart"]')).toHaveAttribute('data-value','1405/09/15');
+      await expect(sheet.locator('[name="updatedTaskEnd"]')).toHaveAttribute('data-value','1405/09/23');
+      await expect(sheet.locator('[name="taskEnd"]')).toHaveAttribute('data-value','1405/09/22');
+    }
     await sheet.locator('.close-btn').click();
   }
 

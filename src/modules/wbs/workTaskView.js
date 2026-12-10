@@ -5,7 +5,7 @@ import { workMilestoneField } from './stageMilestoneSheet.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
 import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
-import {executionDateRange,flattenDependencyCandidates,jalaliDayNumber,projectInterruptionForecast,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
+import {executionDateRange,flattenDependencyCandidates,jalaliDayNumber,projectInterruptionForecast,projectWithInterruptionEntity,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
 import {confirmSaosaWorkspaceSave,isSaosaHost,saosaWorkspaceSaveDiagnostic} from '../../cloud/saosaWorkspaceSync.js';
 import {workPath} from '../../domain/wbs/costline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
@@ -466,8 +466,12 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         button.dataset.value=value||'';
         button.repaintDate();
       };
+      let refreshUpdatedSchedule;
       function updateSchedule(trigger){
-        if(locked)return;
+        if(locked){
+          refreshUpdatedSchedule?.();
+          return;
+        }
         const relations=root._taskDependency?.relations()||[];
         if(!editing && !scheduleModeTouched)mode.querySelector('.wbs-task-option-select').setOption(relations.length?'auto':'manual');
         const auto=mode.querySelector('input').value==='auto';
@@ -521,13 +525,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
       manualDates.append(startRow,endRow);
       root.append(manualDates);
-      if(!saveStandalone)root.append(fieldRow('مدت انجام کار',durationButton),warning);
-      if(!saveStandalone){
-        const dependency = predecessorField({ documentRef, project:projectRepository.find(projectId), consumerId:task?.id || `new:${work.id}`, excludeIds:subwork?[String(work.id),String(task.parentTaskId||'')]:[], initial:task?(task.dependencies?.length?task.dependencies:task.predecessorIds||[])
-          :!activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
-        root.append(dependency.element,calculatedDates);
-        root._taskDependency=dependency;
-      }
+      if(!saveStandalone)root.append(fieldRow(locked?'مدت مبنا':'مدت انجام کار',durationButton),warning);
       if(locked){
         if(task.baselineStart && task.baselineEnd){
           setDate(start,task.baselineStart);
@@ -547,8 +545,12 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         let durationValue=initial;
         const revisedDuration=numericButton('updatedTaskDuration',initial,{suffix:' روز',onChange:value=>{
           durationValue=value;
-          const day=stopped?segment.start:jalaliDayNumber(first.dataset.value);
-          if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
+          if(automatic || stopped){
+            refreshUpdatedSchedule?.();
+          }else{
+            const day=jalaliDayNumber(first.dataset.value);
+            if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
+          }
         }});
         first.disabled=automatic || stopped || actualFinish!=null;
         last.disabled=automatic || stopped || actualFinish!=null;
@@ -561,6 +563,23 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           const from=jalaliDayNumber(first.dataset.value),to=jalaliDayNumber(last.dataset.value);
           return {start:first.dataset.value,duration:from===null || to===null?0:to-from+1};
         };
+        if(automatic || stopped)refreshUpdatedSchedule=()=>{
+          const dependencies=root._taskDependency?.relations()||[];
+          const draft={...task,dependencies,predecessorIds:dependencies.map(link=>link.predecessorId),
+            updatedSchedule:root._updatedSchedule()};
+          const preview=projectInterruptionForecast(projectWithInterruptionEntity(projectDefaults,{kind:'task',id:task.id},draft));
+          const current=flattenDependencyCandidates(preview.project.tasks).find(row=>row.id===String(task.id))?.item;
+          if(current){
+            setDate(first,current.scheduleStart);
+            setDate(last,current.scheduleEnd);
+          }
+        };
+      }
+      if(!saveStandalone){
+        const dependency = predecessorField({ documentRef, project:projectRepository.find(projectId), consumerId:task?.id || `new:${work.id}`, excludeIds:subwork?[String(work.id),String(task.parentTaskId||'')]:[], initial:task?(task.dependencies?.length?task.dependencies:task.predecessorIds||[])
+          :!activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
+        root.append(dependency.element,calculatedDates);
+        root._taskDependency=dependency;
       }
       if(!subwork)section('مسئولان');
 
