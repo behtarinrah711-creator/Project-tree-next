@@ -39,7 +39,6 @@ const CONFIG_ITEMS = [
   ['float','شناوری'],
   ['criticalPath','مسیر بحرانی'],
   ['baseline','مقایسه با برنامهٔ مصوب'],
-  ['actualDates','نوار اجرای واقعی'],
 ];
 
 function activeProject(){
