@@ -46,11 +46,25 @@ test('reported completion updates work and purchase forms, execution lists and c
   const completed=row('اجرای پایه');
   await expect(completed.locator('.wbs-gantt-actual-bar rect')).toHaveCount(3);
   await expect(completed.locator('.wbs-gantt-remaining-bar rect')).toHaveCount(0);
+  const actualHeight=await completed.locator('.wbs-gantt-actual-bar rect').first().getAttribute('height');
   for(const kind of ['allowed','unallowed']){
-    const stop=completed.locator('.wbs-gantt-delay-dash.is-'+kind);
-    await expect(stop).toHaveCSS('stroke','rgb(180, 35, 24)');
-    await expect(stop).toHaveCSS('stroke-dasharray','none');
+    const stop=completed.locator('.wbs-gantt-stop-bar.is-'+kind);
+    await expect(stop).toHaveCSS('fill','rgb(180, 35, 24)');
+    await expect(stop).toHaveAttribute('height',actualHeight);
   }
+  await expect(completed.locator('.wbs-gantt-detail-actual')).toHaveCount(1);
+  expect(await completed.evaluate(line=>{
+    const percent=line.querySelector('.wbs-gantt-detail-actual').getBoundingClientRect();
+    return [...line.querySelectorAll('.wbs-gantt-stop-bar')].some(stop=>{
+      const red=stop.getBoundingClientRect();
+      return percent.left<red.right && percent.right>red.left && percent.top<red.bottom && percent.bottom>red.top;
+    });
+  })).toBe(false);
+  const stopButton=completed.getByRole('button',{name:'توقف مجاز · اجرای پایه',includeHidden:true});
+  await stopButton.click();
+  const stopDetails=page.locator('#wbsSheetOverlay');
+  await expect(stopDetails).toContainText('توقف مجاز');
+  await stopDetails.locator('.close-btn').click();
   const inProgress=row('اجرای پله');
   await expect(inProgress.locator('.wbs-gantt-delay-dash.is-inactive')).toHaveCount(1);
   const actualY=await inProgress.locator('.wbs-gantt-actual-bar rect').first().getAttribute('y');
