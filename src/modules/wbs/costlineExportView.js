@@ -126,7 +126,7 @@ export function costlineDocument(project,{rangeId,originWeekday,start,end,overvi
   const allocated=buckets.reduce((sum,bucket)=>sum+bucket.allocated,0);
   const range=ranges.find(item=>item.id===rangeId);
   const scope=[branch.map(({path})=>path.join(' ← ')).join('، '),route!==null?routeLabel(route):''].filter(Boolean);
-  const sourceLabel=source==='actual'?'اجرای واقعی':source?'بیس‌لاین '+toPersianDigits(source):'';
+  const sourceLabel=source==='actual'?'برنامهٔ جاری':source?'بیس‌لاین '+toPersianDigits(source):'';
   const title=`<h1>گزارش برآورد هزینه و تأمین بودجه ${esc(project.name)}</h1>
 <div class="cost-meta"><p>تاریخ تهیه ${esc(formatJalaliDisplay(todayJalaliStr()))} | ${rangeId==='week2'?'دوره‌های دوهفته‌ای':esc(range?.label)}${range?.days>1 ? ` | مبدأ ${WEEKDAYS[originWeekday]}` : ''}</p>
 ${Number.isFinite(start)&&Number.isFinite(end)?`<p class="cost-report-range">بازهٔ گزارش ${reportDateRange(start,end)}</p>`:''}</div>

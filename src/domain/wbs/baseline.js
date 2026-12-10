@@ -60,7 +60,7 @@ function stampItem(item, at, ranges){
 
 /** Copy the live schedule into baseline fields. New tasks added later stay unmarked. */
 export function captureBaseline(project,{actor=null,at=Date.now()}={}){
-  const scheduled=projectInterruptionForecast(projectWithPlannedSchedule(project),{includeActual:true}).project;
+  const scheduled=projectInterruptionForecast(projectWithPlannedSchedule(project)).project;
   const analysis = projectScheduleAnalysis(scheduled);
   if(!Number.isFinite(analysis.calculatedFinish)) return { ok:false, code:'empty' };
   const ranges=Object.fromEntries(flattenDependencyCandidates(scheduled.tasks).flatMap(({id,kind,item})=>{
@@ -97,8 +97,7 @@ export function baselineCostWorks(tasks,ranges){
 
 export function costlineWorksForSource(project,source,{includeUndated=false}={}){
   if(source==='actual'){
-    const scheduled=projectWithPlannedSchedule(project);
-    const forecast=projectInterruptionForecast(scheduled,{includeActual:true});
+    const forecast=projectInterruptionForecast(project);
     return collectPlannedWorks(forecast.project.tasks,{includeUndated});
   }
   if(!source)return collectPlannedWorks(project.tasks,{includeUndated});

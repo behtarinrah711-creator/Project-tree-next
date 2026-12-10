@@ -113,7 +113,7 @@ export function renderCostline(project, access = {}){
   const controls = document.createElement('section');
   controls.className = 'wbs-costline-filters';
   const source=estimateSelect([
-    ['actual','اجرای واقعی'],
+    ['actual','برنامهٔ جاری'],
     ...baselines.map(version=>[String(version.number),'بیس‌لاین '+toPersianDigits(version.number)]),
   ],filters.source,'مبنای برآورد هزینه',true,value=>{
     filters.source=value;
