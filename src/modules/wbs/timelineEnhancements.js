@@ -1,3 +1,4 @@
+import { executionLane, TIMELINE_BAR_HEIGHT, TIMELINE_BAR_Y } from './timelineExecutionLane.js';
 import { baselineRange } from '../../domain/wbs/baseline.js';
 import { timelineByElement } from './timelineRows.js';
 import { isStage, isWork, progressOf, scheduleEndOf, scheduleStartOf } from '../../domain/wbs/normalize.js';
@@ -145,6 +146,7 @@ function rawTimelineRange(entries, baselineDay = null){
   const points = entries.flatMap(entry => [
     entry.range?.start,entry.range?.end,entry.actual?.start,entry.actual?.end,entry.interruptionStart,entry.item.due,...(entry.baselines||[]).flatMap(range=>[range.start,range.end]),
     ...(entry.segments||[]).flatMap(segment=>[segment.start,segment.end]),
+    ...[...(entry.lane?.worked||[]),...(entry.lane?.inactive||[]),...(entry.lane?.stops||[])].flatMap(segment=>[segment.start,segment.end-1]),
   ].filter(Number.isFinite));
   if(Number.isFinite(baselineDay)) points.push(baselineDay);
   if(points.length){
@@ -260,7 +262,7 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
   const days = domain.endExclusive - domain.start;
   const dayWidth = canvasWidth / days;
   const scheduleHeight=50+Math.max(0,(entry.baselines?.length||0)-1)*16;
-  const rowHeight=scheduleHeight+(entry.actual?18:0);
+  const rowHeight=scheduleHeight;
   const svg = svgElement(documentRef, 'svg', {
     class:'wbs-gantt-scale-canvas',
     width:canvasWidth,
@@ -292,26 +294,6 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
     badge.append(text);
     svg.append(baseline,badge);
   }
-  if(entry.actual){
-    const {start,end}=entry.actual;
-    const x=(start-domain.start)*dayWidth;
-    const y=scheduleHeight+4;
-    const width=end===null?0:(end-start+1)*dayWidth;
-    const marker=end===null
-      ? svgElement(documentRef,'circle',{cx:x+4,cy:y+3,r:4,fill:'#14776a'})
-      : svgElement(documentRef,'rect',{x,y,width,height:6,rx:3,fill:'#14776a'});
-    const actual=svgElement(documentRef,'g',{class:'wbs-gantt-actual-bar'});
-    const title=svgElement(documentRef,'title');
-    title.textContent='شروع واقعی '+scheduleDate(start)+(end===null?'':' تا '+scheduleDate(end));
-    const badge=svgElement(documentRef,'foreignObject',{
-      class:'wbs-gantt-baseline-row-label',x:Math.min(canvasWidth-60,Math.max(0,x)),y:y-6,width:60,height:10,
-    });
-    const text=documentRef.createElement('div');
-    text.textContent=end===null?'شروع واقعی':'اجرای واقعی';
-    badge.append(text);
-    actual.append(title,marker,badge);
-    svg.append(actual);
-  }
   const actions=restoreRowAction(line);
   actions.forEach((action,index)=>{
 
@@ -319,6 +301,7 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
       action.classList.remove('wbs-gantt-color-stage','wbs-gantt-color-1','wbs-gantt-color-2','wbs-gantt-color-3','wbs-gantt-color-4','wbs-gantt-color-5','wbs-gantt-color-6','wbs-gantt-color-7','wbs-gantt-color-default');
       action.classList.add(colorClass(entry.item));
       action.classList.toggle('wbs-gantt-color-forecast',!!entry.baseline && entry.item.kind!=='milestone');
+      action.classList.toggle('is-execution-lane',Boolean(entry.actual));
       const range=entry.segments?.[index]||entry.range;
       const x = Math.max(0, (range.start - domain.start) * dayWidth);
       const naturalWidth = (range.end - range.start + 1) * dayWidth;
@@ -348,14 +331,34 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
       svg.appendChild(foreign);
     }
   });
+  if(entry.actual){
+    const action=actions.find(button=>button.classList.contains('wbs-gantt-bar'));
+    const draw=(segments,className,label)=>{
+      const group=svgElement(documentRef,'g',{class:className});
+      const title=svgElement(documentRef,'title');
+      title.textContent=label;
+      group.append(title);
+      for(const {start,end} of segments){
+        const bar=svgElement(documentRef,'rect',{
+          x:(start-domain.start)*dayWidth,y:TIMELINE_BAR_Y,width:(end-start)*dayWidth,height:TIMELINE_BAR_HEIGHT,rx:3,
+        });
+        if(action)bar.addEventListener('click',()=>action.click());
+        group.append(bar);
+      }
+      svg.append(group);
+    };
+    draw(entry.lane.forecast,'wbs-gantt-remaining-bar','پیش‌بینی');
+    draw(entry.lane.worked,'wbs-gantt-actual-bar',
+      'شروع واقعی '+scheduleDate(entry.actual.start)+(entry.actual.end===null?'':' تا '+scheduleDate(entry.actual.end)));
+  }
   return svg;
 }
 
 function scaleSignature(entries, domain, scale, lines){
   const rowShape = lines.map(line => line.classList.contains('is-two-line') ? '2' : '1').join('');
-  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments,actual})=>[
+  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments,actual,lane})=>[
     item.id,range?.start,range?.end,item.due,baselines?.map(range=>[range.number,range.start,range.end]),
-    segments?.map(segment=>[segment.start,segment.end]),actual?.start,actual?.end,
+    segments?.map(segment=>[segment.start,segment.end]),actual?.start,actual?.end,lane?.worked,lane?.forecast,
   ]));
   return `${scale.id}:${domain.start}:${domain.endExclusive}:${rowShape}:${ranges}`;
 }
@@ -477,6 +480,7 @@ function enhance(windowRef, documentRef){
   paintHierarchy(gantt, entries);
   syncRowHeights(gantt);
   const versions=config.baseline?selectedGanttBaselines(project).slice().reverse():[];
+  const today=tehranTodayDayNumber();
   const compared=entries.map(entry=>{
     const baselines=versions.flatMap(version=>{
       const saved=version.ranges?.[String(entry.item.id)];
@@ -484,7 +488,8 @@ function enhance(windowRef, documentRef){
       return range?[{...range,number:version.number}]:[];
     });
     const actual=config.actualDates && ['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
-    return {...entry,baselines,baseline:baselines[0]||null,actual};
+    const comparedEntry={...entry,baselines,baseline:baselines[0]||null,actual};
+    return {...comparedEntry,lane:executionLane(comparedEntry,today)};
   });
   const showBaseline=compared.some(entry=>entry.baselines.length);
   gantt.classList.toggle('hide-gantt-baseline', !showBaseline);

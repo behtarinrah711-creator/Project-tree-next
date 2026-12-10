@@ -5,8 +5,9 @@ import { isStage } from '../../domain/wbs/normalize.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
 import { viewTitle } from './viewFrame.js';
 
+import { TIMELINE_BAR_HEIGHT as BAR_HEIGHT, TIMELINE_BAR_Y as BAR_Y } from './timelineExecutionLane.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const BAR_HEIGHT = 13;
 function svgElement(documentRef, name, attrs = {}){
   const element = documentRef.createElementNS(SVG_NS, name);
   Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, String(value)));
@@ -26,13 +27,17 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const canvas = line.querySelector('.wbs-gantt-scale-canvas');
   const bar = canvas?.querySelector('.wbs-gantt-bar');
   const barForeign = bar?.closest('.wbs-gantt-scale-foreign');
-  if(!canvas || !bar || !barForeign || !entry?.range) return;
+  if(!canvas || !entry)return;
   canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-delay-hit').forEach(node => node.remove());
+  if(!bar || !barForeign || !entry.range){
+    paintDelayDetails(documentRef,canvas,entry,domain,BAR_Y,entry.baseline);
+    return;
+  }
   const rowHeight = Number(canvas.getAttribute('height')) || (line.classList.contains('is-two-line') ? 46 : 36);
   const canvasWidth = Number(canvas.getAttribute('width')) || 1;
   const barX = Number(barForeign.getAttribute('x')) || 0;
   const barWidth = Math.max(1, Number(barForeign.getAttribute('width')) || 1);
-  const barY = (50 - BAR_HEIGHT) / 2;
+  const barY = BAR_Y;
   for(const part of canvas.querySelectorAll('.wbs-gantt-bar')){
     const foreign=part.closest('.wbs-gantt-scale-foreign');
     foreign.setAttribute('height', String(BAR_HEIGHT));
@@ -47,7 +52,10 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   }
   const actual = Math.max(0, Math.min(100, Number(bar.dataset.progress) || 0));
   if(actual > 0){
-    const actualEdgeX = clamp(barX + (barWidth * actual / 100), 0, canvasWidth);
+    const lastWorked=entry.lane?.worked.at(-1);
+    const actualEdgeX=lastWorked && domain
+      ? (lastWorked.end-domain.start)*canvasWidth/(domain.endExclusive-domain.start)
+      : clamp(barX + (barWidth * actual / 100), 0, canvasWidth);
     const actualLabelWidth = 42;
     const actualLabelX = clamp(actualEdgeX - actualLabelWidth, 0, Math.max(0, canvasWidth - actualLabelWidth));
     canvas.appendChild(detailForeignObject(documentRef, {
@@ -56,7 +64,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
       y:barY,
       width:actualLabelWidth,
       height:BAR_HEIGHT,
-      text:`٪${new Intl.NumberFormat('fa-IR', { useGrouping:false, maximumFractionDigits:1 }).format(actual)}`,
+      text:`٪${new Intl.NumberFormat('fa-IR', { useGrouping:false, maximumFractionDigits:1 }).format(actual)}${entry.actual?.end!=null?' ✓':''}`,
       dir:'rtl',
     }));
   }
@@ -114,19 +122,21 @@ function plannedMarker(entry,bar,today,baseline){
 }
 
 function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
-  if(!domain || entry.grouping)return;
+  if(!domain || entry.grouping && entry.kind!=='work')return;
   const width=Number(canvas.getAttribute('width'));
   const position=day=>(day-domain.start)*width/(domain.endExclusive-domain.start);
-  const history=entry.item.executionHistory||[];
+  const history=(entry.originalTask || entry.item).executionHistory||[];
   const interruptions=history.filter(event=>['planned_pause','execution_obstacle'].includes(event?.type));
   const fa=new Intl.NumberFormat('fa-IR');
   const y=barY+BAR_HEIGHT/2;
   const marker=(start,end,kind,title,event,finishDelay=0)=>{
-    if(end<=start)return;
+    if(end<=start || end<=domain.start || start>=domain.endExclusive)return;
     const x=clamp(position(start),5,width-5);
-    canvas.appendChild(svgElement(documentRef,'line',{
-      class:`wbs-gantt-delay-dash is-${kind}`,x1:x,x2:position(end),y1:y,y2:y,
-    }));
+    const endX=clamp(position(end),0,width);
+    const line=svgElement(documentRef,'line',{
+      class:`wbs-gantt-delay-dash is-${kind}`,x1:Math.max(0,position(start)),x2:endX,y1:y,y2:y,
+    });
+    canvas.appendChild(line);
     const hit=svgElement(documentRef,'foreignObject',{
       class:'wbs-gantt-delay-hit',x:x-14,y:y-14,width:28,height:28,
     });
@@ -140,8 +150,12 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
         const list=documentRef.createElement('dl');
         for(const [label,value] of [
           ['کار',entry.item.text||entry.item.title],
-          ['بازه', (kind==='variance'?'تأخیر از ':'توقف از ')+formatJalaliWithWeekday(scheduleDate(start))+' تا '+formatJalaliWithWeekday(scheduleDate(end-1))+'، معادل '+fa.format(end-start)+' روز'],
-          [kind==='variance'?'تاریخ به‌روز':'شروع مجدد کار',formatJalaliWithWeekday(scheduleDate(end))],
+          ['بازه',kind==='inactive'?formatJalaliWithWeekday(scheduleDate(start)):
+            (kind==='variance'?'تأخیر از ':'توقف از ')+formatJalaliWithWeekday(scheduleDate(start))+' تا '+formatJalaliWithWeekday(scheduleDate(end-1))+'، معادل '+fa.format(end-start)+' روز'],
+          ['مدت ثبت‌شده',!event?.multiday && event?.durationHours?fa.format(event.durationHours)+' ساعت':''],
+          [kind==='variance'?'تاریخ به‌روز':'شروع مجدد کار',kind==='inactive' || event && !event.multiday?''
+            :event?.resumedOn?formatJalaliWithWeekday(event.resumedOn)
+            :event && !event.resumeOn?'ثبت نشده':formatJalaliWithWeekday(scheduleDate(end))],
           ['دلیل',event?.reason||'دلیل ثبت نشده'],
           ['توضیحات',event?.description],
           ['تأخیر پایان نسبت به مبنا',finishDelay?fa.format(finishDelay)+' روز':''],
@@ -155,11 +169,16 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
         root.appendChild(list);
       }});
     });
+    line.addEventListener('click',()=>button.click());
     hit.appendChild(button);
     canvas.appendChild(hit);
   };
-  const endDelay=baseline?Math.max(0,entry.range.end-baseline.end):0;
-  if(baseline && entry.range.start>baseline.start){
+  const endDelay=baseline && entry.range?Math.max(0,entry.range.end-baseline.end):0;
+  const drawStop=(start,end,event)=>marker(start,end,event?.type==='execution_obstacle'?'unallowed':'allowed',
+    event?.type==='execution_obstacle'?'توقف غیرمجاز':'توقف مجاز',event,endDelay);
+  const recordedStops=entry.lane?.stops || [];
+  const gaps=[];
+  if(!entry.actual && baseline && entry.range && entry.range.start>baseline.start){
     const event=history.findLast(value=>value?.type==='start_delayed' &&
       jalaliDayNumber(value.day)>=baseline.start && jalaliDayNumber(value.day)<=entry.range.start);
     marker(baseline.start,entry.range.start,'variance','تأخیر شروع',event,endDelay);
@@ -167,15 +186,27 @@ function paintDelayDetails(documentRef,canvas,entry,domain,barY,baseline){
   const segments=entry.segments||[];
   let hasGap=false;
   for(const [index,segment] of segments.entries()){
-    const start=index?segments[index-1].end+1:entry.interruptionStart??entry.range.start;
-    if(segment.start<=start)continue;
+    const start=index?segments[index-1].end+1:entry.interruptionStart??entry.range?.start;
+    if(!Number.isFinite(start) || segment.start<=start)continue;
     hasGap=true;
     const event=interruptions.find(value=>jalaliDayNumber(value.day)===start);
-    const unallowed=event?.type==='execution_obstacle';
-    marker(start,segment.start,unallowed?'unallowed':event?'allowed':'variance',
-      unallowed?'توقف غیرمجاز':event?'توقف مجاز':'وقفهٔ اجرا',event,endDelay);
+    gaps.push({start,end:segment.start});
+    if(event){
+      // A reported actual resumption takes precedence over an estimated gap.
+      if(!recordedStops.some(stop=>stop.start===start && stop.event.resumedOn))drawStop(start,segment.start,event);
+    }else marker(start,segment.start,'variance','وقفهٔ اجرا',event,endDelay);
   }
-  if(endDelay && !hasGap && entry.range.start<=baseline.start){
+  for(const stop of recordedStops){
+    if(stop.event.resumedOn || !gaps.some(gap=>gap.start===stop.start && gap.end>=stop.end)){
+      drawStop(stop.start,stop.end,stop.event);
+    }
+  }
+  for(const {start,end,event} of entry.lane?.inactive || []){
+    if(![...gaps,...recordedStops].some(stop=>start>=stop.start && start<stop.end)){
+      marker(start,end,'inactive','غیرفعال روزانه',event);
+    }
+  }
+  if(!entry.actual && endDelay && !hasGap && entry.range.start<=baseline.start){
     marker(baseline.end+1,entry.range.end+1,'variance','تأخیر پایان');
   }
 }
