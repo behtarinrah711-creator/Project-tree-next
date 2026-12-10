@@ -1,3 +1,4 @@
+import { costlineWorksForSource, visibleBaselineVersions } from '../../domain/wbs/baseline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
 import {openCreateWorkTaskSheet} from './workTaskView.js';
 import { openCostlineExport } from './costlineExportView.js';
@@ -37,6 +38,11 @@ export function renderCostline(project, access = {}){
   const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
   const filters = estimateFilters.get(project.id) || { query:'', branch:'', type:'', dates:null };
   estimateFilters.set(project.id, filters);
+  const baselines=visibleBaselineVersions(project);
+  if(!baselines.some(version=>String(version.number)===filters.source))filters.source='actual';
+  const historical=filters.source!=='actual';
+  const workPermissions=historical?{canWrite:false,canDelete:false}:permissions;
+  const sourceWorks=costlineWorksForSource(project,filters.source);
   const tree = selectableWbsTree(project);
   const chartFrame = document.createElement('section');
   chartFrame.className = 'wbs-costline-frame wbs-view-frame is-costline-frame';
@@ -50,7 +56,7 @@ export function renderCostline(project, access = {}){
   const toolbar = renderToolbar(refresh);
   const exportButton = toolbar.querySelector('.wbs-export-tool');
   exportButton.onclick = () => openCostlineExport(projectRepository.getActiveProject(project.id) || project, {
-    rangeId:range.id, originWeekday, trigger:exportButton, branch:filters.branch,
+    rangeId:range.id, originWeekday, trigger:exportButton, branch:filters.branch, source:filters.source,
   });
   const results = document.createElement('div');
   let chart;
@@ -62,7 +68,7 @@ export function renderCostline(project, access = {}){
     branches.forEach(({node})=>include(node));
     const active = !!(query || branches.length || filters.type || filters.dates);
     const model = plannedCostline(project.tasks || [], {
-      rangeId:range.id, originWeekday, bounds:filters.dates,
+      rangeId:range.id, originWeekday, bounds:filters.dates, works:sourceWorks,
       filter:active ? work => (!query || `${work.text} ${work.path}`.toLocaleLowerCase('fa').includes(query)) &&
         (!filters.type || work.type === filters.type) && (!branches.length ||
           matchingNodes.has('branch:'+work.itemId) || matchingNodes.has('task:'+work.itemId+':'+work.id)) : undefined,
@@ -76,7 +82,7 @@ export function renderCostline(project, access = {}){
     else chartFrame.append(nextChart);
     chart = nextChart;
     results.replaceChildren();
-    if(active)results.append(renderEstimateTable(project, model.buckets, permissions, refresh));
+    if(active || historical)results.append(renderEstimateTable(project, model.buckets, workPermissions, refresh));
     selections.replaceChildren();
     for(const [key,label,value] of [
       ['branch','مرحله',branches.map(({node})=>node.title).join('، ')],
@@ -106,6 +112,21 @@ export function renderCostline(project, access = {}){
   };
   const controls = document.createElement('section');
   controls.className = 'wbs-costline-filters';
+  const source=estimateSelect([
+    ['actual','اجرای واقعی'],
+    ...baselines.map(version=>[String(version.number),'بیس‌لاین '+toPersianDigits(version.number)]),
+  ],filters.source,'مبنای برآورد هزینه',true,value=>{
+    filters.source=value;
+    refresh();
+  });
+  const selectedBaseline=baselines.find(version=>String(version.number)===filters.source);
+  controls.append(source);
+  if(selectedBaseline && !Array.isArray(selectedBaseline.costWorks)){
+    const note=document.createElement('small');
+    note.textContent='تاریخ‌ها از بیس‌لاین و مبالغ از برآورد فعلی هستند.';
+    controls.append(note);
+  }
+
   const search = document.createElement('input');
   search.type = 'search';
   search.className = 'execution-branch-search';

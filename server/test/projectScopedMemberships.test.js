@@ -20,7 +20,8 @@ test('membership and pending invitation uniqueness are scoped to a project',asyn
 test('owner access uses member rules for its project and can be restored to full access',async()=>{
   let accountId='owner';
   const full={view:true,edit:true,manageMembers:true,manageRoles:true,delete:true};
-  const projects=new Map([['p',full],['other',full]]);
+  const projects=new Map([['p',full],['other',full],['cost-view',{modules:{'planning:costline':'view'}}]]);
+  const baseline={number:1,costWorks:[{id:'work',amount:100}]};
   const pool={async query(sql,params){
     if(sql.includes('FROM sessions'))return {rows:[{account_id:accountId}]};
     if(sql.startsWith('UPDATE project_roles')){
@@ -32,7 +33,7 @@ test('owner access uses member rules for its project and can be restored to full
       return {rowCount:1,rows:[{role_key:'owner',permissions:saved}]};
     }
     if(sql.includes('SELECT p.payload, r.role_key, r.permissions')){
-      return {rows:[...projects].map(([id,permissions])=>({payload:{id},role_key:'owner',permissions}))};
+      return {rows:[...projects].map(([id,permissions])=>({payload:{id,baselineVersions:[baseline]},role_key:id==='cost-view'?'member':'owner',permissions}))};
     }
     if(sql.includes('FROM app_snapshots'))return {rows:[]};
     throw new Error(sql);
@@ -53,6 +54,10 @@ test('owner access uses member rules for its project and can be restored to full
   assert.equal((await call('PATCH',path,{permissions:{contracts:'invalid'}})).status,400);
   assert.equal((await call('PATCH',path,{permissions})).status,200);
   const workspace=(await call('GET','/api/v1/workspace')).payload;
+  const savedProjects=Object.fromEntries(workspace.snapshot.projects.map(project=>[project.id,project]));
+  assert.deepEqual(savedProjects.p.baselineVersions,[{number:1}]);
+  assert.deepEqual(savedProjects.other.baselineVersions,[baseline]);
+  assert.deepEqual(savedProjects['cost-view'].baselineVersions,[baseline]);
   const access=workspace.access.p;
   assert.deepEqual(access,{role:'member',isOwner:true,permissions:{view:true,edit:true,modules:permissions,adminAccess:true}});
   assert.deepEqual(workspace.access.other,{role:'owner',permissions:full});

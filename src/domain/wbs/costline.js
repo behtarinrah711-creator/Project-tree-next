@@ -283,7 +283,7 @@ export function assignWorksToBuckets(buckets, works, route=null){
 }
 
 export function plannedCostline(tasks, options = {}){
-  const allWorks = collectPlannedWorks(tasks);
+  const allWorks = options.works ?? collectPlannedWorks(tasks);
   const works = options.filter ? allWorks.filter(options.filter) : allWorks;
   const buckets = buildBuckets({
     rangeId: options.rangeId,

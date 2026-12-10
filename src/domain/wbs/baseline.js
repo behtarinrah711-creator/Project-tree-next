@@ -1,3 +1,4 @@
+import { collectPlannedWorks } from './costline.js';
 import { gregorianToJalali } from '../../ui/jalali.js';
 import { flattenDependencyCandidates, jalaliDayNumber, projectInterruptionForecast, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleRangeOf } from './scheduling.js';
 
@@ -59,7 +60,7 @@ function stampItem(item, at, ranges){
 
 /** Copy the live schedule into baseline fields. New tasks added later stay unmarked. */
 export function captureBaseline(project,{actor=null,at=Date.now()}={}){
-  const scheduled=projectInterruptionForecast(projectWithPlannedSchedule(project)).project;
+  const scheduled=projectInterruptionForecast(projectWithPlannedSchedule(project),{includeActual:true}).project;
   const analysis = projectScheduleAnalysis(scheduled);
   if(!Number.isFinite(analysis.calculatedFinish)) return { ok:false, code:'empty' };
   const ranges=Object.fromEntries(flattenDependencyCandidates(scheduled.tasks).flatMap(({id,kind,item})=>{
@@ -71,7 +72,7 @@ export function captureBaseline(project,{actor=null,at=Date.now()}={}){
   const versions=baselineVersions(project);
   const number=(versions.at(-1)?.number||0)+1;
   const finish=jalaliFromDay(analysis.calculatedFinish);
-  const version={number,at,finish,ranges,actor};
+  const version={number,at,finish,ranges,actor,costWorks:baselineCostWorks(scheduled.tasks,ranges)};
   return {
     ok:true,
     project:{
@@ -83,4 +84,30 @@ export function captureBaseline(project,{actor=null,at=Date.now()}={}){
       baselineSetAt:at,
     },
   };
+}
+
+export function baselineCostWorks(tasks,ranges){
+  return collectPlannedWorks(tasks,{includeUndated:true}).flatMap(work=>{
+    const range=ranges?.[String(work.id)];
+    if(!range && !work.paymentPlan.length)return [];
+    return [{...work,start:range?.start||'',end:range?.end||'',
+      paymentPlan:work.paymentPlan.map(payment=>payment && {...payment})}];
+  });
+}
+
+export function costlineWorksForSource(project,source,{includeUndated=false}={}){
+  if(source==='actual'){
+    const scheduled=projectWithPlannedSchedule(project);
+    const forecast=projectInterruptionForecast(scheduled,{includeActual:true});
+    return collectPlannedWorks(forecast.project.tasks,{includeUndated});
+  }
+  if(!source)return collectPlannedWorks(project.tasks,{includeUndated});
+  const baseline=visibleBaselineVersions(project).find(version=>String(version.number)===String(source));
+  if(!baseline)return [];
+  if(Array.isArray(baseline.costWorks))return baseline.costWorks;
+  // Older baselines saved dates only.
+  return collectPlannedWorks(project.tasks,{includeUndated:true}).flatMap(work=>{
+    const range=baseline.ranges?.[String(work.id)];
+    return range?[{...work,...range}]:[];
+  });
 }

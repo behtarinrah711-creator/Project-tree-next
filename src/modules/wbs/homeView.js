@@ -52,7 +52,7 @@ import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
 import { stopIntervalForItem } from '../../domain/wbs/fundingReceipts.js';
 import { activeWbsScope, WBS_VIEW_SCOPES } from './viewScopes.js';
 import { openCreateWorkTaskSheet, renderWorkTasks, treeWorkTypeChip } from './workTaskView.js';
-import { PROJECT_FINISH_MILESTONE_ID, flattenDependencyCandidates, interruptionScheduleLookup, plannedPauseSegments, projectInterruptionForecast, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleDate, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
+import { PROJECT_FINISH_MILESTONE_ID, flattenDependencyCandidates, projectInterruptionForecast, projectScheduleAnalysis, projectWithPlannedSchedule, scheduleDate, scheduleRangeOf } from '../../domain/wbs/scheduling.js';
 import { canDeletePlanning, canViewPlanning, canWritePlanning, planningAccessLevel } from '../roleManagement/planningAccess.js';
 import {
   advanceExpansionLevel,
@@ -425,24 +425,17 @@ function renderTimelineBranchFilter(project,items,rerender){
   return {toolbar,branchKeys:selected.length?keys:undefined};
 }
 
-function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,orderMode,compare=false}={}){
-  let forecast;
-  let originalTasks;
-  if(compare){
-    originalTasks=new Map(flattenDependencyCandidates(project.tasks).map(row=>[row.id,row.item]));
-    forecast=projectInterruptionForecast(project);
-    project=forecast.project;
-    const visibleIds=new Set(items.map(item=>String(item.id)));
-    items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
-  }
+function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,orderMode}={}){
+  const originalTasks=new Map(flattenDependencyCandidates(project.tasks).map(row=>[row.id,row.item]));
+  const forecast=projectInterruptionForecast(project,{includeActual:true});
+  project=forecast.project;
+  const visibleIds=new Set(items.map(item=>String(item.id)));
+  items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
   const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents,orderMode,savedOrder:project.ganttSavedOrder});
-  const lookup=interruptionScheduleLookup(project.tasks);
   for(const entry of rows){
-    entry.originalTask=originalTasks?.get(String(entry.item.id));
-    entry.interruptionStart=forecast?.starts.get(String(entry.item.id));
-    entry.segments=forecast
-      ? forecast.segments.get(String(entry.item.id))
-      : plannedPauseSegments(entry.item,entry.range,lookup);
+    entry.originalTask=originalTasks.get(String(entry.item.id));
+    entry.interruptionStart=forecast.starts.get(String(entry.item.id));
+    entry.segments=forecast.segments.get(String(entry.item.id));
   }
   const analysis = projectScheduleAnalysis(project);
   const stageIds=new Set(items.map(item=>String(item.id)));
@@ -457,7 +450,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
       range:{start:point.day,end:point.day,startDate:date,endDate:date},
     });
   }
-  const finish=compare?analysis.calculatedFinish:analysis.projectFinish;
+  const finish=analysis.calculatedFinish;
   if(!branchKeys && Number.isFinite(finish)) rows.push({
     item:{ id:PROJECT_FINISH_MILESTONE_ID, kind:'milestone', text:'پایان پروژه', systemMilestone:true },
     kind:'milestone', depth:0, sourceDepth:0, shadeLevel:0,
@@ -467,7 +460,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
 }
 
 function renderTimeline(project,items,branchKeys,mode){
-  const content=timelineContent(project,items,{branchKeys,compare:true,orderMode:mode === 'order' ? 'wbs' : undefined});
+  const content=timelineContent(project,items,{branchKeys,orderMode:mode === 'order' ? 'wbs' : undefined});
   content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
