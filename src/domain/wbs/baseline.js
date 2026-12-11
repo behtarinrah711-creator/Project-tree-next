@@ -1,4 +1,5 @@
 import { collectPlannedWorks } from './costline.js';
+import { reconcileLegacyFundingBalance } from './fundingReceipts.js';
 import { gregorianToJalali } from '../../ui/jalali.js';
 import { flattenDependencyCandidates, jalaliDayNumber, projectInterruptionForecast, projectScheduleAnalysis, scheduleRangeOf } from './scheduling.js';
 
@@ -98,7 +99,8 @@ export function baselineCostWorks(tasks,ranges){
 export function costlineWorksForSource(project,source,{includeUndated=false}={}){
   if(source==='actual'){
     const forecast=projectInterruptionForecast(project);
-    return collectPlannedWorks(forecast.project.tasks,{includeUndated});
+    return collectPlannedWorks(forecast.project.tasks,{includeUndated})
+      .map(work => reconcileLegacyFundingBalance(project, work));
   }
   if(!source)return collectPlannedWorks(project.tasks,{includeUndated});
   const baseline=visibleBaselineVersions(project).find(version=>String(version.number)===String(source));

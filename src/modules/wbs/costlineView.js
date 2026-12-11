@@ -227,7 +227,7 @@ function saveCostPaymentPlan(projectId, workId, createPlan){
     const live = collectPlannedWorks(current.tasks || [], {includeUndated:true}).find(item => String(item.id) === String(workId));
     const plan = live && createPlan(current,live);
     if(!plan)return current;
-    const update = task => String(task.id) === String(workId) ? {...task,costPaymentPlan:plan} : task;
+    const update = task => String(task.id) === String(workId) ? {...task,costPaymentPlan:plan,updatedAt:Date.now()} : task;
     const walk = nodes => (nodes || []).map(node => {
       if(!node)return node;
       const next = {...update(node),subtasks:walk(node.subtasks)};
@@ -359,6 +359,19 @@ function estimateSelect(options,value,label,canWrite,onChange){
 }
 
 function savePaymentClassification(project,work,index,field,value,refresh){
+  if(work.reconciledFundingBalance && index != null){
+    const previous = work.paymentPlan[index];
+    const saved = saveCostPaymentPlan(project.id,work.id,current => {
+      const forecast = costlineWorksForSource(current,'actual').find(item => String(item.id) === String(work.id));
+      const live = forecast?.paymentPlan[index];
+      if(!forecast?.reconciledFundingBalance || !live ||
+        live.date !== previous.date || live.amount !== previous.amount || live[field] !== previous[field])return null;
+      return forecast.paymentPlan.map((payment,i) => i === index ? {...payment,[field]:value} : payment);
+    });
+    if(!saved)window.KarhaUI?.showToast?.('برنامهٔ پرداخت تغییر کرده است. مقدار را دوباره انتخاب کنید.');
+    refresh();
+    return;
+  }
   let saved=false;
   const patch=task=>{
     if(index==null){
