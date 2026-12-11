@@ -259,7 +259,10 @@ export const todayApi = {
     const entity=todayRepository.get(projectId,ref);
     const progress=Number(value);
     if(!Number.isInteger(progress)||progress<0||progress>100)return {ok:false,code:'invalid_progress'};
-    if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
+    if(!entity || entity.trashed)return {ok:false,code:'forbidden'};
+    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    if(!executionFollowUpIds(entity).includes(by.contactId) && !canManageExecutionReports(projectId,scope))
+      return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
     const at=clock(),day=selectedDay??tehranTodayJalali(new Date(at));
     if(!validExecutionDay(day))return {ok:false,code:'invalid_date'};

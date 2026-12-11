@@ -93,3 +93,5 @@
 .wbs-gantt .wbs-gantt-scale-foreign .wbs-gantt-bar.has-stage-color .wbs-gantt-progress-meter::-moz-progress-bar{background:#1b5e20!important;}
 
 .wbs-gantt-detail-actual.is-unfilled .wbs-gantt-detail-label{color:#504941;text-shadow:none}
+
+.wbs-gantt-closed-days{fill:#667085;fill-opacity:.16;pointer-events:none}

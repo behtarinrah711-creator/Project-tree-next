@@ -1,3 +1,4 @@
+import {closedProjectDates} from '../../domain/wbs/projectCalendar.js';
 import { executionLane, TIMELINE_BAR_HEIGHT, TIMELINE_BAR_Y } from './timelineExecutionLane.js';
 import { baselineRange } from '../../domain/wbs/baseline.js';
 import { timelineByElement } from './timelineRows.js';
@@ -213,7 +214,13 @@ function svgElement(documentRef, name, attrs = {}){
   return element;
 }
 
-function headerCanvas(documentRef, domain, scale, buckets, canvasWidth){
+function appendClosedDays(documentRef,svg,path,height){
+  if(path)svg.appendChild(svgElement(documentRef,'path',{
+    class:'wbs-gantt-closed-days',d:path,transform:`scale(1 ${height})`,
+  }));
+}
+
+function headerCanvas(documentRef, domain, scale, buckets, canvasWidth, closedPath){
   const days = domain.endExclusive - domain.start;
   const dayWidth = canvasWidth / days;
   const svg = svgElement(documentRef, 'svg', {
@@ -224,6 +231,7 @@ function headerCanvas(documentRef, domain, scale, buckets, canvasWidth){
     preserveAspectRatio:'none',
     'aria-hidden':'true',
   });
+  appendClosedDays(documentRef,svg,closedPath,42);
   buckets.forEach(bucket => {
     const x = (bucket.start - domain.start) * dayWidth;
     const width = Math.max(1, (bucket.endExclusive - bucket.start) * dayWidth);
@@ -258,7 +266,7 @@ function restoreRowAction(line){
   return actions;
 }
 
-function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth){
+function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth, closedPath){
   const days = domain.endExclusive - domain.start;
   const dayWidth = canvasWidth / days;
   const scheduleHeight=50+Math.max(0,(entry.baselines?.length||0)-1)*16;
@@ -271,6 +279,7 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
     preserveAspectRatio:'none',
     ...(entry.item.kind==='milestone' && !entry.item.systemMilestone?{}:{'aria-hidden':'true'}),
   });
+  appendClosedDays(documentRef,svg,closedPath,rowHeight);
   buckets.slice(1).forEach(bucket => {
     const x = (bucket.start - domain.start) * dayWidth;
     svg.appendChild(svgElement(documentRef, 'line', { class:'wbs-gantt-scale-gridline', x1:x, x2:x, y1:0, y2:rowHeight }));
@@ -363,7 +372,7 @@ function scaleSignature(entries, domain, scale, lines){
   return `${scale.id}:${domain.start}:${domain.endExclusive}:${rowShape}:${ranges}`;
 }
 
-function paintScaleGeometry(gantt, entries, documentRef, baselineDay = null){
+function paintScaleGeometry(gantt, entries, documentRef, project, baselineDay = null){
   const scale = currentTimescale();
   const domain = timelineDomain(entries, scale, baselineDay);
   const buckets = timelineBuckets(domain, scale);
@@ -371,20 +380,24 @@ function paintScaleGeometry(gantt, entries, documentRef, baselineDay = null){
   const lines = [...gantt.querySelectorAll('.wbs-gantt-line')];
   const names=[...gantt.querySelectorAll('.wbs-gantt-name')];
   const signature = scaleSignature(entries, domain, scale, lines);
+  const closed=closedProjectDates(project,domain.start,domain.endExclusive);
+  const dayWidth=canvasWidth/(domain.endExclusive-domain.start);
+  const closedPath=closed.map(day=>`M${(day-domain.start)*dayWidth} 0h${dayWidth}v1h${-dayWidth}z`).join(' ');
+  const closedSignature=closed.join(',');
   gantt.classList.add('is-scale-enhanced');
   TIMESCALES.forEach(item => gantt.classList.remove(`wbs-scale-${item.id}`));
   gantt.classList.add(`wbs-scale-${scale.id}`);
-  if(gantt.dataset.timescaleSignature === signature) return;
+  if(gantt.dataset.timescaleSignature === signature && gantt.dataset.closedDaysSignature===closedSignature) return;
 
   const header = gantt.querySelector('.wbs-gantt-header');
   if(header){
     header.textContent = '';
-    header.appendChild(headerCanvas(documentRef, domain, scale, buckets, canvasWidth));
+    header.appendChild(headerCanvas(documentRef, domain, scale, buckets, canvasWidth, closedPath));
   }
   lines.forEach((line, index) => {
     const entry = entries[index];
     if(!entry) return;
-    const canvas = rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth);
+    const canvas = rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth, closedPath);
     const height=canvas.getAttribute('height');
     line.dataset.timelineRowHeight=height;
     const name=names[index];
@@ -392,6 +405,7 @@ function paintScaleGeometry(gantt, entries, documentRef, baselineDay = null){
     line.appendChild(canvas);
   });
   gantt.dataset.timescaleSignature = signature;
+  gantt.dataset.closedDaysSignature=closedSignature;
 }
 
 function paintHierarchy(gantt, entries){
@@ -495,7 +509,7 @@ function enhance(windowRef, documentRef){
   gantt.classList.toggle('hide-gantt-baseline', !showBaseline);
   const baselineDay=showBaseline?jalaliDayNumber(versions[0]?.finish):null;
   gantt.dataset.baselineDay = Number.isFinite(baselineDay) ? String(baselineDay) : '';
-  paintScaleGeometry(gantt, compared, documentRef, baselineDay);
+  paintScaleGeometry(gantt, compared, documentRef, project, baselineDay);
   paintProgress(gantt, entries);
   applyTimelineDetails(gantt, compared, documentRef);
   applyTimelineStickyHeader(gantt, windowRef, documentRef);
