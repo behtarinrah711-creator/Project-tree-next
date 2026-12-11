@@ -1,3 +1,4 @@
+import { costlineWorksForSource } from './baseline.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allocatedForBucket, planUnfundedCost, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, openFundingStops, placeCardFunding, poolAllocated, poolRemaining, receiptTotalAllowed, resetLegacyFunding, setBucketFunding } from './fundingReceipts.js';
@@ -291,6 +292,17 @@ test('moving an unfunded balance preserves funded dates and replaces the old 65m
 
   const legacy=makeProject({...unit,costPaymentPlan:[{date:due,amount:60_000_000,method:'transfer'}]});
   assert.equal(summary(legacy,next).scheduled,65_000_000);
+  const forecast = costlineWorksForSource(legacy,'actual');
+  const forecastCoverage = fundingCoverage(legacy,forecast);
+  const forecastSummary = bucket => fundingNeedForPeriod(
+    forecast,bucket,bucket.startDay,(work,period) => forecastCoverage(work.id,period),
+  );
+  assert.equal(forecastSummary(prior).covered,20_000_000);
+  assert.deepEqual(forecastSummary(next),{overdue:0,scheduled:60_000_000,covered:0,total:60_000_000});
+  assert.equal(legacy.tasks[0].costPaymentPlan.length,1);
+  const partial = makeProject({...unit,costPaymentPlan:[{date:due,amount:55_000_000}]});
+  assert.equal(costlineWorksForSource(partial,'actual')[0].paymentPlan.length,1);
+
   const plan=planUnfundedCost(legacy,works(legacy)[0],due);
   const moved=makeProject({...unit,costPaymentPlan:plan});
   assert.equal(plan.at(-1).method,'transfer');

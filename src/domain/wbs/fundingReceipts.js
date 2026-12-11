@@ -265,6 +265,17 @@ export function planUnfundedCost(project, work, dueDate){
     method:moved?.method ?? work.paymentMethod, movedFundingBalance:true}];
 }
 
+export function reconcileLegacyFundingBalance(project, work){
+  const [payment] = work.paymentPlan || [];
+  if(work.paymentPlan?.length !== 1 || !payment || payment.movedFundingBalance) return work;
+  const amount = Number(payment.amount);
+  if(amount <= 0 || amount >= work.amount) return work;
+  const allocated = allocatedForTask(project, work.id);
+  if(allocated <= 0 || amount !== work.amount - allocated) return work;
+  const paymentPlan = planUnfundedCost(project, work, payment.date);
+  return paymentPlan ? {...work, paymentPlan, reconciledFundingBalance:true} : work;
+}
+
 export function fundingNeedForPeriod(works, period, today, coveredIn, route=null){
   const totals={overdue:0,scheduled:0,covered:0,total:0};
   const overdueEnd=Math.min(today,period.startDay)-1;
