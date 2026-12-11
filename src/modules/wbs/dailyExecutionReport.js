@@ -1,6 +1,6 @@
 import {projectRepository} from '../../data/projectRepository.js';
 import { REPORT_MIN_LENGTH, todayApi, validExecutionDay } from '../../domain/wbs/todayApi.js';
-import { collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali } from '../../domain/wbs/todayDomain.js';
+import { collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali, executionInterruption, interruptionReportOf, executionStatus } from '../../domain/wbs/todayDomain.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { fieldRow, openWbsSheet } from './wbsSheet.js';
@@ -116,6 +116,13 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   let uploader,dailyStatus;
   let saved=false;
+  const isNote=()=>{
+    if(day>tehranTodayJalali())return true;
+    if(!statusControls)return false;
+    const stop=interruptionReportOf(item.entity,day);
+    return ['approved','pending_approval'].includes(executionStatus(item.entity)) ||
+      Boolean(executionInterruption(item.entity,day) || stop && stop.resumedOn!==day);
+  };
   const sheet=openWbsSheet({
     title:statusControls?`ثبت گزارش ${item.entity.title || item.entity.text || subject}`:`ثبت گزارش:\n${item.entity.title || item.entity.text || subject}`,
     saveLabel:'ذخیره', presentation:'stage-create', autoFocus:false,
@@ -133,11 +140,11 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       const paint=()=>{
         date.textContent=toPersianDigits(day);
         fields.replaceChildren();
-        if(statusControls)dailyStatus=statusFields(fields,projectId,item.entity,day);
+        if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day);
         const description=textarea(document,current?.description||'');
         description.rows=2;
         fields.append(fieldRow('شرح گزارش',description));
-        if(purchaseReport)fields.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
+        if(purchaseReport && !isNote())fields.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
         const attachments=document.createElement('div');
         const note=document.createElement('div');
         note.className='today-upload-note';
@@ -164,21 +171,22 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         toast('ابتدا بارگذاری عکس‌ها را تمام کنید');
         return false;
       }
-      const progress=purchaseReport
+      const noteOnly=Boolean(isNote());
+      const progress=purchaseReport && !noteOnly
         ? Number(root.querySelector('[name="reportProgress"]').dataset.value)
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
-      if(statusControls && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
-      const statusOnly=statusControls && !current && !description.trim() && !photos.length;
+      if(statusControls && !noteOnly && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
+      const statusOnly=statusControls && !noteOnly && !current && !description.trim() && !photos.length;
       const result=statusOnly
         ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
-        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!statusControls || dailyStatus.status==='active',dailyStatus,day});
+        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly});
       if(!result.ok){
         if(result.code==='invalid_reason'){toast('دلیل غیرفعال بودن را انتخاب کنید');return false;}
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');
         return false;
       }
-      if(!statusOnly && (!statusControls || dailyStatus.status==='active') && Number(progress)===100) onSubmitted?.(result.entity);
+      if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && Number(progress)===100) onSubmitted?.(result.entity);
       onChanged?.();
       saved=true;
       return true;

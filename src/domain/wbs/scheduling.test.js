@@ -285,3 +285,36 @@ test('earlier stair forecast carries through legacy and revised dates while pres
   assert.equal(forecast[1].baselineEnd,'1405/09/29');
   assert.equal(workTasks[1].scheduleStart,'1405/09/26');
 });
+
+test('a legacy zero-progress note does not freeze flashing, but an explicitly recorded start does',()=>{
+  const stairs={id:'stairs',scheduleStart:'1405/09/15',scheduleEnd:'1405/09/24',
+    baselineStart:'1405/09/15',baselineEnd:'1405/09/24',updatedSchedule:{duration:8}};
+  const flashing={id:'flashing',scheduleMode:'auto',scheduleDuration:4,progress:0,
+    scheduleStart:'1405/09/26',scheduleEnd:'1405/09/29',
+    baselineStart:'1405/09/26',baselineEnd:'1405/09/29',
+    dependencies:[{predecessorId:'stairs',type:'FS',lagDays:1}],actualStart:'1405/08/28',
+    executionReports:[{id:'note',reportDay:'1405/08/28',progress:0,description:'باید ابتدا پله آماده باشد'}],
+    executionHistory:[{type:'report_created',reportId:'note',day:'1405/08/28'}]};
+  const book=task=>({activeBaselineNumber:2,tasks:[{id:'work',kind:'work',workTasks:[stairs,task]}]});
+  const result=task=>projectInterruptionForecast(book(task)).project.tasks[0].workTasks[1];
+  assert.deepEqual([result(flashing).scheduleStart,result(flashing).scheduleEnd],['1405/09/24','1405/09/27']);
+  const confirmed={...flashing,executionHistory:[...flashing.executionHistory,{type:'started',actualStart:'1405/08/28'}]};
+  assert.equal(result(confirmed).scheduleStart,'1405/09/26');
+  assert.equal(result(flashing).executionReports[0].description,flashing.executionReports[0].description);
+});
+
+test('recorded early start reaches SS successors and a second predecessor still limits the move',()=>{
+  const task=(id, first,last,extra={})=>({id,scheduleStart:`1405/09/${first}`,scheduleEnd:`1405/09/${last}`,
+    baselineStart:`1405/09/${first}`,baselineEnd:`1405/09/${last}`,...extra});
+  const stairs=task('stairs',15,24,{actualStart:'1405/09/12'});
+  const other=task('other',16,20);
+  const links=[{predecessorId:'stairs',type:'SS',lagDays:1}];
+  const direct=task('direct',16,19,{scheduleMode:'auto',scheduleDuration:4,dependencies:links});
+  const blocked=task('blocked',16,19,{scheduleMode:'auto',scheduleDuration:4,
+    dependencies:[...links,{predecessorId:'other',type:'SS',lagDays:0}]});
+  const workTasks=[stairs,other,direct,blocked];
+  const forecast=projectInterruptionForecast({activeBaselineNumber:1,tasks:[{id:'w',kind:'work',workTasks}]}).project.tasks[0].workTasks;
+  assert.equal(forecast[2].scheduleStart,'1405/09/13');
+  assert.equal(forecast[3].scheduleStart,'1405/09/16');
+  assert.equal(forecast[0].baselineStart,'1405/09/15');
+});

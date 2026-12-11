@@ -416,11 +416,24 @@ export function projectWithPlannedSchedule(project){
   return rescheduleAutomaticTasks(project,null);
 }
 
+export function recordedExecutionStart(item){
+  const day=jalaliDayNumber(item?.actualStart);
+  if(day===null || !Number.isFinite(day))return null;
+  if(item.completed || item.done || ['pending_approval','approved'].includes(item.completionState)
+    || item.executionHistory?.some(event=>event?.type==='started' ||
+       event?.type==='progress_updated' && Number(event.progress)>0 && jalaliDayNumber(event.day)===day))return day;
+  // Old report saves set actualStart even for a zero-progress note.
+  const created=item.executionHistory?.find(event=>event?.type==='report_created' && jalaliDayNumber(event.day)===day);
+  const note=item.executionReports?.find(report=>report && !report.trashed &&
+    (created?.reportId ? report.id===created.reportId : jalaliDayNumber(report.reportDay)===day));
+  return note?.progress===0 ? null : day;
+}
+
 export function executionDateRange(item){
   const reported=item.completed || item.done || ['pending_approval','approved'].includes(item.completionState);
   const completed=reported && item.executionHistory?.findLast(event=>event?.type==='marked_complete');
   const end=reported?(jalaliDayNumber(completed?.day) ?? jalaliDayNumber(item.actualFinishDay)):null;
-  const start=jalaliDayNumber(item.actualStart) ?? end;
+  const start=recordedExecutionStart(item) ?? end;
   return start===null?null:{start,end:end!==null && end>=start?end:null};
 }
 
@@ -440,7 +453,7 @@ export function updatedStartOverride(item){
 
 function scheduleInputKey(project, rows){
   const values=JSON.stringify([project.activeBaselineNumber,project.baselineSetAt,rows.map(({id,kind,item})=>[
-    id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,item.actualStart,
+    id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,recordedExecutionStart(item),
     item.completed,item.done,item.completionState,executionDateRange(item)?.end,item.baselineStart,item.baselineEnd,
     item.updatedSchedule?.start,item.updatedSchedule?.startExplicit,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
     dependencyRows(item),item.subworkChildren?.map(child=>String(child.id)),
@@ -456,7 +469,7 @@ function scheduleInputKey(project, rows){
     first=Math.imul(first^code,16777619);
     second=Math.imul(second,33)^code;
   }
-  return `5:${values.length}:${first>>>0}:${second>>>0}`;
+  return `6:${values.length}:${first>>>0}:${second>>>0}`;
 }
 
 export function projectInterruptionForecast(project){
@@ -556,7 +569,7 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const ongoing=!item.completed && !item.done && !['pending_approval','approved'].includes(item.completionState);
       // Like the task form, ignore references to tasks absent from the active tree.
       const activeDependencies=dependencyRows(item).filter(link=>byId.has(link.predecessorId));
-      const links=forecast && ongoing && !item.actualStart?activeDependencies:[];
+      const links=forecast && ongoing && actual?.start==null?activeDependencies:[];
       const predecessorReference=id=>{
         const source=byId.get(id);
         if(!source)return null;
@@ -617,8 +630,10 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       range=childRanges.length?{start:Math.min(...childRanges.map(value=>value.start)),end:Math.max(...childRanges.map(value=>value.end))}:scheduleRangeOf(item);
     }
     visiting.delete(id);
-    ranges.set(id,range);
-    return range;
+    // Use observed starts for SS successors without rewriting planned dates.
+    const relationRange=actual && range ? {start:actual.start,end:Math.max(actual.start,range.end)} : range;
+    ranges.set(id,relationRange);
+    return relationRange;
   }
   for(const row of rows)resolve(row.id);
   return applyScheduleChanges(project,changes,clock?.());

@@ -17,7 +17,7 @@ export function executionLane(entry, today){
   }
   for(const report of item.executionReports || []){
     const day = jalaliDayNumber(executionReportDay(report));
-    if(!report?.trashed && day !== null && day <= today && statuses.get(day)?.status !== 'inactive')observations.push(day);
+    if(!report?.trashed && !report?.noteOnly && report?.progress!==0 && day !== null && day <= today && statuses.get(day)?.status !== 'inactive')observations.push(day);
   }
   for(const [day,event] of statuses){
     if(event.status === 'active')observations.push(day);

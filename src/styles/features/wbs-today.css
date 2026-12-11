@@ -549,3 +549,25 @@ button.today-table-progress { cursor: pointer; }
   background:var(--primary,#101269);color:white;font:inherit;font-weight:700;
 }
 .execution-branch-apply:disabled{opacity:.5;}
+
+.today-card-report-actions .today-card-action{
+  min-height:32px;
+  min-width:0;
+  width:auto;
+  height:auto;
+  padding:4px 8px;
+  border:1px solid #d3d5d9;
+  border-radius:6px;
+  background:#f7f8fa;
+  color:#182656;
+  box-shadow:none;
+  font:inherit;
+  font-size:11px;
+  white-space:nowrap;
+}
+.today-card-report-actions .today-card-action:disabled{opacity:.55;}
+
+.today-card-report-actions .today-card-action.today-report-circle.is-active{border-color:#16763e;}
+.today-card-report-actions .today-card-action.today-report-circle.is-inactive{border-color:#b42318;}
+.today-card-report-actions .today-card-action.today-report-circle.is-holiday{border-color:#1565c0;}
+.today-card-report-actions .today-card-action.today-report-circle.is-saved{color:#16763e;}

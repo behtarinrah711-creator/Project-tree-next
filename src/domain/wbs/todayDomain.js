@@ -1,4 +1,4 @@
-import { projectInterruptionForecast } from './scheduling.js';
+import { projectInterruptionForecast, recordedExecutionStart } from './scheduling.js';
 import { jalaliToGregorian } from '../../ui/jalali.js';
 import { activeWorkTasks } from './workTaskModel.js';
 import { isWork, canHoldWorkTasks } from './normalize.js';
@@ -59,8 +59,7 @@ export function jalaliDayNumber(value){
 export function executionStatus(entity){
   if(entity?.completionState === 'pending_approval') return 'pending_approval';
   if(entity?.completionState === 'approved' || entity?.completed || entity?.done) return 'approved';
-  if(entity?.actualStart) return 'in_progress';
-  if((entity?.executionReports || []).some(report => report && !report.trashed)) return 'in_progress';
+  if(recordedExecutionStart(entity)!==null) return 'in_progress';
   if(Number(entity?.progress) > 0) return 'in_progress';
   return 'not_started';
 }

@@ -1,4 +1,4 @@
-import {flattenDependencyCandidates} from '../../domain/wbs/scheduling.js';
+import {flattenDependencyCandidates,recordedExecutionStart} from '../../domain/wbs/scheduling.js';
 import {executionApproverIds} from "../../domain/wbs/workTaskModel.js";
 import {INTERRUPTION_ELIGIBILITY,interruptionTimeline,openExecutionInterruption} from "./executionInterruption.js";
 import {openSearchPicker} from '../../ui/searchPickerAdapter.js';
@@ -16,7 +16,7 @@ import {openExecutionCalendar} from './executionCalendar.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import { todayRepository } from '../../data/todayRepository.js';
 import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
-import { todayApi, COMMENT_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
+import { todayApi, COMMENT_MIN_LENGTH, validExecutionDay } from '../../domain/wbs/todayApi.js';
 import { collectTodayItems, collectStandaloneWorks, executionInterruption, interruptionReportOf, executionWorkKey, executionReportDay, dailyExecutionStatus, DAILY_EXECUTION_LABELS, contractorForItem, executionStatus, itemsForMode, jalaliDayNumber, remainingLabel, TODAY_MODES, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
 import { closeWbsSheet, fieldRow, openWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
@@ -567,29 +567,28 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const activeStop=executionInterruption(entity,today);
   const dayStop=interruptionReportOf(entity,today);
   const stopReport=activeStop||(dayStop && !dayStop.resumedOn ? dayStop : null);
-  const reportBlocked=!!stopReport && stopReport.resumedOn!==today;
+  const lastStop=stopReport || dayStop || (entity.executionHistory || [])
+    .filter(entry=>entry && ['planned_pause','execution_obstacle'].includes(entry.type))
+    .sort((a,b)=>String(a.day).localeCompare(String(b.day))).at(-1);
   const saved=!!todayReportOf(entity,today);
   const canEditToday=!approval && canWriteProjectModule(project.id,'execution:today');
   const actor=canEditToday?currentExecutionActor(project):null;
-  const canReport=canEditToday && isExecutionAssignee(entity,actor) && !['approved','pending_approval'].includes(executionStatus(entity));
-  const report=documentRef.createElement(canReport || stopReport?'button':'span');
-  report.className='today-report-circle is-'+status+(saved?' is-saved':'');
-  report.innerHTML='<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg> گزارش';
-  report.setAttribute('aria-label',reportBlocked?'گزارش این روز در توقف ثبت شده است':
-    (status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+'، '+(saved?'گزارش ثبت شده':'بدون گزارش'));
-  if(report.tagName==='BUTTON')report.type='button';
-  if(reportBlocked){report.disabled=true;report.title='گزارش این روز در توقف ثبت شده است';}
+  const canLog=canEditToday && isExecutionAssignee(entity,actor);
+  const canReport=canLog && !['approved','pending_approval'].includes(executionStatus(entity));
+  const reportLabel=(status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+
+    '، '+(saved?'گزارش ثبت شده':'بدون گزارش');
+  const report=linkButton(documentRef,'today-card-action today-report-circle is-'+status+(saved?' is-saved':''),'ثبت گزارش',reportLabel);
   report.onclick=event=>{
     event.stopPropagation();
-    if(!canReport || reportBlocked)return;
+    if(!canLog)return;
     openDailyExecutionReport({projectId:project.id,item,actor,day:today,statusControls:true,
       onChanged,onReturn:returnToCalendar,onSubmitted(updated){if(item.kind==='standalone')standaloneMode='pending';else activeMode=timeState(updated,tehranTodayJalali());}});
   };
-  const stop=linkButton(documentRef,'today-card-stop',stopReport?'مشاهدهٔ توقف':'+ ثبت توقف');
-  if(!stopReport)stop.setAttribute('aria-label','ثبت توقف');
+  const stop=linkButton(documentRef,'today-card-action today-card-stop','مشاهدهٔ توقف');
   stop.onclick=event=>{
     event.stopPropagation();
-    if(!stopReport){openExecutionInterruption(project,item,actor,onChanged,returnToCalendar);return;}
+    const stopReport=lastStop;
+    if(!stopReport)return;
     let resumed=false;
     openWbsSheet({title:stopReport.type==='planned_pause'?'توقف مجاز':'توقف غیرمجاز',
       historyKey:'execution-stop-report:'+item.id,showSave:false,keepParent:!!returnToCalendar,
@@ -730,17 +729,60 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   activityBar.append(person);
   const reportActions=documentRef.createElement('div');
   reportActions.className='today-card-report-actions';
-  if(stopReport || (canReport && entity.type!=='خرید'))reportActions.append(stop);
-  if(stopReport && canReport && entity.type!=='خرید'){
-    const addStop=linkButton(documentRef,'today-card-stop','+ ثبت توقف');
-    addStop.setAttribute('aria-label','ثبت توقف');
-    addStop.onclick=event=>{
+  if(canLog){
+    const start=linkButton(documentRef,'today-card-action','شروع کار');
+    start.disabled=!canReport || recordedExecutionStart(entity)!==null;
+    start.onclick=event=>{
       event.stopPropagation();
-      openExecutionInterruption(project,item,actor,onChanged,returnToCalendar);
+      let day=tehranTodayJalali();
+      openWbsSheet({title:'شروع واقعی این کار ثبت شود؟',saveLabel:'تأیید شروع',
+        historyKey:'execution-start:'+item.id,keepParent:!!returnToCalendar,autoFocus:false,
+        body(root){
+          const date=linkButton(documentRef,'wbs-input',formatDate(day),'تغییر تاریخ شروع واقعی');
+          const feedback=documentRef.createElement('p');
+          feedback.setAttribute('role','alert');
+          root.append(fieldRow('تاریخ شروع',date),feedback);
+          date.onclick=()=>window.KarhaUI?.openJalaliPicker?.(day,value=>{
+            if(!validExecutionDay(value) || value>tehranTodayJalali()){
+              feedback.textContent='تاریخ شروع باید امروز یا قبل از امروز باشد.';
+              return;
+            }
+            day=value;
+            date.textContent=formatDate(day);
+            feedback.textContent='';
+          });
+        },
+        onSave(){
+          const result=todayApi.start(project.id,refOf(item),actor,Date.now,day);
+          if(!result.ok){
+            window.KarhaUI?.showToast?.('شروع کار ثبت نشد. تاریخ و دسترسی را بررسی کنید.');
+            return false;
+          }
+          onChanged?.();
+          return true;
+        },
+        onClose:()=>returnToCalendar?.(),
+      });
     };
-    reportActions.append(addStop);
+    reportActions.append(start,report);
+    if(entity.type!=='خرید'){
+      const addStop=linkButton(documentRef,'today-card-action today-card-stop','ثبت توقف');
+      addStop.disabled=!canReport;
+      addStop.onclick=event=>{
+        event.stopPropagation();
+        openExecutionInterruption(project,item,actor,onChanged,returnToCalendar);
+      };
+      reportActions.append(addStop);
+    }
   }
-  reportActions.append(report);
+  if(!canLog){
+    const indicator=documentRef.createElement('span');
+    indicator.className='today-report-circle today-card-action is-'+status+(saved?' is-saved':'');
+    indicator.textContent='گزارش';
+    indicator.setAttribute('aria-label',reportLabel);
+    reportActions.append(indicator);
+  }
+  if(lastStop && !approval)reportActions.append(stop);
   const latest = latestActivity(entity);
   const update=documentRef.createElement('span');
   update.className='today-table-update';
