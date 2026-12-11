@@ -5,7 +5,7 @@ import { workMilestoneField } from './stageMilestoneSheet.js';
 import { renderWorkFormHistory } from './workFormHistory.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
 import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
-import {executionDateRange,flattenDependencyCandidates,jalaliDayNumber,projectInterruptionForecast,projectWithInterruptionEntity,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf} from '../../domain/wbs/scheduling.js';
+import {executionDateRange,flattenDependencyCandidates,jalaliDayNumber,projectInterruptionForecast,projectWithInterruptionEntity,projectWithPlannedSchedule,requiredScheduleStart,scheduleDate,scheduleRangeOf,updatedStartOverride} from '../../domain/wbs/scheduling.js';
 import {confirmSaosaWorkspaceSave,isSaosaHost,saosaWorkspaceSaveDiagnostic} from '../../cloud/saosaWorkspaceSync.js';
 import {workPath} from '../../domain/wbs/costline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
@@ -561,7 +561,11 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           if(automatic)return durationValue===initial?task.updatedSchedule:{duration:durationValue};
           if(first.dataset.value===projected.scheduleStart && last.dataset.value===projected.scheduleEnd && durationValue===initial)return task.updatedSchedule;
           const from=jalaliDayNumber(first.dataset.value),to=jalaliDayNumber(last.dataset.value);
-          return {start:first.dataset.value,duration:from===null || to===null?0:to-from+1};
+          const duration=from===null || to===null?0:to-from+1;
+          const previousStart=updatedStartOverride(task);
+          const changedStart=first.dataset.value!==projected.scheduleStart;
+          const explicitStart=changedStart?from:previousStart;
+          return explicitStart===null?{duration}:{start:scheduleDate(explicitStart),startExplicit:true,duration};
         };
         if(automatic || stopped)refreshUpdatedSchedule=()=>{
           const dependencies=root._taskDependency?.relations()||[];

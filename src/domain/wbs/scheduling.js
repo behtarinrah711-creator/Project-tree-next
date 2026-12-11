@@ -429,11 +429,20 @@ function baselineDates(item){
   return start!==null && end!==null && end>=start?{start,end}:null;
 }
 
+export function updatedStartOverride(item){
+  const revision=item?.updatedSchedule;
+  const start=jalaliDayNumber(revision?.start);
+  if(start===null || revision.startExplicit===true)return start;
+  // Older work forms copied the unchanged baseline start into duration edits.
+  const inheritedStart=start===baselineDates(item)?.start && Number.isInteger(revision.duration);
+  return inheritedStart && dependencyRows(item).length ? null : start;
+}
+
 function scheduleInputKey(project, rows){
   const values=JSON.stringify([project.activeBaselineNumber,project.baselineSetAt,rows.map(({id,kind,item})=>[
     id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,item.actualStart,
     item.completed,item.done,item.completionState,executionDateRange(item)?.end,item.baselineStart,item.baselineEnd,
-    item.updatedSchedule?.start,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
+    item.updatedSchedule?.start,item.updatedSchedule?.startExplicit,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
     dependencyRows(item),item.subworkChildren?.map(child=>String(child.id)),
     (item.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle'].includes(event?.type)).map(event=>[
       event.id,event.type,event.day,event.multiday,event.resumeOn,event.resumedOn,event.resumeMode,
@@ -447,7 +456,7 @@ function scheduleInputKey(project, rows){
     first=Math.imul(first^code,16777619);
     second=Math.imul(second,33)^code;
   }
-  return `3:${values.length}:${first>>>0}:${second>>>0}`;
+  return `4:${values.length}:${first>>>0}:${second>>>0}`;
 }
 
 export function projectInterruptionForecast(project){
@@ -560,7 +569,7 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null)
         : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null;
-      const editedStart=jalaliDayNumber(revised?.start);
+      const editedStart=revised?updatedStartOverride(item):null;
       const baselineBound=baseline && movedPredecessor && !automatic
         ? requiredScheduleStart({dependencies:activeDependencies},baseline.end-baseline.start+1,
           id=>baselineDates(byId.get(id).item)):null;
