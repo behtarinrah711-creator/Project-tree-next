@@ -271,3 +271,39 @@ test('reports do not start execution and the assigned person explicitly confirms
   assert.equal(entity(store).executionHistory.at(-1).type,'started');
   assert.equal(entity(store).executionReports.length,2);
 });
+
+test('project report managers can record and correct others’ reports without assuming their identity',()=>{
+  const store=install();
+  const previous=globalThis.window;
+  const clock=()=>Date.parse('2026-12-11T11:00:00Z');
+  const owner={id:'owner',contactId:'owner',name:'مالک'};
+  const assignee={id:'a',contactId:'a',name:'مسئول'};
+  const day='1405/09/18';
+  const save=(actor,text,options={})=>todayApi.saveReport('p1',ref,text,actor,clock,0,{day,...options});
+  entity(store).assigneeContactId='a';
+  const access={role:'member',permissions:{modules:{'execution:today':'create'}}};
+  globalThis.window={KarhaSaosaWorkspaceAccess:{p1:access,p2:{role:'owner'}}};
+  try{
+    assert.equal(save(owner,'گزارش خارج از مسئولیت').code,'forbidden');
+    assert.equal(save(assignee,'گزارش مسئول پیگیری').ok,true);
+    access.role='owner';
+    assert.equal(save(owner,'ویرایش توسط مالک').ok,true);
+    const saved=entity(store).executionReports[0];
+    assert.equal(saved.createdBy.id,'a');
+    assert.equal(saved.updatedBy.id,'owner');
+    assert.equal(entity(store).actualStart??null,null);
+    assert.equal(entity(store).executionHistory.at(-1).previousDescription,'گزارش مسئول پیگیری');
+    assert.equal(save(owner,'گزارش تازه توسط مالک',{day:'1405/09/19'}).entity.executionReports.at(-1).createdBy.id,'owner');
+
+    access.role='admin';
+    access.permissions.modules['execution:today']='view';
+    assert.equal(save(owner,'ویرایش با دسترسی مشاهده').code,'forbidden');
+    access.permissions.modules['execution:today']='full';
+    entity(store).completed=true;
+    entity(store).completionState='approved';
+    assert.equal(save(owner,'اصلاح گزارش نهایی').code,'correction_reason');
+    assert.equal(save(owner,'اصلاح گزارش نهایی',{correctionReason:'تکمیل توضیحات'}).ok,true);
+    assert.equal(entity(store).completionState,'approved');
+    assert.equal(entity(store).executionHistory.at(-1).reason,'تکمیل توضیحات');
+  }finally{globalThis.window=previous;}
+});

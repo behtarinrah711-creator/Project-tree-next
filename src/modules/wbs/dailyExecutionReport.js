@@ -1,3 +1,5 @@
+import { canManageExecutionReports } from '../roleManagement/permissionState.js';
+import { isExecutionAssignee } from './executionActor.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import { REPORT_MIN_LENGTH, todayApi, validExecutionDay } from '../../domain/wbs/todayApi.js';
 import { collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali, executionInterruption, interruptionReportOf, executionStatus } from '../../domain/wbs/todayDomain.js';
@@ -116,11 +118,13 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   let uploader,dailyStatus;
   let saved=false;
+  const manager=canManageExecutionReports(projectId,purchaseReport && item.kind!=='standalone'?'execution:shopping':'execution:today');
+  const finalized=['approved','pending_approval'].includes(executionStatus(item.entity));
   const isNote=()=>{
-    if(day>tehranTodayJalali())return true;
+    if(day>tehranTodayJalali() || manager && (finalized || !isExecutionAssignee(item.entity,actor)))return true;
     if(!statusControls)return false;
     const stop=interruptionReportOf(item.entity,day);
-    return ['approved','pending_approval'].includes(executionStatus(item.entity)) ||
+    return finalized ||
       Boolean(executionInterruption(item.entity,day) || stop && stop.resumedOn!==day);
   };
   const sheet=openWbsSheet({
@@ -144,6 +148,12 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         const description=textarea(document,current?.description||'');
         description.rows=2;
         fields.append(fieldRow('شرح گزارش',description));
+        if(manager && finalized && current){
+          const reason=textarea(document,'');
+          reason.name='reportCorrectionReason';
+          reason.rows=2;
+          fields.append(fieldRow('دلیل اصلاح گزارش نهایی',reason));
+        }
         if(purchaseReport && !isNote())fields.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
         const attachments=document.createElement('div');
         const note=document.createElement('div');
@@ -176,12 +186,16 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         ? Number(root.querySelector('[name="reportProgress"]').dataset.value)
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
+      const correctionReason=root.querySelector('[name="reportCorrectionReason"]')?.value || '';
       if(statusControls && !noteOnly && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
       const statusOnly=statusControls && !noteOnly && !current && !description.trim() && !photos.length;
       const result=statusOnly
         ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
-        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly});
+        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly,correctionReason});
       if(!result.ok){
+        if(result.code==='correction_reason'){toast('دلیل اصلاح گزارش نهایی را وارد کنید');return false;}
+        if(result.code==='report_author'){toast('فقط ثبت‌کننده یا مدیر گزارش می‌تواند این گزارش را ویرایش کند');return false;}
+        if(result.code==='locked'){toast('ویرایش گزارش نهایی به مجوز مدیریت گزارش نیاز دارد');return false;}
         if(result.code==='invalid_reason'){toast('دلیل غیرفعال بودن را انتخاب کنید');return false;}
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');
         return false;
