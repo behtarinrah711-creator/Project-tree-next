@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocatedForBucket, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, openFundingStops, placeCardFunding, poolAllocated, poolRemaining, receiptTotalAllowed, resetLegacyFunding, setBucketFunding } from './fundingReceipts.js';
+import { allocatedForBucket, planUnfundedCost, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, openFundingStops, placeCardFunding, poolAllocated, poolRemaining, receiptTotalAllowed, resetLegacyFunding, setBucketFunding } from './fundingReceipts.js';
 import { jalaliDayNumber, plannedCostline } from './costline.js';
 
 const mdfTasks = accrual => [{
@@ -271,4 +271,36 @@ test('unfunded installments join the current funding need without changing the s
 
   project.fundingAllocations[0].amount=65_000_000;
   assert.deepEqual(summary(today),{overdue:0,scheduled:20_000_000,covered:5_000_000,total:15_000_000});
+});
+
+test('moving an unfunded balance preserves funded dates and replaces the old 65m forecast with 60m', () => {
+  const prior={startDay:jalaliDayNumber('1405/09/14'),endDay:jalaliDayNumber('1405/09/20')};
+  const next={startDay:prior.endDay+1,endDay:prior.endDay+7};
+  const due='1405/09/23';
+  const unit={id:'stairs',kind:'work',quantity:1,unitCost:80_000_000,fundingAccrual:'spread',
+    scheduleStart:'1405/09/15',scheduleEnd:'1405/09/22'};
+  const ledger=[{taskId:'stairs',day:prior.startDay+1,amount:20_000_000}];
+  const works=project=>plannedCostline(project.tasks,{rangeId:'day'}).works;
+  const summary=(project,bucket)=>{
+    const coverage=fundingCoverage(project,works(project));
+    return fundingNeedForPeriod(works(project),bucket,bucket.startDay,(work,period)=>coverage(work.id,period));
+  };
+  const makeProject=task=>({tasks:[task],fundingAllocations:ledger});
+  const original=makeProject(unit);
+  assert.equal(summary(original,prior).covered,20_000_000);
+
+  const legacy=makeProject({...unit,costPaymentPlan:[{date:due,amount:60_000_000,method:'transfer'}]});
+  assert.equal(summary(legacy,next).scheduled,65_000_000);
+  const plan=planUnfundedCost(legacy,works(legacy)[0],due);
+  const moved=makeProject({...unit,costPaymentPlan:plan});
+  assert.equal(plan.at(-1).method,'transfer');
+  assert.equal(plan.reduce((total,row)=>total+row.amount,0),80_000_000);
+  assert.equal(summary(moved,prior).covered,20_000_000);
+  assert.deepEqual(summary(moved,next),{overdue:0,scheduled:60_000_000,covered:0,total:60_000_000});
+  assert.equal(moved.fundingAllocations,ledger);
+
+  const later=planUnfundedCost(moved,works(moved)[0],'1405/09/30');
+  assert.deepEqual(later.slice(0,-1),plan.slice(0,-1));
+  assert.equal(later.at(-1).amount,60_000_000);
+  assert.equal(planUnfundedCost(moved,works(moved)[0],'1405/09/14'),null);
 });

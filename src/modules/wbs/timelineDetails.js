@@ -116,12 +116,27 @@ function paintActualPercentage(documentRef,canvas,bar,entry,barX,barWidth,barY,c
   }
   const findSpace=segments=>subtractIntervals(segments,stops).find(part=>part.end-part.start>=width);
   const onFill=findSpace(filled);
-  const placement=onFill || findSpace(unfilled);
-  if(!placement)return;
-  canvas.appendChild(detailForeignObject(documentRef,{
-    className:'wbs-gantt-detail-actual'+(onFill?'':' is-unfilled'),
-    x:placement.end-width,y:barY,width,height:BAR_HEIGHT,text,dir:'rtl',
-  }));
+  const regularPlacement=onFill || findSpace(unfilled);
+  const candidates=entry.actual ? [...filled,...unfilled] : rects('.wbs-gantt-scale-foreign');
+  const placement=regularPlacement || subtractIntervals(candidates,stops)
+    .reduce((widest, part) => !widest || part.end-part.start>widest.end-widest.start ? part : widest,null);
+  if(!placement || placement.end<=placement.start)return;
+  const labelWidth=Math.min(width,placement.end-placement.start);
+  const filledPlacement=onFill || (!regularPlacement &&
+    filled.some(part=>placement.start>=part.start && placement.end<=part.end));
+  const label=detailForeignObject(documentRef,{
+    className:'wbs-gantt-detail-actual'+(filledPlacement?'':' is-unfilled'),
+    x:placement.end-labelWidth,y:barY,width:labelWidth,height:BAR_HEIGHT,text,dir:'rtl',
+  });
+  if(labelWidth<width){
+    const textBox=label.firstElementChild;
+    const naturalWidth=width-4;
+    Object.assign(textBox.style,{
+      position:'absolute', left:'50%', marginLeft:`-${naturalWidth/2}px`, width:`${naturalWidth}px`,
+      justifyContent:'center', transform:`scaleX(-${Math.min(1,labelWidth/naturalWidth)})`,
+    });
+  }
+  canvas.appendChild(label);
 }
 
 function plannedMarker(entry,bar,today,baseline){

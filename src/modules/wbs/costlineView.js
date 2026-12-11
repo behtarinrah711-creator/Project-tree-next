@@ -11,7 +11,7 @@ import { createViewToolbar } from './viewHeader.js';
 import { uid } from '../../data/projectFactories.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { markDirty, persist } from '../../sync/persistAdapter.js';
-import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
+import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, planUnfundedCost, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
@@ -79,7 +79,7 @@ export function renderCostline(project, access = {}){
     });
     const today=tehranTodayDayNumber();
     const period=!historical && fundingSummaryPeriod({rangeId:range.id,originWeekday,day:today,
-      start:filters.dates?.startDay,end:filters.dates?.endDay});
+      start:filters.dates?.startDay ?? undefined,end:filters.dates?.endDay ?? undefined});
     fundingSummary.replaceChildren();
     fundingSummary.hidden=!period || !model.works.length;
     if(period && model.works.length){
@@ -189,16 +189,18 @@ export function renderCostline(project, access = {}){
 }
 
 function rangeText({startDay,endDay}){
-  const start = formatJalaliDisplay(jalaliFromDay(startDay));
-  return startDay === endDay ? start : start+' تا '+formatJalaliDisplay(jalaliFromDay(endDay));
+  const format = day => formatJalaliDisplay(jalaliFromDay(day));
+  if(startDay == null) return 'تا '+format(endDay);
+  if(endDay == null) return 'از '+format(startDay);
+  return startDay === endDay ? format(startDay) : format(startDay)+' تا '+format(endDay);
 }
 
 function openEstimateDates(selected, onSelect){
   openWbsSheet({
     title:'بازهٔ زمانی برآورد', saveLabel:'اعمال', autoFocus:false,
     body(host, close){
-      const start = dateButton('estimateStart', selected ? jalaliFromDay(selected.startDay) : '');
-      const end = dateButton('estimateEnd', selected ? jalaliFromDay(selected.endDay) : '');
+      const start = dateButton('estimateStart', selected?.startDay != null ? jalaliFromDay(selected.startDay) : '');
+      const end = dateButton('estimateEnd', selected?.endDay != null ? jalaliFromDay(selected.endDay) : '');
       const clear = document.createElement('button');
       clear.type = 'button';
       clear.className = 'execution-branch-filter-choice';
@@ -209,11 +211,67 @@ function openEstimateDates(selected, onSelect){
     onSave(host){
       const startDay = jalaliDayNumber(host.querySelector('[name="estimateStart"]').dataset.value);
       const endDay = jalaliDayNumber(host.querySelector('[name="estimateEnd"]').dataset.value);
-      if(startDay == null || endDay == null || startDay > endDay){
-        window.KarhaUI?.showToast?.('تاریخ شروع و پایان معتبر وارد کنید');
+      if(startDay != null && endDay != null && startDay > endDay){
+        window.KarhaUI?.showToast?.('تاریخ پایان باید بعد از تاریخ شروع باشد.');
         return false;
       }
-      onSelect({startDay,endDay});
+      onSelect(startDay == null && endDay == null ? null : {startDay,endDay});
+      return true;
+    },
+  });
+}
+
+function saveCostPaymentPlan(projectId, workId, createPlan){
+  let saved = false;
+  projectRepository.updateProject(projectId, current => {
+    const live = collectPlannedWorks(current.tasks || [], {includeUndated:true}).find(item => String(item.id) === String(workId));
+    const plan = live && createPlan(current,live);
+    if(!plan)return current;
+    const update = task => String(task.id) === String(workId) ? {...task,costPaymentPlan:plan} : task;
+    const walk = nodes => (nodes || []).map(node => {
+      if(!node)return node;
+      const next = {...update(node),subtasks:walk(node.subtasks)};
+      if(Array.isArray(node.workTasks))next.workTasks=node.workTasks.map(task => task ? update(task) : task);
+      return next;
+    });
+    saved = true;
+    return {...current,tasks:walk(current.tasks)};
+  });
+  if(saved){
+    markDirty(projectId);
+    persist({local:false});
+  }
+  return saved;
+}
+
+function openFundingBalanceDate(project, work, refresh){
+  const remaining = Math.max(0, work.amount-allocatedForTask(project,work.id));
+  const plan = work.paymentPlan || [];
+  const previous = plan.find(payment=>payment?.movedFundingBalance) ||
+    (plan.length===1 && Number(plan[0]?.amount)===remaining ? plan[0] : null);
+  openWbsSheet({
+    title:'انتقال ماندهٔ تأمین‌نشده', saveLabel:'ذخیره', autoFocus:false, keepParent:true,
+    body(host){
+      host.append(
+        costlineDetailRow('ماندهٔ تأمین‌نشده',money(remaining)+' تومان'),
+        fieldRow('تاریخ جدید تأمین',dateButton('balanceDueDate',previous?.date || '')),
+      );
+    },
+    onSave(host){
+      const date=host.querySelector('[name="balanceDueDate"]').dataset.value;
+      if(jalaliDayNumber(date)==null){
+        window.KarhaUI?.showToast?.('تاریخ جدید تأمین را انتخاب کنید.');
+        return false;
+      }
+      const saved=saveCostPaymentPlan(project.id,work.id,(current,live)=>{
+        const forecast=costlineWorksForSource(current,'actual').find(item=>String(item.id)===String(live.id)) || live;
+        return planUnfundedCost(current,forecast,date);
+      });
+      if(!saved){
+        window.KarhaUI?.showToast?.('مانده‌ای برای انتقال نیست یا تاریخ جدید قبل از بخش تأمین‌شده است.');
+        return false;
+      }
+      refresh();
       return true;
     },
   });
@@ -274,27 +332,15 @@ function openCostPaymentPlan(project, work, refresh){
     },
     onSave(host){
       host.querySelectorAll('[name="paymentDate"]').forEach((date,index) => { rows[index].date = date.dataset.value; });
-      let saved = false;
-      projectRepository.updateProject(project.id, current => {
-        const live = collectPlannedWorks(current.tasks || [], {includeUndated:true}).find(item => String(item.id) === String(work.id));
-        if(!live || rows.some(row => jalaliDayNumber(row.date) == null || !Number.isSafeInteger(row.amount) || row.amount <= 0) ||
-          rows.reduce((sum,row) => sum+row.amount,0) > live.amount)return current;
-        const update = task => String(task.id) === String(work.id) ? {...task,costPaymentPlan:rows.map(row => ({...row}))} : task;
-        const walk = nodes => (nodes || []).map(node => {
-          if(!node)return node;
-          const next = {...update(node),subtasks:walk(node.subtasks)};
-          if(Array.isArray(node.workTasks))next.workTasks=node.workTasks.map(task => task ? update(task) : task);
-          return next;
-        });
-        saved = true;
-        return {...current,tasks:walk(current.tasks)};
+      const saved = saveCostPaymentPlan(project.id,work.id,(_current,live) => {
+        if(rows.some(row => jalaliDayNumber(row.date) == null || !Number.isSafeInteger(row.amount) || row.amount <= 0) ||
+          rows.reduce((sum,row) => sum+row.amount,0) > live.amount)return null;
+        return rows.map(row => ({...row}));
       });
       if(!saved){
         window.KarhaUI?.showToast?.('موعد و مبلغ معتبر وارد کنید. جمع پرداخت‌ها نباید از برآورد کار بیشتر باشد.');
         return false;
       }
-      markDirty(project.id);
-      persist({local:false});
       refresh();
       return true;
     },
@@ -957,6 +1003,14 @@ function openBucketSheet(project, initialBucket, refresh, access, source){
           plan.textContent = 'برنامهٔ پرداخت';
           plan.onclick = () => openCostPaymentPlan(current,work,refresh);
           card.append(plan);
+          if(allocatedForTask(current,work.id)<work.amount){
+            const move = document.createElement('button');
+            move.type = 'button';
+            move.className = 'wbs-costline-manual';
+            move.textContent = 'انتقال ماندهٔ تأمین‌نشده';
+            move.onclick = () => openFundingBalanceDate(current,work,refresh);
+            card.append(move);
+          }
         }
         const assignLabel = document.createElement('span');
         assignLabel.className = 'wbs-costline-fund-slice';
