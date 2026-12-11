@@ -773,7 +773,15 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
       reportActions.append(addStop);
     }
   }
-  if(lastStop)reportActions.append(stop);
+  if(!canLog){
+    const indicator=documentRef.createElement('span');
+    indicator.className='today-report-circle today-card-action is-'+status+(saved?' is-saved':'');
+    indicator.textContent='گزارش';
+    indicator.setAttribute('aria-label',(status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+
+      '، '+(saved?'گزارش ثبت شده':'بدون گزارش'));
+    reportActions.append(indicator);
+  }
+  if(lastStop && !approval)reportActions.append(stop);
   const latest = latestActivity(entity);
   const update=documentRef.createElement('span');
   update.className='today-table-update';

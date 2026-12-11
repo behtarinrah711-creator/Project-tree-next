@@ -566,3 +566,8 @@ button.today-table-progress { cursor: pointer; }
   white-space:nowrap;
 }
 .today-card-report-actions .today-card-action:disabled{opacity:.55;}
+
+.today-card-report-actions .today-card-action.today-report-circle.is-active{border-color:#16763e;}
+.today-card-report-actions .today-card-action.today-report-circle.is-inactive{border-color:#b42318;}
+.today-card-report-actions .today-card-action.today-report-circle.is-holiday{border-color:#1565c0;}
+.today-card-report-actions .today-card-action.today-report-circle.is-saved{color:#16763e;}
