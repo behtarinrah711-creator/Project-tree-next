@@ -250,3 +250,35 @@ test('deleting one predecessor keeps the automatic Gantt dates tied to the survi
   const undated={...project,tasks:[{...active,scheduleStart:'',scheduleEnd:''},deleted,project.tasks[2]]};
   assert.equal(rescheduleAutomaticTasks(undated,null).tasks[2].workTasks[0].scheduleStart,'1405/10/22');
 });
+
+test('earlier stair forecast carries through a lag and a legacy copied start without moving explicit dates', () => {
+  const task=(id, first, last, fields={})=>({
+    id, scheduleMode:'manual',
+    scheduleStart:`1405/09/${first}`, scheduleEnd:`1405/09/${last}`,
+    baselineStart:`1405/09/${first}`, baselineEnd:`1405/09/${last}`, ...fields,
+  });
+  const fs=(predecessorId,lagDays=0)=>({predecessorId,type:'FS',lagDays});
+  const afterStairs=[fs('stairs',1)];
+  const recordedDate={start:'1405/09/26',duration:4};
+  const workTasks=[
+    task('stairs',15,24,{updatedSchedule:{start:'1405/09/15',duration:8}}),
+    task('flashing',26,29,{dependencies:afterStairs,updatedSchedule:recordedDate}),
+    task('successor',30,30,{dependencies:[fs('flashing')]}),
+    task('explicit',26,29,{dependencies:afterStairs,updatedSchedule:{...recordedDate,startExplicit:true}}),
+    task('started',26,29,{dependencies:afterStairs,actualStart:'1405/09/26'}),
+    task('duration-only',26,29,{dependencies:afterStairs,updatedSchedule:{duration:5}}),
+  ];
+  const project={activeBaselineNumber:2,tasks:[{id:'package',kind:'work',workTasks}]};
+  const forecast=projectInterruptionForecast(project).project.tasks[0].workTasks;
+  assert.deepEqual(forecast.map(item=>[item.scheduleStart,item.scheduleEnd]),[
+    ['1405/09/15','1405/09/22'],
+    ['1405/09/24','1405/09/27'],
+    ['1405/09/28','1405/09/28'],
+    ['1405/09/26','1405/09/29'],
+    ['1405/09/26','1405/09/29'],
+    ['1405/09/24','1405/09/28'],
+  ]);
+  assert.equal(forecast[1].baselineStart,'1405/09/26');
+  assert.equal(forecast[1].baselineEnd,'1405/09/29');
+  assert.equal(workTasks[1].scheduleStart,'1405/09/26');
+});
