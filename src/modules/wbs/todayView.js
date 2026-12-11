@@ -654,7 +654,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
         root.append(resume,feedback);
       }});
   };
-  const canChangeProgress=canReport && !executionInterruption(entity,today);
+  const canChangeProgress=(assigned || management) &&
+    !['approved','pending_approval'].includes(executionStatus(entity)) && !executionInterruption(entity,today);
   const percent=Math.max(0,Math.min(100,Number(entity.progress)||0));
   const progress=documentRef.createElement(canChangeProgress?'button':'div');
   progress.className=percent>0?'today-table-progress has-progress':'today-table-progress';

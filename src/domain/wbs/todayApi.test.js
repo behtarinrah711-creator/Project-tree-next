@@ -308,6 +308,31 @@ test('project report managers can record and correct others’ reports without a
   }finally{globalThis.window=previous;}
 });
 
+test('only an authorized owner or manager can update an unrelated work card’s progress',()=>{
+  const store=install();
+  entity(store).assigneeContactId='a';
+  const previous=globalThis.window;
+  const modules={'execution:today':'view'};
+  const access={role:'admin',permissions:{modules}};
+  globalThis.window={KarhaSaosaWorkspaceAccess:{p1:access}};
+  const actor={id:'manager',contactId:'b',name:'مدیر'};
+  const change=()=>todayApi.setProgress('p1',ref,25,actor,()=>Date.parse('2026-12-11T11:00:00Z'),'1405/09/20');
+  try{
+    assert.equal(change().code,'forbidden');
+    modules['execution:today']='full';
+    access.role='member';
+    assert.equal(change().code,'forbidden');
+    access.role='admin';
+    assert.equal(change().ok,true);
+    access.role='owner';
+    assert.equal(change().ok,true);
+    assert.equal(entity(store).progress,25);
+    assert.equal(entity(store).assigneeContactId,'a');
+    assert.equal(entity(store).actualStart??null,null);
+    assert.equal(entity(store).executionHistory.at(-1).actor.id,'manager');
+  }finally{globalThis.window=previous;}
+});
+
 test('structured work reports save crew attendance once and keep backdated progress in its day',()=>{
   const store=install();
   const project=store.getSnapshot().projects[0];

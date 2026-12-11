@@ -1,3 +1,4 @@
+import {isProjectClosed} from '../../domain/wbs/projectCalendar.js';
 import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import { canManageExecutionReports } from '../roleManagement/permissionState.js';
 import { isExecutionAssignee } from './executionActor.js';
@@ -267,6 +268,12 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       const paint=()=>{
         date.textContent=toPersianDigits(day);
         fields.replaceChildren();
+        if(isProjectClosed(projectRepository.find(projectId),day)){
+          const closed=document.createElement('p');
+          closed.className='workspace-option-meta';
+          closed.textContent='این تاریخ در تقویم پروژه تعطیل کارگاه است.';
+          fields.append(closed);
+        }
         workFields=null;
         if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day,status=>workFields?.setStatus(status));
         const description=textarea(document,current?.description||'');
