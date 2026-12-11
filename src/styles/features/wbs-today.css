@@ -580,3 +580,7 @@ button.today-table-progress { cursor: pointer; }
 .execution-calendar-day-settings{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-block:8px 16px}
 .execution-calendar-day-settings label{display:flex;align-items:center;gap:8px}
 .execution-calendar-day-settings select{font:inherit;border:1px solid #d6d9dd;border-radius:6px;padding:4px}
+.today-report-crew,.today-report-hours{border:1px solid #d6dbe4;border-radius:8px;padding:8px;margin-block:8px;min-inline-size:0}
+.today-report-crew legend,.today-report-hours legend{padding-inline:6px;font-weight:600}
+.today-report-hours input[type=time]{direction:ltr;min-height:38px;max-width:100%}
+.today-report-crew[hidden],.today-report-hours[hidden]{display:none}

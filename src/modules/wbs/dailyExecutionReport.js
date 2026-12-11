@@ -1,9 +1,10 @@
 import {isProjectClosed} from '../../domain/wbs/projectCalendar.js';
+import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import { canManageExecutionReports } from '../roleManagement/permissionState.js';
 import { isExecutionAssignee } from './executionActor.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import { REPORT_MIN_LENGTH, todayApi, validExecutionDay } from '../../domain/wbs/todayApi.js';
-import { collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali, executionInterruption, interruptionReportOf, executionStatus } from '../../domain/wbs/todayDomain.js';
+import { contractorForItem, collectTodayItems, dailyExecutionStatus, INACTIVE_REASONS, executionReportDay, tehranTodayJalali, executionInterruption, interruptionReportOf, executionStatus } from '../../domain/wbs/todayDomain.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { fieldRow, openWbsSheet } from './wbsSheet.js';
@@ -52,7 +53,7 @@ export function appendReportPhotos(root,photos){
   }
 }
 
-function statusFields(root,projectId,entity,day){
+function statusFields(root,projectId,entity,day,onStatus){
   const current=dailyExecutionStatus(entity,day);
   const state={status:current.type==='daily_status'?current.status:'',reasonId:current.reasonId||''};
   const row=document.createElement('fieldset');
@@ -99,6 +100,7 @@ function statusFields(root,projectId,entity,day){
   const paint=()=>{
     reasonRow.hidden=state.status!=='inactive';
     reasonRow.classList.toggle('hidden',reasonRow.hidden);
+    onStatus?.(state.status);
     choices.forEach(button=>button.setAttribute('aria-pressed',String(button.value===state.status)));
   };
   for(const [value,label] of [['active','فعال است'],['inactive','غیرفعال است'],['unknown','هنوز مشخص نیست']]){
@@ -112,17 +114,138 @@ function statusFields(root,projectId,entity,day){
   return state;
 }
 
+function reportNumber(documentRef,label,initial,onChange,{max=999999,allowDecimal=false,suffix=''}={}){
+  const button=documentRef.createElement('button');
+  button.type='button';
+  button.className='wbs-input';
+  const display=value=>{button.textContent=value==null?'وارد کردن مقدار':toPersianDigits(value)+suffix;};
+  let value=initial??null;
+  display(value);
+  button.onclick=()=>openNumpadGeneric(value,raw=>{
+    value=raw===''?null:Number(raw);
+    display(value);
+    onChange(value);
+    return true;
+  },{maxLen:10,allowDecimal,suffix,group:false,validate:raw=>{
+    const amount=Number(raw);
+    return Number.isFinite(amount) && amount<=max && amount>=0?'':'مقدار معتبر وارد کنید';
+  }});
+  return fieldRow(label,button);
+}
+
+function reportHours(documentRef,title,initial,onChange){
+  const row=documentRef.createElement('fieldset');
+  row.className='today-report-hours';
+  const heading=documentRef.createElement('legend');
+  heading.textContent=title;
+  row.append(heading);
+  const fields={};
+  for(const [key,label] of [['arrival','ورود'],['departure','خروج']]){
+    const input=documentRef.createElement('input');
+    input.type='time';input.className='wbs-input';input.value=initial?.[key]||'';
+    input.setAttribute('aria-label',title+'، '+label);
+    fields[key]=input;
+    row.append(fieldRow(label,input));
+  }
+  const hint=documentRef.createElement('small');
+  row.append(hint);
+  const read=()=>({arrival:fields.arrival.value,departure:fields.departure.value});
+  const paint=()=>{
+    const hours=read();
+    hint.textContent=hours.arrival && hours.departure && hours.departure<hours.arrival?'خروج در روز بعد':'';
+  };
+  Object.values(fields).forEach(input=>{input.onchange=()=>{paint();onChange(read());};});
+  row.addEventListener('reset-report-hours',()=>{
+    Object.values(fields).forEach(input=>{input.value='';});
+    paint();
+  });
+  paint();
+  return row;
+}
+
+function dailyWorkFields(root,{project,item,day,current}){
+  const doc=root.ownerDocument;
+  const contractor=contractorForItem(project,item).contact;
+  const existing=crewAttendance(project,current?.production?.crewContactId || contractor?.id,day);
+  const attendance={...(existing?.attendance||current?.production?.attendance||{})};
+  const data={quantity:current?.production?.quantity??null,unit:current?.production?.unit||item.entity.unit||item.work?.unit||'',
+    progressTotal:current?.production?.progressTotal??null,attendance,attendanceRevision:existing?.updatedAt??null};
+  const previous=priorReportProgress(item.entity,day,tehranTodayJalali()).previous;
+  const initial=JSON.stringify(data);
+  const presence=doc.createElement('select');
+  presence.className='wbs-input';
+  for(const [value,title] of [['','ثبت نشده'],['yes','حاضر بود'],['no','حاضر نبود']]){
+    const option=doc.createElement('option');
+    option.value=value;option.textContent=title;presence.append(option);
+  }
+  presence.value=attendance.principal==null?'':attendance.principal?'yes':'no';
+  const crew=doc.createElement('fieldset');
+  crew.className='today-report-crew';
+  const legend=doc.createElement('legend');
+  legend.textContent='حضور پیمانکار و نیروها';
+  const contractorName=[contractor?.firstName,contractor?.lastName].filter(Boolean).join(' ') || contractor?.name;
+  if(contractorName)legend.textContent+=' · '+contractorName;
+  const principalHours=reportHours(doc,'ساعت پیمانکار',attendance.principalHours,value=>{attendance.principalHours=value;});
+  const crewHours=reportHours(doc,'ساعت نیروها',attendance.crewHours,value=>{attendance.crewHours=value;});
+  const paintHours=()=>{
+    principalHours.hidden=attendance.principal!==true;
+    crewHours.hidden=!(attendance.workers>0);
+  };
+  presence.onchange=()=>{
+    attendance.principal=presence.value===''?null:presence.value==='yes';
+    if(attendance.principal!==true){
+      attendance.principalHours=null;
+      principalHours.dispatchEvent(new Event('reset-report-hours'));
+    }
+    paintHours();
+  };
+  crew.append(legend,fieldRow('حضور پیمانکار اصلی',presence),
+    reportNumber(doc,'تعداد نیروهای حاضر',attendance.workers,value=>{
+      attendance.workers=value;
+      if(!(value>0)){
+        attendance.crewHours=null;
+        crewHours.dispatchEvent(new Event('reset-report-hours'));
+      }
+      paintHours();
+    },{max:999,suffix:' نفر'}),principalHours,crewHours);
+  paintHours();
+
+  const production=doc.createElement('fieldset');
+  production.className='today-report-crew';
+  const unit=doc.createElement('input');
+  unit.className='wbs-input';unit.value=data.unit;unit.maxLength=40;
+  unit.oninput=()=>{data.unit=unit.value;};
+  const daily=doc.createElement('p');
+  daily.className='workspace-option-meta';
+  const paintProgress=()=>{
+    daily.textContent='پیشرفت قبل از این روز: '+toPersianDigits(previous)+'٪ · پیشرفت این روز: '+
+      (data.progressTotal==null?'—':toPersianDigits(Math.max(0,data.progressTotal-previous))+' واحد درصد');
+  };
+  production.append(reportNumber(doc,'مقدار کار انجام‌شده',data.quantity,value=>{data.quantity=value;},{allowDecimal:true}),
+    fieldRow('واحد مقدار',unit),
+    reportNumber(doc,'درصد پیشرفت تا پایان روز',data.progressTotal,value=>{data.progressTotal=value;paintProgress();},{max:100,suffix:'٪'}),daily);
+  const inactiveProgress=doc.createElement('p');
+  inactiveProgress.className='workspace-option-meta';
+  inactiveProgress.textContent='پیشرفت این روز: ۰ واحد درصد';
+  root.append(crew,production,inactiveProgress);
+  paintProgress();
+  return {data,dirty:()=>JSON.stringify(data)!==initial,setStatus(status){
+    production.hidden=status!=='active';
+    inactiveProgress.hidden=status!=='inactive';
+  }};
+}
+
 export function openDailyExecutionReport({ projectId, item, actor, onChanged, onSubmitted, onReturn, statusControls=false, day=tehranTodayJalali(), subject='کار' }){
   let current=todayReportOf(item.entity,day);
   let photos=[...(current?.photos||[])];
   const purchaseReport=item.entity.type==='خرید';
   const ref={kind:item.kind,id:item.id,workId:item.workId};
-  let uploader,dailyStatus;
+  let uploader,dailyStatus,workFields;
   let saved=false;
   const manager=canManageExecutionReports(projectId,purchaseReport && item.kind!=='standalone'?'execution:shopping':'execution:today');
   const finalized=['approved','pending_approval'].includes(executionStatus(item.entity));
   const isNote=()=>{
-    if(day>tehranTodayJalali() || manager && (finalized || !isExecutionAssignee(item.entity,actor)))return true;
+    if(day>tehranTodayJalali() || manager && (finalized || !statusControls && !isExecutionAssignee(item.entity,actor)))return true;
     if(!statusControls)return false;
     const stop=interruptionReportOf(item.entity,day);
     return finalized ||
@@ -151,10 +274,15 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
           closed.textContent='این تاریخ در تقویم پروژه تعطیل کارگاه است.';
           fields.append(closed);
         }
-        if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day);
+        workFields=null;
+        if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day,status=>workFields?.setStatus(status));
         const description=textarea(document,current?.description||'');
         description.rows=2;
         fields.append(fieldRow('شرح گزارش',description));
+        if(statusControls && !purchaseReport && !isNote()){
+          workFields=dailyWorkFields(fields,{project:projectRepository.find(projectId),item,day,current});
+          workFields.setStatus(dailyStatus.status);
+        }
         if(manager && finalized && current){
           const reason=textarea(document,'');
           reason.name='reportCorrectionReason';
@@ -174,7 +302,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       date.onclick=()=>window.KarhaUI?.openJalaliPicker?.(day,value=>{
         if(!validExecutionDay(value) || value===day || uploader?.isBusy())return;
         if((fields.querySelector('[name="reportDescription"]').value!==(current?.description||'') ||
-          JSON.stringify(photos)!==JSON.stringify(current?.photos||[])) && !window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟'))return;
+          JSON.stringify(photos)!==JSON.stringify(current?.photos||[]) || workFields?.dirty()) && !window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟'))return;
         uploader?.destroy();
         day=value;
         current=todayReportOf(item.entity,day);
@@ -195,11 +323,19 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       const description=root.querySelector('[name="reportDescription"]').value;
       const correctionReason=root.querySelector('[name="reportCorrectionReason"]')?.value || '';
       if(statusControls && !noteOnly && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
-      const statusOnly=statusControls && !noteOnly && !current && !description.trim() && !photos.length;
+      if(statusControls && !noteOnly && dailyStatus.status==='inactive' && description.trim().length<REPORT_MIN_LENGTH){
+        toast('برای کار غیرفعال، شرح گزارش را وارد کنید');return false;
+      }
+      const statusOnly=statusControls && !noteOnly && !current && !description.trim() && !photos.length && !workFields?.dirty();
+      const reportedProgress=workFields?workFields.data.progressTotal:progress;
       const result=statusOnly
         ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
-        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly,correctionReason});
+        : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly,correctionReason,dailyWork:workFields?.data});
       if(!result.ok){
+        if(result.code==='daily_progress'){toast('درصد پایان روز باید بین پیشرفت قبلی و ۱۰۰ باشد');return false;}
+        if(result.code==='daily_quantity'){toast('مقدار مثبت و واحد کار را وارد کنید');return false;}
+        if(result.code==='daily_attendance'){toast('برای هر بازه، ساعت ورود و خروج معتبر وارد کنید');return false;}
+        if(result.code==='attendance_conflict'){toast('حضور این اکیپ در گزارش دیگری تغییر کرده است. گزارش را دوباره باز کنید');return false;}
         if(result.code==='correction_reason'){toast('دلیل اصلاح گزارش نهایی را وارد کنید');return false;}
         if(result.code==='report_author'){toast('فقط ثبت‌کننده یا مدیر گزارش می‌تواند این گزارش را ویرایش کند');return false;}
         if(result.code==='locked'){toast('ویرایش گزارش نهایی به مجوز مدیریت گزارش نیاز دارد');return false;}
@@ -207,7 +343,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');
         return false;
       }
-      if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && Number(progress)===100) onSubmitted?.(result.entity);
+      if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && reportedProgress===100 && ['approved','pending_approval'].includes(result.entity.completionState)) onSubmitted?.(result.entity);
       onChanged?.();
       saved=true;
       return true;

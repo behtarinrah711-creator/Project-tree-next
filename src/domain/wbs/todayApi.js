@@ -1,3 +1,4 @@
+import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
 import { baselineRange } from './baseline.js';
 import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors,recordedExecutionStart} from './scheduling.js';
 import {toEnglishDigits} from '../../ui/digits.js';
@@ -9,7 +10,7 @@ import { uid } from '../../data/projectFactories.js';
 import { todayRepository } from '../../data/todayRepository.js';
 import { markDirty, persist } from '../../sync/persistAdapter.js';
 import { workTaskApi } from './workTaskApi.js';
-import { canRecordStartDelay, interruptionReportOf, dailyExecutionStatus, DAILY_EXECUTION_LABELS, INACTIVE_REASONS, executionReportDay, executionInterruption, START_DELAY_REASONS, tehranTodayJalali } from './todayDomain.js';
+import { contractorForItem, canRecordStartDelay, interruptionReportOf, dailyExecutionStatus, DAILY_EXECUTION_LABELS, INACTIVE_REASONS, executionReportDay, executionInterruption, START_DELAY_REASONS, tehranTodayJalali } from './todayDomain.js';
 
 export function validExecutionDay(value){
   if(typeof value!=='string' || !/^\d{4}\/\d{2}\/\d{2}$/.test(value))return false;
@@ -35,12 +36,12 @@ function event(type, actor, at, extra = {}){
   return { id:uid(), type, actor:actorValue(actor), at, ...extra };
 }
 
-function mutate(projectId, ref, updater, { completion } = {}){
+function mutate(projectId, ref, updater, { completion, updateProject } = {}){
   const entity = todayRepository.get(projectId, ref);
   if(!entity) return { ok:false, code:'not_found' };
   const scope = ref.kind!=='standalone' && entity.type === 'خرید' ? 'execution:shopping' : 'execution:today';
   if(!canWriteProjectModule(projectId, scope)) return { ok:false, code:'forbidden' };
-  const saved = todayRepository.update(projectId, ref, updater);
+  const saved = todayRepository.update(projectId, ref, updater, updateProject);
   if(!saved) return { ok:false, code:'not_found' };
   const completed = typeof completion==='function' ? completion(saved) : completion;
   if(ref.kind === 'task' && completed !== undefined){
@@ -276,7 +277,10 @@ export const todayApi = {
   setDailyStatus(projectId,ref,status,reasonId,note,actor,clock=Date.now,selectedDay){
     const entity=todayRepository.get(projectId,ref);
     const by=actorValue(actor);
-    if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
+    if(!entity || entity.trashed)return {ok:false,code:'forbidden'};
+    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    if(!executionFollowUpIds(entity).includes(by.contactId) && !canManageExecutionReports(projectId,scope))
+      return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
     const at=clock(),day=selectedDay??tehranTodayJalali(new Date(at));
     if(!validExecutionDay(day))return {ok:false,code:'invalid_date'};
@@ -289,7 +293,7 @@ export const todayApi = {
     }));
   },
 
-  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day, noteOnly=false, correctionReason=''}={}){
+  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day, noteOnly=false, correctionReason='', dailyWork}={}){
     const text = String(description || '').trim();
     if(text.length < REPORT_MIN_LENGTH) return { ok:false, code:'report_too_short' };
     const at = clock(); const by = actorValue(actor); const reportDay = day??tehranTodayJalali(new Date(at));
@@ -309,7 +313,33 @@ export const todayApi = {
     const locked=entity.completed || entity.done || ['approved','pending_approval'].includes(entity.completionState);
     const reason=String(correctionReason||'').trim();
     if(locked && existing && (!manager || !reason))return {ok:false,code:manager?'correction_reason':'locked'};
-    const isNote=noteOnly || manager && (!assigned || locked) || reportDay>tehranTodayJalali(new Date(at));
+    const today=tehranTodayJalali(new Date(at));
+    const isNote=noteOnly || manager && ((!assigned && !dailyWork) || locked) || reportDay>today;
+    const project=projectRepository.find(projectId);
+    const previousProgress=priorReportProgress(entity,reportDay,today);
+    let production,attendance,contactId;
+    if(dailyWork && !isNote){
+      const active=dailyStatus?.status==='active';
+      const progressTotal=active?dailyWork.progressTotal??null:null;
+      const quantity=active?dailyWork.quantity??null:null;
+      const unit=String(dailyWork.unit??'').trim();
+      if(progressTotal!==null && (!Number.isInteger(progressTotal) || progressTotal<previousProgress.previous || progressTotal>100))
+        return {ok:false,code:'daily_progress'};
+      if(quantity!==null && (!Number.isFinite(quantity) || quantity<=0 || !unit || unit.length>40))
+        return {ok:false,code:'daily_quantity'};
+      const checked=validateCrewAttendance(dailyWork.attendance);
+      if(!checked.ok)return {ok:false,code:'daily_attendance'};
+      attendance=checked.value;
+      contactId=existing?.production?.crewContactId || contractorForItem(project,{...ref,entity}).contact?.id;
+      if(attendance && contactId){
+        const prior=crewAttendance(project,contactId,reportDay);
+        if((prior?.updatedAt??null)!==(dailyWork.attendanceRevision??null) &&
+          JSON.stringify(attendance)!==JSON.stringify(prior?.attendance))return {ok:false,code:'attendance_conflict'};
+      }
+      production={status:dailyStatus?.status,quantity,unit:quantity===null?'':unit,progressTotal,
+        previousProgress:previousProgress.previous,
+        ...(attendance && !contactId?{attendance}:{}),...(contactId?{crewContactId:String(contactId)}:{})};
+    }
     if(locked && !isNote)return {ok:false,code:'locked'};
     const purchaseProgress=ref.kind!=='standalone' && entity?.type==='خرید' && completeAt100 && !dailyStatus;
     if(!purchaseProgress && !isNote){
@@ -326,27 +356,36 @@ export const todayApi = {
       const reportIndex = reports.findLastIndex(report => (
         executionReportDay(report) === reportDay
       ));
-      const nextProgress = isNote || progress === null || progress === undefined
+      const nextProgress = isNote || production || progress === null || progress === undefined
         ? Number(entity.progress) || 0
         : Math.min(100, Math.max(0, Number(progress) || 0));
       if(reportIndex >= 0){
         const current = reports[reportIndex];
         reports[reportIndex] = { ...current, ...attachments, description:text,
-          ...(!isNote?{progress:nextProgress,noteOnly:false}:{}), reportDay, updatedBy:by, updatedAt:at };
+          ...(!isNote?{progress:production?.progressTotal??nextProgress,noteOnly:false}:{}), ...(production?{production}:{}), reportDay, updatedBy:by, updatedAt:at };
         history.push(event('report_edited', by, at, { reportId:current.id, day:reportDay,
           ...(locked?{reason}:{}), ...(manager?{previousDescription:current.description}:{}),
         }));
       }else{
-        const report = { id:uid(), ...attachments, description:text, progress:isNote?0:nextProgress, noteOnly:isNote, reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
+        const report = { id:uid(), ...attachments, description:text, progress:isNote?0:production?.progressTotal??nextProgress, noteOnly:isNote, ...(production?{production}:{}), reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
         reports.push(report);
         history.push(event('report_created', by, at, { reportId:report.id, day:reportDay }));
       }
       const updated = { ...entity, executionReports:reports, executionHistory:history, updatedAt:at };
-      if(isNote)return updated;
-      updated.progress=nextProgress;
-      if(nextProgress>0)updated.workflowStatus='in_progress';
-      return completeAt100 && nextProgress===100 ? completeExecution(updated,ref,by,at,reportDay) : updated;
-    },{completion:completeAt100 && !isNote ? saved=>saved.completed || undefined : undefined});
+      if(isNote || production && (production.progressTotal===null || previousProgress.hasLater))return updated;
+      updated.progress=production?.progressTotal??nextProgress;
+      if(updated.progress>0)updated.workflowStatus='in_progress';
+      return completeAt100 && updated.progress===100 ? completeExecution(updated,ref,by,at,reportDay) : updated;
+    },{
+      completion:completeAt100 && !isNote ? saved=>saved.completed || undefined : undefined,
+      updateProject:contactId && attendance ? current=>{
+        const attendanceByDay=current.executionCrewAttendance||{};
+        const crews=attendanceByDay[reportDay]||{};
+        return {...current,executionCrewAttendance:{...attendanceByDay,
+          [reportDay]:{...crews,[contactId]:{attendance,updatedBy:by,updatedAt:at}},
+        }};
+      }:undefined,
+    });
   },
 
   editComment(projectId,ref,id,text,actor,clock=Date.now){

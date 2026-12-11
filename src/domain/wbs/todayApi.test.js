@@ -332,3 +332,38 @@ test('only an authorized owner or manager can update an unrelated work card’s 
     assert.equal(entity(store).executionHistory.at(-1).actor.id,'manager');
   }finally{globalThis.window=previous;}
 });
+
+test('structured work reports save crew attendance once and keep backdated progress in its day',()=>{
+  const store=install();
+  const project=store.getSnapshot().projects[0];
+  const task=entity(store);
+  Object.assign(task,{assigneeContactId:'a',contractorContactId:'b',progress:20,
+    executionHistory:[{type:'progress_updated',day:'1405/09/17',progress:20}]});
+  project.tasks[0].workTasks.push({...task,id:'t2',executionHistory:[]});
+  const actor={id:'a',contactId:'a'};
+  const now=()=>Date.parse('2026-12-11T11:00:00Z');
+  const status={status:'active'};
+  const attendance={principal:true,workers:2,principalHours:{arrival:'08:00',departure:'16:00'},
+    crewHours:{arrival:'20:00',departure:'04:00'}};
+  const save=(taskRef,day,dailyWork,dailyStatus=status)=>todayApi.saveReport('p1',taskRef,
+    'شرح اجرای روز',actor,now,null,{day,dailyStatus,dailyWork});
+
+  assert.equal(save(ref,'1405/09/19',{quantity:8,unit:'عدد',progressTotal:27,attendance}).ok,true);
+  const shared=store.getSnapshot().projects[0].executionCrewAttendance['1405/09/19'].b;
+  assert.equal(shared.attendance.crewHours.nextDay,true);
+  assert.equal(shared.attendance.workers,2);
+  assert.equal(entity(store).executionReports[0].production.previousProgress,20);
+  assert.equal(entity(store).executionReports[0].production.crewContactId,'b');
+  assert.equal(entity(store).progress,27);
+
+  const other={...ref,id:'t2'};
+  assert.equal(save(other,'1405/09/19',{attendance,attendanceRevision:shared.updatedAt}).ok,true);
+  assert.equal(Object.keys(store.getSnapshot().projects[0].executionCrewAttendance['1405/09/19']).length,1);
+  assert.equal(save(ref,'1405/09/18',{progressTotal:24}).ok,true);
+  assert.equal(entity(store).progress,27);
+  assert.equal(save(ref,'1405/09/18',{progressTotal:15}).code,'daily_progress');
+  assert.equal(save(ref,'1405/09/20',{progressTotal:50},{status:'inactive',reasonId:'funding'}).ok,true);
+  assert.equal(entity(store).progress,27);
+  assert.equal(entity(store).executionReports.at(-1).production.progressTotal,null);
+  assert.equal(entity(store).actualStart??null,null);
+});

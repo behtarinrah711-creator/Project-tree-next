@@ -1,3 +1,4 @@
+import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import {flattenDependencyCandidates,recordedExecutionStart} from '../../domain/wbs/scheduling.js';
 import {executionApproverIds} from "../../domain/wbs/workTaskModel.js";
 import {INTERRUPTION_ELIGIBILITY,interruptionTimeline,openExecutionInterruption} from "./executionInterruption.js";
@@ -247,7 +248,7 @@ function reportThumbnails(documentRef,photos,{lazy=false}={}){
   }
   return {strip,release(){observer?.disconnect();pending.clear();controllers.forEach(controller=>controller.abort());urls.forEach(url=>URL.revokeObjectURL(url));}};
 }
-function renderExecutionReportCard(documentRef,entity,day,{historical=false}={}){
+function renderExecutionReportCard(documentRef,project,entity,day,{historical=false}={}){
   const report=todayReportOf(entity,day);
   let release=()=>{};
   const reportCard=detailCard(documentRef,'today-detail-report');
@@ -276,6 +277,22 @@ function renderExecutionReportCard(documentRef,entity,day,{historical=false}={})
       copy.appendChild(line);
     }
     reportCard.append(meta,copy);
+    if(report.production){
+      const {status,quantity,unit,progressTotal,crewContactId}=report.production;
+      const crew=crewAttendance(project,crewContactId,day)?.attendance || report.production.attendance;
+      const previous=priorReportProgress(entity,day,tehranTodayJalali()).previous;
+      const delta=status==='inactive'?0:progressTotal==null?null:Math.max(0,progressTotal-previous);
+      const hours=range=>range?[range.arrival,range.departure].map(toPersianDigits).join(' تا ')+(range.nextDay?' روز بعد':''):'';
+      for(const [label,value] of [
+        ['وضعیت روز',DAILY_EXECUTION_LABELS[status]],
+        ['مقدار انجام‌شده',quantity==null?'':toPersianDigits(quantity)+' '+unit],
+        ['پیشرفت این روز',delta===null?'':toPersianDigits(delta)+' واحد درصد'],
+        ['حضور پیمانکار',crew?.principal==null?'':crew.principal?'حاضر بود':'حاضر نبود'],
+        ['تعداد نیروهای حاضر',crew?.workers==null?'':toPersianDigits(crew.workers)],
+        ['ورود و خروج پیمانکار',hours(crew?.principalHours)],
+        ['ورود و خروج نیروها',hours(crew?.crewHours)],
+      ])if(value)reportCard.append(detailRow(documentRef,label,value));
+    }
     if(report.updatedAt){
       const edited=documentRef.createElement('div');
       edited.className='today-detail-edited';
@@ -301,7 +318,7 @@ function renderExecutionReportCard(documentRef,entity,day,{historical=false}={})
   return {reportCard,release};
 }
 
-function previousExecutionDays(documentRef,item,day,refresh,editContext){
+function previousExecutionDays(documentRef,project,item,day,refresh,editContext){
   const {entity}=item;
   const comments=commentsOf(entity);
   const events=(entity.executionHistory||[]).filter(entry=>['planned_pause','execution_obstacle','daily_status'].includes(entry?.type));
@@ -318,7 +335,7 @@ function previousExecutionDays(documentRef,item,day,refresh,editContext){
       heading.textContent=formatDate(date);
       section.append(heading);
       if(todayReportOf(entity,date)){
-        const report=renderExecutionReportCard(documentRef,entity,date,{historical:true});
+        const report=renderExecutionReportCard(documentRef,project,entity,date,{historical:true});
         section.append(report.reportCard);
         releases.push(report.release);
       }
@@ -398,7 +415,7 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
   const lastObstacle=(entity.executionHistory||[]).findLast(entry=>entry?.type==='execution_obstacle' && entry.day<=day
     && !entry.resumedOn && (!latestDate||entry.day>=latestDate));
   const entry=interruption||upcoming[0]||lastObstacle;
-  const latest=!entry && latestDate && renderExecutionReportCard(documentRef,entity,latestDate,{historical:latestDate!==day});
+  const latest=!entry && latestDate && renderExecutionReportCard(documentRef,project,entity,latestDate,{historical:latestDate!==day});
   if(entry){
     const card=detailCard(documentRef);
     const heading=documentRef.createElement('h2');
@@ -443,7 +460,7 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
     commentsCard.appendChild(form);
   }
   if(writable)root.appendChild(commentsCard);
-  const previous=previousExecutionDays(documentRef,item,day,refresh,writable?{projectId:project.id,actor:currentActor}:null);
+  const previous=previousExecutionDays(documentRef,project,item,day,refresh,writable?{projectId:project.id,actor:currentActor}:null);
   root.append(previous.root);
 
   const reports=reportsOf(entity);

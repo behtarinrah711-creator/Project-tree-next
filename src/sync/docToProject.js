@@ -1,3 +1,4 @@
+import { mergeExecutionCrewAttendance } from '../domain/wbs/dailyWorkReport.js';
 import { ensureDefaultProjectCatalogue } from '../data/defaultProjectCatalogue.js';
 import { isDirty, isPending } from './storeSyncState.js';
 import { mergeTaskRecords } from './taskRecordMerge.js';
@@ -90,6 +91,7 @@ export function docToProjectFromCloud(doc, localExisting, ctx = {}){
     archived: !!meta.archived,
     schemaVersion: Number(d.schemaVersion || 1),
     expanded: true,
+    executionCrewAttendance: mergeExecutionCrewAttendance(d.executionCrewAttendance, localExisting?.executionCrewAttendance),
     fundingReceipts: projectDirty
       ? (Array.isArray(localExisting?.fundingReceipts) ? localExisting.fundingReceipts : [])
       : (Array.isArray(d.fundingReceipts) ? d.fundingReceipts : (localExisting?.fundingReceipts || [])),
@@ -101,3 +103,4 @@ export function docToProjectFromCloud(doc, localExisting, ctx = {}){
       : (Number(d.fundingLedgerVersion) || Number(localExisting?.fundingLedgerVersion) || 0),
   });
 }
+
