@@ -1,4 +1,5 @@
-import { projectPermissionState } from '../roleManagement/permissionState.js';
+import { PROJECT_WEEKDAYS, projectClosedWeekdays } from '../../domain/wbs/projectCalendar.js';
+import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
 import { STAGE_EXAMPLES } from '../../domain/wbs/stagePresentation.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { appRouter } from '../../core/router.js';
@@ -124,7 +125,37 @@ export default {
       };
       row.append(text,select);delays.append(row);
     }
-    list.append(group,delays);
+    const calendar=document.createElement('fieldset');
+    calendar.className='project-stage-modes';
+    const calendarTitle=document.createElement('legend');
+    calendarTitle.className='workspace-option-title';
+    calendarTitle.textContent='روزهای تعطیل هفتگی کارگاه';
+    const calendarNote=document.createElement('p');
+    calendarNote.className='workspace-option-meta';
+    calendarNote.textContent='روزهای انتخاب‌شده در تقویم اجرا و گانت نشانه‌گذاری می‌شوند. استثنای هر تاریخ در تقویم اجرا ثبت می‌شود.';
+    calendar.append(calendarTitle,calendarNote);
+    const canEditCalendar=()=>canWriteProjectModule(projectId,'project-settings');
+    for(const day of [6,0,1,2,3,4,5]){
+      const row=document.createElement('label');
+      row.className='workspace-option';
+      const input=document.createElement('input');
+      input.type='checkbox';
+      input.checked=projectClosedWeekdays(project).includes(day);
+      input.disabled=!canEditCalendar();
+      input.onchange=()=>{
+        if(!canEditCalendar())return;
+        const saved=projectRepository.updateProject(projectId,current=>{
+          const closed=new Set(projectClosedWeekdays(current));
+          if(input.checked)closed.add(day);
+          else closed.delete(day);
+          return {...current,settings:{...current.settings,closedWeekdays:[...closed]}};
+        });
+        if(saved){markDirty(projectId);persist();}
+      };
+      row.append(PROJECT_WEEKDAYS[day],input);
+      calendar.append(row);
+    }
+    list.append(group,delays,calendar);
     body.appendChild(list);
     return { projectId, moduleId:this.id };
   },

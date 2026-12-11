@@ -1,6 +1,10 @@
+import {isProjectClosed,projectDayOverride} from '../../domain/wbs/projectCalendar.js';
+import {projectRepository} from '../../data/projectRepository.js';
+import {canWriteProjectModule} from '../roleManagement/permissionState.js';
+import {markDirty,persist} from '../../sync/persistAdapter.js';
 import {formatJalaliDisplay,JALALI_MONTHS,jalaliMonthLength,jalaliToGregorian} from '../../ui/jalali.js';
 import {toPersianDigits} from '../../ui/digits.js';
-import {collectTodayItems,dailyExecutionStatus,executionItemsOnDay,tehranTodayJalali} from '../../domain/wbs/todayDomain.js';
+import {collectTodayItems,executionItemsOnDay,tehranTodayJalali} from '../../domain/wbs/todayDomain.js';
 import {todayReportOf} from './dailyExecutionReport.js';
 import {openWbsSheet} from './wbsSheet.js';
 
@@ -17,6 +21,7 @@ export function openExecutionCalendar(project,renderCard,{day=tehranTodayJalali(
     body(root){
       root.classList.add('wbs-today-frame','execution-calendar');
       const paint=()=>{
+        const currentProject=projectRepository.find(project.id)||project;
         const [year,m]=month.split('/').map(Number);
         const shift=delta=>{
           const index=year*12+m-1+delta;
@@ -53,18 +58,48 @@ export function openExecutionCalendar(project,renderCard,{day=tehranTodayJalali(
             count.textContent=toPersianDigits(date>today?scheduled.length:reported+'/'+scheduled.length);
             cell.append(count);
           }
-          if(scheduled.length && scheduled.every(({entity})=>dailyExecutionStatus(entity,date).reasonId==='holiday')){
-            cell.title='تعطیلی کارگاه';
+          if(isProjectClosed(currentProject,date)){
+            cell.title='تعطیل کارگاه';
+            cell.setAttribute('aria-label',formatJalaliDisplay(date)+'، تعطیل کارگاه');
             cell.classList.add('is-holiday');
           }
           grid.append(cell);
         }
         const heading=document.createElement('h3');heading.textContent='کارهای '+formatJalaliDisplay(day);
+        const daySettings=document.createElement('div');
+        daySettings.className='execution-calendar-day-settings';
+        const state=document.createElement('strong');
+        state.textContent=isProjectClosed(currentProject,day)?'تعطیل کارگاه':'روز کاری کارگاه';
+        daySettings.append(state);
+        if(canWriteProjectModule(project.id,'project-settings')){
+          const label=document.createElement('label');
+          label.textContent='وضعیت این تاریخ';
+          const select=document.createElement('select');
+          for(const [value,title] of [['','طبق پیش‌فرض هفتگی'],['closed','تعطیل کارگاه'],['open','روز کاری استثنایی']]){
+            const option=document.createElement('option');
+            option.value=value;option.textContent=title;
+            select.append(option);
+          }
+          select.value=projectDayOverride(currentProject,day);
+          select.onchange=()=>{
+            if(!canWriteProjectModule(project.id,'project-settings'))return;
+            const saved=projectRepository.updateProject(project.id,current=>{
+              const calendarDayOverrides={...current.settings?.calendarDayOverrides};
+              if(select.value)calendarDayOverrides[day]=select.value;
+              else delete calendarDayOverrides[day];
+              return {...current,settings:{...current.settings,calendarDayOverrides}};
+            });
+            if(saved){markDirty(project.id);persist();}
+            paint();
+          };
+          label.append(select);
+          daySettings.append(label);
+        }
         const list=document.createElement('div');
         const daily=executionItemsOnDay(items,day);
         if(!daily.length)list.textContent='کاری برای این روز وجود ندارد.';
         daily.forEach(item=>list.append(renderCard(project,item,day,{day,month})));
-        root.replaceChildren(head,week,grid,heading,list);
+        root.replaceChildren(head,week,grid,heading,daySettings,list);
       };
       paint();
     },
