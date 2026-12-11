@@ -1,8 +1,8 @@
 import { baselineRange } from './baseline.js';
-import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors} from './scheduling.js';
+import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors,recordedExecutionStart} from './scheduling.js';
 import {toEnglishDigits} from '../../ui/digits.js';
 import {projectRepository} from '../../data/projectRepository.js';
-import {executionApproverIds,pendingExecutionApproverIds} from './workTaskModel.js';
+import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from './workTaskModel.js';
 import {approveExecutionEntity} from './executionApproval.js';
 import { canWriteProjectModule } from '../../modules/roleManagement/permissionState.js';
 import { uid } from '../../data/projectFactories.js';
@@ -264,7 +264,7 @@ export const todayApi = {
     const at=clock(),day=selectedDay??tehranTodayJalali(new Date(at));
     if(!validExecutionDay(day))return {ok:false,code:'invalid_date'};
     return mutate(projectId,ref,current=>{
-      const updated={...current,progress,actualStart:progress>0?(current.actualStart||day):current.actualStart,
+      const updated={...current,progress,
         workflowStatus:'in_progress',updatedAt:at,
         executionHistory:[...(current.executionHistory||[]),event('progress_updated',by,at,{day,progress})]};
       return progress===100?completeExecution(updated,ref,by,at,day):updated;
@@ -286,26 +286,27 @@ export const todayApi = {
     }));
   },
 
-  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day}={}){
+  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day, noteOnly=false}={}){
     const text = String(description || '').trim();
     if(text.length < REPORT_MIN_LENGTH) return { ok:false, code:'report_too_short' };
     const at = clock(); const by = actorValue(actor); const reportDay = day??tehranTodayJalali(new Date(at));
     if(!validExecutionDay(reportDay))return {ok:false,code:'invalid_date'};
     const entity = todayRepository.get(projectId, ref);
-    if(completeAt100 || dailyStatus){
-      if(!entity || entity.trashed || !entity.assigneeContactId || String(entity.assigneeContactId)!==by.contactId){
+    const isNote=noteOnly || reportDay>tehranTodayJalali(new Date(at));
+    if(completeAt100 || dailyStatus || noteOnly){
+      if(!entity || entity.trashed || !executionFollowUpIds(entity).includes(by.contactId)){
         return {ok:false,code:'forbidden'};
       }
-      if(entity.completed || ['approved','pending_approval'].includes(entity.completionState)){
+      if(!isNote && (entity.completed || ['approved','pending_approval'].includes(entity.completionState))){
         return {ok:false,code:'locked'};
       }
     }
     const purchaseProgress=ref.kind!=='standalone' && entity?.type==='خرید' && completeAt100 && !dailyStatus;
-    if(!purchaseProgress){
+    if(!purchaseProgress && !isNote){
       const stopReport=interruptionReportOf(entity,reportDay);
       if((stopReport && stopReport.resumedOn!==reportDay) || executionInterruption(entity||{},reportDay))return {ok:false,code:'interruption_exists'};
     }
-    const change=dailyStatus?dailyStatusChange(entity,dailyStatus.status,dailyStatus.reasonId,text,by,at,reportDay):{ok:true};
+    const change=dailyStatus&&!isNote?dailyStatusChange(entity,dailyStatus.status,dailyStatus.reasonId,text,by,at,reportDay):{ok:true};
     if(!change.ok)return change;
     const attachments = Array.isArray(files) ? { photos:[...files] } : {};
     return mutate(projectId, ref, entity => {
@@ -315,21 +316,24 @@ export const todayApi = {
       const reportIndex = reports.findLastIndex(report => (
         executionReportDay(report) === reportDay
       ));
-      const nextProgress = progress === null || progress === undefined
+      const nextProgress = isNote || progress === null || progress === undefined
         ? Number(entity.progress) || 0
         : Math.min(100, Math.max(0, Number(progress) || 0));
       if(reportIndex >= 0){
         const current = reports[reportIndex];
-        reports[reportIndex] = { ...current, ...attachments, description:text, progress:nextProgress, reportDay, updatedBy:by, updatedAt:at };
+        reports[reportIndex] = { ...current, ...attachments, description:text, progress:isNote?0:nextProgress, noteOnly:isNote, reportDay, updatedBy:by, updatedAt:at };
         history.push(event('report_edited', by, at, { reportId:current.id, day:reportDay }));
       }else{
-        const report = { id:uid(), ...attachments, description:text, progress:nextProgress, reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
+        const report = { id:uid(), ...attachments, description:text, progress:isNote?0:nextProgress, noteOnly:isNote, reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
         reports.push(report);
         history.push(event('report_created', by, at, { reportId:report.id, day:reportDay }));
       }
-      const updated = { ...entity, progress:nextProgress, actualStart:entity.actualStart || reportDay, executionReports:reports, executionHistory:history, workflowStatus:'in_progress', updatedAt:at };
+      const updated = { ...entity, executionReports:reports, executionHistory:history, updatedAt:at };
+      if(isNote)return updated;
+      updated.progress=nextProgress;
+      if(nextProgress>0)updated.workflowStatus='in_progress';
       return completeAt100 && nextProgress===100 ? completeExecution(updated,ref,by,at,reportDay) : updated;
-    },{completion:completeAt100 ? saved=>saved.completed || undefined : undefined});
+    },{completion:completeAt100 && !isNote ? saved=>saved.completed || undefined : undefined});
   },
 
   editComment(projectId,ref,id,text,actor,clock=Date.now){
@@ -380,11 +384,18 @@ export const todayApi = {
     }));
   },
 
-  start(projectId, ref, actor, clock = Date.now){
-    const at = clock(); const by = actorValue(actor);
-    const day = tehranTodayJalali(new Date(at));
+  start(projectId, ref, actor, clock = Date.now, selectedDay){
+    const at=clock(),by=actorValue(actor);
+    const today=tehranTodayJalali(new Date(at)),day=selectedDay??today;
+    if(!validExecutionDay(day) || day>today)return {ok:false,code:'invalid_date'};
+    const current=todayRepository.get(projectId,ref);
+    const assignees=executionFollowUpIds(current);
+    if(!current || current.trashed || assignees.length && !assignees.includes(by.contactId))
+      return {ok:false,code:'forbidden'};
+    if(current.completed || current.done || ['approved','pending_approval'].includes(current.completionState))
+      return {ok:false,code:'locked'};
     return mutate(projectId, ref, entity => {
-      if(entity.actualStart) return entity;
+      if(recordedExecutionStart(entity)!==null)return entity;
       return {
         ...entity,
         actualStart: day,
@@ -398,7 +409,7 @@ export const todayApi = {
   markComplete(projectId, ref, actor, clock = Date.now){
     const at = clock(); const by = actorValue(actor);
     const day = tehranTodayJalali(new Date(at));
-    const result = mutate(projectId, ref, entity => entity.actualStart
+    const result = mutate(projectId, ref, entity => recordedExecutionStart(entity)!==null
       ? completeExecution(entity,ref,by,at,day) : entity);
     if(result.ok && ref.kind === 'task') workTaskApi.setCompleted(projectId, ref.workId, ref.id, Boolean(result.entity.actualStart && !executionApproverIds(result.entity).length));
     return result;

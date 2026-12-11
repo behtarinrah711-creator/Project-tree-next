@@ -253,3 +253,21 @@ test('a report can target a future date while its audit records actual save time
   assert.equal(saved.executionHistory.at(-1).at,at);
   assert.equal(todayApi.saveReport('p1',ref,'گزارش نامعتبر',actor,()=>at,30,{day:'1405/09/31'}).code,'invalid_date');
 });
+
+test('reports do not start execution and the assigned person explicitly confirms a valid start day',()=>{
+  const store=install();
+  entity(store).assigneeContactId='a';
+  const actor={id:'a',contactId:'a'};
+  const now=()=>Date.parse('2026-12-11T11:00:00Z');
+  assert.equal(todayApi.saveReport('p1',ref,'پله هنوز آماده نیست',actor,now,0,{day:'1405/08/28'}).ok,true);
+  assert.equal(todayApi.saveReport('p1',ref,'یادداشت آینده',actor,now,100,{day:'1405/09/25',completeAt100:true}).ok,true);
+  assert.equal(entity(store).actualStart??null,null);
+  assert.equal(entity(store).progress,0);
+  assert.equal(entity(store).executionReports[1].noteOnly,true);
+  assert.equal(todayApi.start('p1',ref,actor,now,'1405/09/25').code,'invalid_date');
+  assert.equal(todayApi.start('p1',ref,{id:'b',contactId:'b'},now,'1405/09/18').code,'forbidden');
+  assert.equal(todayApi.start('p1',ref,actor,now,'1405/09/18').ok,true);
+  assert.equal(entity(store).actualStart,'1405/09/18');
+  assert.equal(entity(store).executionHistory.at(-1).type,'started');
+  assert.equal(entity(store).executionReports.length,2);
+});
