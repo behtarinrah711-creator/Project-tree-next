@@ -67,6 +67,14 @@ test('reported completion updates work and purchase forms, execution lists and c
   await stopDetails.locator('.close-btn').click();
   const inProgress=row('اجرای پله');
   await expect(inProgress.locator('.wbs-gantt-delay-dash.is-inactive')).toHaveCount(1);
+  await expect(inProgress.locator('.wbs-gantt-actual-progress-fill').first()).toBeVisible();
+  const filledShare=await inProgress.evaluate(line=>{
+    const sum=selector=>Array.from(line.querySelectorAll(selector))
+      .reduce((width,segment)=>width+Number(segment.getAttribute('width')),0);
+    return sum('.wbs-gantt-actual-progress-fill')/sum('.wbs-gantt-actual-bar rect,.wbs-gantt-remaining-bar rect');
+  });
+  expect(filledShare).toBeCloseTo(0.25,8);
+
   const actualY=await inProgress.locator('.wbs-gantt-actual-bar rect').first().getAttribute('y');
   await expect(inProgress.locator('.wbs-gantt-remaining-bar rect')).toHaveAttribute('y',actualY);
   await expect(inProgress.locator('.wbs-gantt-detail-date.is-start')).toHaveText('۹/۱۵');

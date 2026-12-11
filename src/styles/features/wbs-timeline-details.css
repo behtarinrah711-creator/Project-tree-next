@@ -72,7 +72,9 @@
 .wbs-gantt-stop-bar{fill:#b42318;cursor:pointer}
 .wbs-gantt-delay-dash.is-inactive{stroke:#6b7280;stroke-dasharray:none;stroke-width:3}
 .wbs-gantt .wbs-gantt-bar.is-execution-lane{opacity:0}
-.wbs-gantt-actual-bar rect{fill:#14776a;cursor:pointer}
+.wbs-gantt-actual-bar rect{fill:#8fb6d0;cursor:pointer}
+.wbs-gantt-actual-progress-fill{fill:#14776a;pointer-events:none}
+.wbs-gantt.hide-gantt-actual .wbs-gantt-actual-progress-fill{display:none}
 .wbs-gantt-remaining-bar rect{fill:#a8d1ef;cursor:pointer}
 .wbs-gantt-scale-canvas:has(.is-cpm-critical) .wbs-gantt-remaining-bar rect{fill:#e9a1a1}
 .wbs-gantt-scale-canvas:has(.wbs-gantt-bar.is-execution-lane:focus-visible) :is(.wbs-gantt-actual-bar,.wbs-gantt-remaining-bar) rect{stroke:currentColor;stroke-width:1}

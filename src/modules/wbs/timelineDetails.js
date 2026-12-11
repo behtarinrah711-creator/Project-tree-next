@@ -5,7 +5,7 @@ import { isStage } from '../../domain/wbs/normalize.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
 import { viewTitle } from './viewFrame.js';
 
-import { TIMELINE_BAR_HEIGHT as BAR_HEIGHT, TIMELINE_BAR_Y as BAR_Y, subtractIntervals } from './timelineExecutionLane.js';
+import { TIMELINE_BAR_HEIGHT as BAR_HEIGHT, TIMELINE_BAR_Y as BAR_Y, subtractIntervals, executionProgressSegments } from './timelineExecutionLane.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function svgElement(documentRef, name, attrs = {}){
@@ -28,7 +28,7 @@ function paintRowDetails(documentRef, line, entry, domain, today){
   const bar = canvas?.querySelector('.wbs-gantt-bar');
   const barForeign = bar?.closest('.wbs-gantt-scale-foreign');
   if(!canvas || !entry)return;
-  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-stop-bar,.wbs-gantt-delay-hit').forEach(node => node.remove());
+  canvas.querySelectorAll('.wbs-gantt-detail,.wbs-gantt-actual-progress-fill,.wbs-gantt-planned-marker,.wbs-gantt-delay-dash,.wbs-gantt-stop-bar,.wbs-gantt-delay-hit').forEach(node => node.remove());
   if(!bar || !barForeign || !entry.range){
     paintDelayDetails(documentRef,canvas,entry,domain,BAR_Y,entry.baseline);
     return;
@@ -106,8 +106,16 @@ function paintActualPercentage(documentRef,canvas,bar,entry,barX,barWidth,barY,c
   let filled;
   let unfilled;
   if(entry.actual){
-    filled=rects('.wbs-gantt-actual-bar rect').reverse();
-    unfilled=rects('.wbs-gantt-remaining-bar rect');
+    const lane=rects('.wbs-gantt-actual-bar rect,.wbs-gantt-remaining-bar rect').sort((a,b)=>a.start-b.start);
+    const available=subtractIntervals(lane,stops);
+    filled=executionProgressSegments(available,progress);
+    unfilled=subtractIntervals(available,filled);
+    for(const part of filled){
+      canvas.appendChild(svgElement(documentRef,'rect',{
+        class:'wbs-gantt-actual-progress-fill',x:part.start,y:barY,
+        width:part.end-part.start,height:BAR_HEIGHT,rx:3,
+      }));
+    }
   }else{
     const segments=rects('.wbs-gantt-scale-foreign');
     const fillEdge=barX+barWidth*progress/100;

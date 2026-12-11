@@ -49,6 +49,19 @@ export function executionLane(entry, today){
       .filter(segment=>segment.end>segment.start),[...inactive,...downtime])};
 }
 
+export function executionProgressSegments(segments, progress){
+  let remaining=segments.reduce((total,part)=>total+part.end-part.start,0)*
+    Math.max(0,Math.min(100,Number(progress)||0))/100;
+  const completed=[];
+  for(const part of segments){
+    if(remaining<=0)break;
+    const length=Math.min(remaining,part.end-part.start);
+    completed.push({start:part.start,end:part.start+length});
+    remaining-=length;
+  }
+  return completed;
+}
+
 export function subtractIntervals(segments, gaps){
   for(const gap of gaps){
     segments = segments.flatMap(segment=>{
