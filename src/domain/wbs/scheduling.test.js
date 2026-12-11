@@ -251,7 +251,7 @@ test('deleting one predecessor keeps the automatic Gantt dates tied to the survi
   assert.equal(rescheduleAutomaticTasks(undated,null).tasks[2].workTasks[0].scheduleStart,'1405/10/22');
 });
 
-test('earlier stair forecast carries through a lag and a legacy copied start without moving explicit dates', () => {
+test('earlier stair forecast carries through legacy and revised dates while preserving recorded starts', () => {
   const task=(id, first, last, fields={})=>({
     id, scheduleMode:'manual',
     scheduleStart:`1405/09/${first}`, scheduleEnd:`1405/09/${last}`,
@@ -265,6 +265,8 @@ test('earlier stair forecast carries through a lag and a legacy copied start wit
     task('flashing',26,29,{dependencies:afterStairs,updatedSchedule:recordedDate}),
     task('successor',30,30,{dependencies:[fs('flashing')]}),
     task('explicit',26,29,{dependencies:afterStairs,updatedSchedule:{...recordedDate,startExplicit:true}}),
+    task('later-with-gap',26,29,{dependencies:afterStairs,
+      updatedSchedule:{start:'1405/09/28',duration:4,startExplicit:true}}),
     task('started',26,29,{dependencies:afterStairs,actualStart:'1405/09/26'}),
     task('duration-only',26,29,{dependencies:afterStairs,updatedSchedule:{duration:5}}),
   ];
@@ -274,6 +276,7 @@ test('earlier stair forecast carries through a lag and a legacy copied start wit
     ['1405/09/15','1405/09/22'],
     ['1405/09/24','1405/09/27'],
     ['1405/09/28','1405/09/28'],
+    ['1405/09/24','1405/09/27'],
     ['1405/09/26','1405/09/29'],
     ['1405/09/26','1405/09/29'],
     ['1405/09/24','1405/09/28'],

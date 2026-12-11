@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { jalaliDayNumber } from '../../domain/wbs/scheduling.js';
-import { executionLane } from './timelineExecutionLane.js';
+import { executionLane, executionProgressSegments, subtractIntervals } from './timelineExecutionLane.js';
 
 const day = value => jalaliDayNumber('1405/09/'+String(value).padStart(2,'0'));
 const interval = (from,to) => ({start:day(from),end:day(to)});
@@ -49,4 +49,13 @@ test('an open stop or a late actual finish never extends the saved schedule data
   const done=executionLane(entry,day(19));
   assert.deepEqual(done.forecast,[]);
   assert.deepEqual(entry.range,interval(8,16));
+});
+
+
+test('five percent fills five percent of the displayed bar, excluding stops',()=>{
+  const segments=subtractIntervals([{start:0,end:20}],[{start:2,end:6}]);
+  assert.deepEqual(executionProgressSegments(segments,5),[{start:0,end:0.8}]);
+  assert.deepEqual(executionProgressSegments(segments,25),[{start:0,end:2},{start:6,end:8}]);
+  assert.deepEqual(executionProgressSegments(segments,100),segments);
+  assert.deepEqual(executionProgressSegments(segments,0),[]);
 });

@@ -456,7 +456,7 @@ function scheduleInputKey(project, rows){
     first=Math.imul(first^code,16777619);
     second=Math.imul(second,33)^code;
   }
-  return `4:${values.length}:${first>>>0}:${second>>>0}`;
+  return `5:${values.length}:${first>>>0}:${second>>>0}`;
 }
 
 export function projectInterruptionForecast(project){
@@ -557,11 +557,15 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       // Like the task form, ignore references to tasks absent from the active tree.
       const activeDependencies=dependencyRows(item).filter(link=>byId.has(link.predecessorId));
       const links=forecast && ongoing && !item.actualStart?activeDependencies:[];
-      const movedPredecessor=links.some(link=>{
-        const current=resolve(link.predecessorId);
-        const source=byId.get(link.predecessorId);
-        const original=source?scheduleRangeOf({...source.item,kind:source.kind}):null;
-        const reference=baseline && source?baselineDates(source.item) ?? original:original;
+      const predecessorReference=id=>{
+        const source=byId.get(id);
+        if(!source)return null;
+        const original=scheduleRangeOf({...source.item,kind:source.kind});
+        return baseline ? baselineDates(source.item) ?? original : original;
+      };
+      const movedPredecessor=links.some(({predecessorId})=>{
+        const current=resolve(predecessorId);
+        const reference=predecessorReference(predecessorId);
         return current && reference && (current.start!==reference.start || current.end!==reference.end);
       });
       const bound=forecast
@@ -570,13 +574,22 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
         : automatic && !item.updatedSchedule && !item.executionHistory?.some(entry=>['planned_pause','execution_obstacle'].includes(entry?.type))
           ? requiredScheduleStart({dependencies:activeDependencies},duration,resolve):null;
       const editedStart=revised?updatedStartOverride(item):null;
-      const baselineBound=baseline && movedPredecessor && !automatic
-        ? requiredScheduleStart({dependencies:activeDependencies},baseline.end-baseline.start+1,
-          id=>baselineDates(byId.get(id).item)):null;
-      const gap=baselineBound===null?null:Math.max(0,baseline.start-baselineBound);
-      const floor=editedStart??nominal?.start;
-      const forecastStart=bound===null?editedStart??(revised?nominal?.start??null:null)
-        : automatic?bound:gap===null?Math.max(floor??bound,bound):Math.max(editedStart??-Infinity,bound+gap);
+      const referenceBound=movedPredecessor && !automatic && nominal
+        ? requiredScheduleStart({dependencies:activeDependencies},nominal.end-nominal.start+1,predecessorReference):null;
+      const nominalStart=editedStart??nominal?.start;
+      let forecastStart=editedStart??(revised?nominal?.start??null:null);
+      if(bound!==null){
+        if(automatic)forecastStart=bound;
+        else if(referenceBound===null)forecastStart=Math.max(nominalStart??bound,bound);
+        else if(bound<referenceBound){
+          // An earlier predecessor releases the dependent's existing gap.
+          forecastStart=bound+Math.max(0,nominalStart-referenceBound);
+        }else{
+          // A later predecessor can overtake a manual date, but the edit
+          // is not extra lag on top of the delay already propagated.
+          forecastStart=Math.max(editedStart??-Infinity,bound+Math.max(0,nominal.start-referenceBound));
+        }
+      }
       const start=forecast?(actual?.end!=null?actual.start:forecastStart):bound;
       if(start!==null){
         const end=actual?.end ?? start+duration-1;
