@@ -571,3 +571,8 @@ button.today-table-progress { cursor: pointer; }
 .today-card-report-actions .today-card-action.today-report-circle.is-inactive{border-color:#b42318;}
 .today-card-report-actions .today-card-action.today-report-circle.is-holiday{border-color:#1565c0;}
 .today-card-report-actions .today-card-action.today-report-circle.is-saved{color:#16763e;}
+
+.today-report-crew,.today-report-hours{border:1px solid #d6dbe4;border-radius:8px;padding:8px;margin-block:8px;min-inline-size:0}
+.today-report-crew legend,.today-report-hours legend{padding-inline:6px;font-weight:600}
+.today-report-hours input[type=time]{direction:ltr;min-height:38px;max-width:100%}
+.today-report-crew[hidden],.today-report-hours[hidden]{display:none}

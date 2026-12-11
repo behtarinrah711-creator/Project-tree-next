@@ -36,7 +36,7 @@ export class TodayRepository{
     return updateTarget(project?.tasks, ref, entity => entity).updated;
   }
 
-  update(projectId, ref, updater){
+  update(projectId, ref, updater, updateProject = project => project){
     let updated = null;
     const saved = this.projectRepository.updateProject(projectId, project => {
       if(ref.kind==='standalone'){
@@ -44,11 +44,11 @@ export class TodayRepository{
           if(item.trashed || String(item.id)!==String(ref.id))return item;
           updated=updater(item);return updated;
         });
-        return updated?{...project,standaloneWorks}:project;
+        return updated?updateProject({...project,standaloneWorks}):project;
       }
       const result = updateTarget(project.tasks || [], ref, updater);
       updated = result.updated;
-      return updated ? { ...project, tasks:result.nodes } : project;
+      return updated ? updateProject({ ...project, tasks:result.nodes }) : project;
     });
     return saved && updated ? updated : null;
   }
