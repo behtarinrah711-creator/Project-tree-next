@@ -577,10 +577,19 @@ export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = n
       const referenceBound=movedPredecessor && !automatic && nominal
         ? requiredScheduleStart({dependencies:activeDependencies},nominal.end-nominal.start+1,predecessorReference):null;
       const nominalStart=editedStart??nominal?.start;
-      // Preserve the saved spacing relative to the predecessor network.
-      const gap=referenceBound===null?null:Math.max(0,nominalStart-referenceBound);
-      const forecastStart=bound===null?editedStart??(revised?nominal?.start??null:null)
-        : automatic?bound:gap===null?Math.max(nominalStart??bound,bound):bound+gap;
+      let forecastStart=editedStart??(revised?nominal?.start??null:null);
+      if(bound!==null){
+        if(automatic)forecastStart=bound;
+        else if(referenceBound===null)forecastStart=Math.max(nominalStart??bound,bound);
+        else if(bound<referenceBound){
+          // An earlier predecessor releases the dependent's existing gap.
+          forecastStart=bound+Math.max(0,nominalStart-referenceBound);
+        }else{
+          // A later predecessor can overtake a manual date, but the edit
+          // is not extra lag on top of the delay already propagated.
+          forecastStart=Math.max(editedStart??-Infinity,bound+Math.max(0,nominal.start-referenceBound));
+        }
+      }
       const start=forecast?(actual?.end!=null?actual.start:forecastStart):bound;
       if(start!==null){
         const end=actual?.end ?? start+duration-1;
