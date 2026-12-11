@@ -4,7 +4,7 @@ import {toEnglishDigits} from '../../ui/digits.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from './workTaskModel.js';
 import {approveExecutionEntity} from './executionApproval.js';
-import { canWriteProjectModule } from '../../modules/roleManagement/permissionState.js';
+import { canManageExecutionReports, canWriteProjectModule } from '../../modules/roleManagement/permissionState.js';
 import { uid } from '../../data/projectFactories.js';
 import { todayRepository } from '../../data/todayRepository.js';
 import { markDirty, persist } from '../../sync/persistAdapter.js';
@@ -286,21 +286,28 @@ export const todayApi = {
     }));
   },
 
-  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day, noteOnly=false}={}){
+  saveReport(projectId, ref, description, actor, clock = Date.now, progress = null, {files, completeAt100=false, dailyStatus, day, noteOnly=false, correctionReason=''}={}){
     const text = String(description || '').trim();
     if(text.length < REPORT_MIN_LENGTH) return { ok:false, code:'report_too_short' };
     const at = clock(); const by = actorValue(actor); const reportDay = day??tehranTodayJalali(new Date(at));
     if(!validExecutionDay(reportDay))return {ok:false,code:'invalid_date'};
     const entity = todayRepository.get(projectId, ref);
-    const isNote=noteOnly || reportDay>tehranTodayJalali(new Date(at));
-    if(completeAt100 || dailyStatus || noteOnly){
-      if(!entity || entity.trashed || !executionFollowUpIds(entity).includes(by.contactId)){
-        return {ok:false,code:'forbidden'};
-      }
-      if(!isNote && (entity.completed || ['approved','pending_approval'].includes(entity.completionState))){
-        return {ok:false,code:'locked'};
-      }
-    }
+    if(!entity || entity.trashed)return {ok:false,code:'not_found'};
+    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    if(!canWriteProjectModule(projectId,scope))return {ok:false,code:'forbidden'};
+    const manager=canManageExecutionReports(projectId,scope);
+    const assigned=executionFollowUpIds(entity).includes(by.contactId);
+    const enforceAssignment=typeof window!=='undefined' || completeAt100 || dailyStatus || noteOnly;
+    if(enforceAssignment && !manager && !assigned)return {ok:false,code:'forbidden'};
+    const existing=(entity.executionReports || []).findLast(report=>report && !report.trashed && executionReportDay(report)===reportDay);
+    const author=existing?.createdBy;
+    if(typeof window!=='undefined' && !manager && author &&
+      !(author.contactId ? author.contactId===by.contactId : author.id===by.id))return {ok:false,code:'report_author'};
+    const locked=entity.completed || entity.done || ['approved','pending_approval'].includes(entity.completionState);
+    const reason=String(correctionReason||'').trim();
+    if(locked && existing && (!manager || !reason))return {ok:false,code:manager?'correction_reason':'locked'};
+    const isNote=noteOnly || manager && (!assigned || locked) || reportDay>tehranTodayJalali(new Date(at));
+    if(locked && !isNote)return {ok:false,code:'locked'};
     const purchaseProgress=ref.kind!=='standalone' && entity?.type==='خرید' && completeAt100 && !dailyStatus;
     if(!purchaseProgress && !isNote){
       const stopReport=interruptionReportOf(entity,reportDay);
@@ -321,8 +328,11 @@ export const todayApi = {
         : Math.min(100, Math.max(0, Number(progress) || 0));
       if(reportIndex >= 0){
         const current = reports[reportIndex];
-        reports[reportIndex] = { ...current, ...attachments, description:text, progress:isNote?0:nextProgress, noteOnly:isNote, reportDay, updatedBy:by, updatedAt:at };
-        history.push(event('report_edited', by, at, { reportId:current.id, day:reportDay }));
+        reports[reportIndex] = { ...current, ...attachments, description:text,
+          ...(!isNote?{progress:nextProgress,noteOnly:false}:{}), reportDay, updatedBy:by, updatedAt:at };
+        history.push(event('report_edited', by, at, { reportId:current.id, day:reportDay,
+          ...(locked?{reason}:{}), ...(manager?{previousDescription:current.description}:{}),
+        }));
       }else{
         const report = { id:uid(), ...attachments, description:text, progress:isNote?0:nextProgress, noteOnly:isNote, reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
         reports.push(report);

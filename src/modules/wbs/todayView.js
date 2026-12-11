@@ -15,7 +15,7 @@ import {openConfirm} from '../../ui/confirm.js';
 import {openExecutionCalendar} from './executionCalendar.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import { todayRepository } from '../../data/todayRepository.js';
-import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
+import { canManageExecutionReports, canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
 import { todayApi, COMMENT_MIN_LENGTH, validExecutionDay } from '../../domain/wbs/todayApi.js';
 import { collectTodayItems, collectStandaloneWorks, executionInterruption, interruptionReportOf, executionWorkKey, executionReportDay, dailyExecutionStatus, DAILY_EXECUTION_LABELS, contractorForItem, executionStatus, itemsForMode, jalaliDayNumber, remainingLabel, TODAY_MODES, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
 import { closeWbsSheet, fieldRow, openWbsSheet } from './wbsSheet.js';
@@ -279,7 +279,7 @@ function renderExecutionReportCard(documentRef,entity,day,{historical=false}={})
     if(report.updatedAt){
       const edited=documentRef.createElement('div');
       edited.className='today-detail-edited';
-      edited.textContent=`ویرایش‌شده ${formatMoment(report.updatedAt)}`;
+      edited.textContent=['ویرایش‌شده',report.updatedBy?.name,formatMoment(report.updatedAt)].filter(Boolean).join(' · ');
       reportCard.appendChild(edited);
     }
     if(report.photos?.length){
@@ -573,8 +573,10 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const saved=!!todayReportOf(entity,today);
   const canEditToday=!approval && canWriteProjectModule(project.id,'execution:today');
   const actor=canEditToday?currentExecutionActor(project):null;
-  const canLog=canEditToday && isExecutionAssignee(entity,actor);
-  const canReport=canLog && !['approved','pending_approval'].includes(executionStatus(entity));
+  const assigned=canEditToday && isExecutionAssignee(entity,actor);
+  const management=!approval && canManageExecutionReports(project.id,'execution:today');
+  const canLog=assigned || management;
+  const canReport=assigned && !['approved','pending_approval'].includes(executionStatus(entity));
   const reportLabel=(status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+
     '، '+(saved?'گزارش ثبت شده':'بدون گزارش');
   const report=linkButton(documentRef,'today-card-action today-report-circle is-'+status+(saved?' is-saved':''),'ثبت گزارش',reportLabel);
@@ -729,7 +731,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   activityBar.append(person);
   const reportActions=documentRef.createElement('div');
   reportActions.className='today-card-report-actions';
-  if(canLog){
+  if(assigned){
     const start=linkButton(documentRef,'today-card-action','شروع کار');
     start.disabled=!canReport || recordedExecutionStart(entity)!==null;
     start.onclick=event=>{
@@ -775,6 +777,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
       reportActions.append(addStop);
     }
   }
+  if(canLog && !assigned)reportActions.append(report);
   if(!canLog){
     const indicator=documentRef.createElement('span');
     indicator.className='today-report-circle today-card-action is-'+status+(saved?' is-saved':'');

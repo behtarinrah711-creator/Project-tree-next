@@ -46,3 +46,11 @@ export function canDeletePermission(level){return level==='full';}
 export function canWriteProjectModule(projectId,key,windowRef=globalThis.window){
   return canWritePermission(projectPermissionState(projectId,[key],windowRef).levels[key]);
 }
+
+export function canManageExecutionReports(projectId,key,windowRef=globalThis.window){
+  const access=accessRecord(projectId,windowRef);
+  if(!access || !canWriteProjectModule(projectId,key,windowRef))return false;
+  if(access.role==='owner' || access.isOwner===true)return true;
+  return (access.role==='admin' || access.permissions?.adminAccess===true) &&
+    projectPermissionState(projectId,[key],windowRef).levels[key]==='full';
+}
