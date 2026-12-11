@@ -575,7 +575,9 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   const actor=canEditToday?currentExecutionActor(project):null;
   const canLog=canEditToday && isExecutionAssignee(entity,actor);
   const canReport=canLog && !['approved','pending_approval'].includes(executionStatus(entity));
-  const report=linkButton(documentRef,'today-card-action today-report-circle is-'+status+(saved?' is-saved':''),'ثبت گزارش');
+  const reportLabel=(status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+
+    '، '+(saved?'گزارش ثبت شده':'بدون گزارش');
+  const report=linkButton(documentRef,'today-card-action today-report-circle is-'+status+(saved?' is-saved':''),'ثبت گزارش',reportLabel);
   report.onclick=event=>{
     event.stopPropagation();
     if(!canLog)return;
@@ -777,8 +779,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     const indicator=documentRef.createElement('span');
     indicator.className='today-report-circle today-card-action is-'+status+(saved?' is-saved':'');
     indicator.textContent='گزارش';
-    indicator.setAttribute('aria-label',(status==='holiday'?'تعطیل رسمی':DAILY_EXECUTION_LABELS[status])+
-      '، '+(saved?'گزارش ثبت شده':'بدون گزارش'));
+    indicator.setAttribute('aria-label',reportLabel);
     reportActions.append(indicator);
   }
   if(lastStop && !approval)reportActions.append(stop);

@@ -191,7 +191,7 @@ for(const [tab,id] of [['امروز','midnight-work'],['عقب‌افتاده','
   });
 }
 
-test('stop is a separate card action and its form replaces the daily report',async({page})=>{
+test('stop is a separate card action and a stopped day still accepts a report note',async({page})=>{
   await page.locator('#bottomPlanningBtn').click();
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
   await page.getByRole('button',{name:'ثبت بیس‌لاین',exact:true}).click();
@@ -218,7 +218,18 @@ test('stop is a separate card action and its form replaces the daily report',asy
     if(!result.ok)throw Error(result.code);
   });
   await list.getByRole('tab',{name:'همه',exact:true}).click();
-  await expect(card.getByRole('button',{name:'گزارش این روز در توقف ثبت شده است'})).toBeDisabled();
+  const report=card.locator('.today-report-circle');
+  await expect(report).toBeEnabled();
+  await report.click();
+  await expect(sheet.getByRole('button',{name:'فعال است',exact:true})).toHaveCount(0);
+  await sheet.locator('[name="reportDescription"]').fill('یادداشت روز توقف');
+  await sheet.locator('.wbs-sheet-save').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(report).toHaveAttribute('aria-label',/گزارش ثبت شده/);
+  await expect.poll(()=>page.evaluate(()=>{
+    const task=window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0];
+    return {start:task.actualStart || null,noteOnly:task.executionReports.at(-1)?.noteOnly};
+  })).toEqual({start:null,noteOnly:true});
   await card.getByRole('button',{name:'مشاهدهٔ توقف'}).click();
   await expect(sheet).toContainText('شرح توقف امروز');
 });
