@@ -1,3 +1,4 @@
+import { timelineBarColor } from './timelineBarColor.js';
 import { actualProgress, effectiveDependencyLinks, PROJECT_FINISH_MILESTONE_ID, scheduleDate } from '../../domain/wbs/scheduling.js';
 import { buildBuckets } from '../../domain/wbs/costline.js';
 import { toPersianDigits } from '../../ui/digits.js';
@@ -135,6 +136,11 @@ export function ganttExportDocument({project,entries,analysis},settings){
       const spans=segments(entry);
       const finish=spans.at(-1).end;
       const milestone=entry.kind==='milestone';
+      const barColor=settings.screenBarColors?timelineBarColor(entry):plannedFill;
+      // Preserve the row hue and darken it enough for the existing white label.
+      const progressColor=settings.screenBarColors
+        ? barColor.replace(/[0-9a-f]{2}/gi,component=>Math.round(parseInt(component,16)*0.45).toString(16).padStart(2,'0'))
+        : completedFill;
       const progress=Math.max(0,Math.min(100,actualProgress(entry.item)||0));
       let remaining=spans.reduce((days,span)=>days+span.end-span.start+1,0)*progress/100;
       let filledSpan=null;
@@ -157,8 +163,8 @@ export function ganttExportDocument({project,entries,analysis},settings){
         const doneLeft=showProgress?x(span.start+completed):right;
         if(right>doneLeft)filledSpan=wider(filledSpan,doneLeft,right);
         if(doneLeft>left)openSpan=wider(openSpan,left,doneLeft);
-        return rect(right,left,plannedFill)+
-          (right>doneLeft?rect(right,doneLeft,completedFill):'')+rect(right,left,'none',border);
+        return rect(right,left,barColor)+
+          (right>doneLeft?rect(right,doneLeft,progressColor):'')+rect(right,left,'none',border);
       }).join('');
       const anchor=day=>Math.max(0,Math.min(91,percent(distance(day))));
       const dateLabel=(value,day)=>`<span class="gantt-print-detail" style="right:${anchor(day)}%;top:${top+27}px">${escape(value)}</span>`;

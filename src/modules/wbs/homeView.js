@@ -1,3 +1,4 @@
+import { timelineBarColor } from './timelineBarColor.js';
 import { openStageMilestoneSheet, stageMilestoneDiamond } from './stageMilestoneSheet.js';
 import { stageMilestones } from '../../domain/wbs/stageMilestones.js';
 import { captureGanttScroll, restoreGanttScroll } from './timelineStickyHeader.js';
@@ -504,10 +505,6 @@ function renderTimeline(project,items,branchKeys,mode){
   return shell;
 }
 
-function timelineColor(item){
-  if(item.kind !== 'workTask') return '#77706a';
-  return ({ اجرا:'#03045E', خرید:'#033E8A', 'نیروی کار':'#0078B7', پیمانکار:'#0096C8', کرایه:'#00B4D7', خدمات:'#48CAE4', پیگیری:'#6D8EA0', سایر:'#5C6B73' })[item.type] || '#91A4AF';
-}
 
 function tNameRow(entry){
   const row = document.createElement('div');
@@ -531,7 +528,7 @@ function tBarRow(entry, min, dayWidth){
       bar.className = 'wbs-gantt-bar' + (isStage(entry.item) ? ' is-stage' : '') + (task ? ' is-task' : '') + (entry.item.kind === 'milestone' ? ' is-milestone' : '');
       bar.style.left = `${(segment.start - min) * dayWidth}px`;
       bar.style.width = `${Math.max(dayWidth, (segment.end - segment.start + 1) * dayWidth)}px`;
-      const color=entry.branchColor || timelineColor(entry.item);
+      const color=timelineBarColor(entry);
       bar.style.backgroundColor=color;
       if(entry.branchColor){
         bar.classList.add('has-stage-color');

@@ -234,7 +234,7 @@ function renderSelection(body,state){
       select('جهت کاغذ',[['landscape','افقی'],['portrait','عمودی']],settings.orientation,value=>{settings.orientation=value;}),
       select('مقیاس زمانی',[['week','هفتگی'],['week2','دوهفته‌ای'],['month','ماهانه']],settings.scale,value=>{settings.scale=value;}),
       start.control,end.control);
-    for(const [key,label] of [['showTitle','نمایش عنوان'],['showDates','نمایش تاریخ شروع و پایان'],['showProgress','درصد پیشرفت واقعی'],['colorPrint','چاپ رنگی'],['hideCompleted','پنهان کردن کارهای انجام‌شده'],['showDependencies','خطوط پیش‌نیاز'],['showFloat','شناوری']]){
+    for(const [key,label] of [['showTitle','نمایش عنوان'],['showDates','نمایش تاریخ شروع و پایان'],['showProgress','درصد پیشرفت واقعی'],['colorPrint','چاپ رنگی'],['screenBarColors','رنگ نوارهای گانت مثل صفحه'],['hideCompleted','پنهان کردن کارهای انجام‌شده'],['showDependencies','خطوط پیش‌نیاز'],['showFloat','شناوری']]){
       timelineOptions.append(check(label,settings[key],value=>{settings[key]=value;}));
     }
     const levelPicker=make('fieldset');
@@ -371,7 +371,7 @@ export function openProjectTreeExport(project,{trigger,expandedIds,expandIcon,br
   const start=ranges.reduce((min,entry)=>Math.min(min,entry.range.start),Infinity);
   const end=ranges.reduce((max,entry)=>Math.max(max,entry.segments?.at(-1)?.end ?? entry.range.end),-Infinity);
   const gantt={title:'نمودار گانت | '+project.name,start,end,paper:'A3',orientation:'landscape',scale:'week',
-    showTitle:true,showDates:true,showProgress:true,showDependencies:ganttOptions.dependencies,showFloat:ganttOptions.float};
+    showTitle:true,showDates:true,showProgress:true,screenBarColors:false,showDependencies:ganttOptions.dependencies,showFloat:ganttOptions.float};
   const opened=view.open({projectId:project.id,title:'خروجی درخت پروژه | '+project.name,nodes,open,timeline,gantt,treeLayouts,ganttLevels,ganttLevelOptions:levelOptions,
     projectName:project.name,layout:sourceView==='timeline'?'gantt':'list',plotSize:'A3',showProgress:false,showCost:false,drag:true,expandIcon,branchIcon},{trigger});
   document.getElementById('projectTreeExportNote').closest('.export-note-wrap').hidden=true;
