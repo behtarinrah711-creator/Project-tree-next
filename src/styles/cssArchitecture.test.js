@@ -39,6 +39,7 @@ test('the application has one deterministic CSS manifest and no embedded applica
     'features/wbs-home.css', 'features/wbs-standard-polish.css', 'features/wbs-work-tasks.css', 'features/wbs-today.css', 'features/wbs-timeline-sticky.css', 'features/wbs-timeline-details.css',
     'features/wbs-costline.css',
     'workspace/app-frame.css',
+    'features/planning-wide.css',
   ]);
   assert.deepEqual(new Set(imports.map(path => join(stylesRoot, path))), new Set(cssFiles.filter(path => !path.endsWith('/index.css'))));
 });

@@ -433,6 +433,7 @@ function syncRowHeights(gantt){
 }
 
 function paintProgress(gantt, entries){
+  const names = gantt.querySelectorAll('.wbs-gantt-name');
   const lines = [...gantt.querySelectorAll('.wbs-gantt-line')];
   lines.forEach((line, index) => {
     const entry = entries[index];
@@ -441,6 +442,10 @@ function paintProgress(gantt, entries){
 
     const progress = displayedProgress(entry.item);
     const progressText = formatProgress(progress);
+    if(names[index] && entry.range){
+      const days = entry.range.end - entry.range.start + 1;
+      names[index].dataset.metrics = faNumber(days)+' روز · '+progressText;
+    }
     bar.dataset.progress = String(progress);
     const segments=entry.segments;
     let planned=plannedProgressOf(entry.item);
