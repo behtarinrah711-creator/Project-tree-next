@@ -95,3 +95,38 @@ body.saosa-no-project .content .saosa-empty-project-card{
     width:auto;
   }
 }
+
+/* Only the planning workspace uses the desktop rail. */
+@media (min-width:1024px) {
+
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) {
+    --plan-rail:clamp(156px,15vw,230px);
+    width:100%;
+    max-width:none;
+    padding-inline-start:var(--plan-rail);
+    box-sizing:border-box;
+  }
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) #content {padding-bottom:20px}
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) #bottomNav {
+    inset:0 0 0 auto;
+    width:var(--plan-rail);
+    height:auto;
+    padding:20px 12px;
+    grid-auto-flow:row;
+    grid-template-columns:1fr;
+    align-content:start;
+    gap:6px;
+    overflow-y:auto;
+    background:#f8f5ef;
+    border-inline-end:1px solid #ded7cd;
+    box-shadow:none;
+  }
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) #bottomNav::before {
+    content:"SAOSA";
+    font:700 29px Georgia,serif;
+    text-align:center;
+    padding:10px 0 24px;
+  }
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) .bottom-nav-item {justify-content:flex-start;padding-inline:16px;gap:12px}
+  body:has(#content .wbs-home-root[data-scope="planning"]):not(:has(.workspace-page:not(.hidden))) .bottom-nav-item.active {background:#006550;color:white}
+}

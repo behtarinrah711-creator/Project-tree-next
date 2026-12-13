@@ -36,6 +36,7 @@
 @import url("./features/wbs-timeline-details.css?v=20260904-2230");
 @import url("./features/wbs-costline.css?v=20261003-0438");
 @import url("./workspace/app-frame.css");
+@import url("./features/planning-wide.css");
 
 body.global-surface #tabbar,
 body.global-surface #workspaceProjectContext { display: none !important; }

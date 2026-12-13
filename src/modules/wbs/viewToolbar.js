@@ -104,10 +104,15 @@ function positionMenu(button, menu){
   const windowRef = button.ownerDocument.defaultView;
   if(!windowRef) return;
   const rect = button.getBoundingClientRect();
+  // Keep the popup inside the planning workspace, clear of the desktop rail.
+  const workspace = button.closest('.wbs-home-root[data-scope="planning"]');
+  const width = workspace && windowRef.innerWidth >= 1024
+    ? Math.min(windowRef.innerWidth, workspace.getBoundingClientRect().right)
+    : windowRef.innerWidth;
   const {left, top} = ganttMenuPosition(
     rect,
     {width:menu.offsetWidth, height:menu.offsetHeight},
-    {width:windowRef.innerWidth, height:windowRef.innerHeight},
+    {width, height:windowRef.innerHeight},
   );
   menu.dataset.menuLeft = String(left);
   menu.dataset.menuTop = String(top);

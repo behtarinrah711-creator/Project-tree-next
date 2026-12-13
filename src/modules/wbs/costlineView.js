@@ -1,3 +1,4 @@
+import { paintOverview } from './periodOverview.js';
 import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource, visibleBaselineVersions } from '../../domain/wbs/baseline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
@@ -31,6 +32,12 @@ let rangeIndex = 1;
 let originWeekday = 4;
 const estimateFilters = new Map();
 
+const widePlanning = globalThis.matchMedia?.('(min-width:768px)');
+const updateOverview = new WeakMap();
+widePlanning?.addEventListener?.('change',()=>{
+  document.querySelectorAll('.plan-overview').forEach(host=>updateOverview.get(host)?.());
+});
+
 export function renderCostline(project, access = {}){
   project = projectRepository.getActiveProject(project.id) || project;
   const permissions = { canWrite:access.canWrite !== false, canDelete:access.canDelete !== false };
@@ -63,6 +70,8 @@ export function renderCostline(project, access = {}){
   const results = document.createElement('div');
   const fundingSummary=document.createElement('div');
   fundingSummary.className='wbs-costline-results-summary';
+  const overview = document.createElement('section');
+  overview.className='plan-overview';
   let chart;
   const paint = () => {
     const query = filters.query.trim().toLocaleLowerCase('fa');
@@ -94,11 +103,18 @@ export function renderCostline(project, access = {}){
         ['جمع نیاز به تأمین',need.total],
       ])fundingSummary.append(costlineDetailRow(label,money(value)+' تومان'));
     }
-    const nextChart = renderChart(model, coveredIn, bucket => {
+    const selectPeriod = bucket => {
       filters.dates = { startDay:bucket.startDay, endDay:bucket.endDay };
       paint();
       results.scrollIntoView?.({block:'nearest'});
+    };
+    const nextChart = renderChart(model, coveredIn, selectPeriod);
+    updateOverview.set(overview,()=>{
+      overview.hidden=!widePlanning?.matches;
+      if(overview.hidden) overview.replaceChildren();
+      else paintOverview(overview,model.buckets,coveredIn,money,selectPeriod);
     });
+    updateOverview.get(overview)();
     if(chart)chart.replaceWith(nextChart);
     else chartFrame.append(nextChart);
     chart = nextChart;
@@ -183,7 +199,7 @@ export function renderCostline(project, access = {}){
   selections.setAttribute('aria-label','فیلترهای انتخاب‌شده');
   controls.append(search, buttons, selections);
   chartFrame.append(toolbar,fundingSummary);
-  root.append(controls, chartFrame, results, renderFundingPanel(project, refresh, permissions));
+  root.append(controls, overview, chartFrame, results, renderFundingPanel(project, refresh, permissions));
   paint();
   return root;
 }
