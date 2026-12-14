@@ -2,7 +2,6 @@ const config = {
   title:true,
   dates:true,
   actualProgress:true,
-  actualDates:true,
   plannedProgress:true,
   dependencies:true,
   float:false,
@@ -54,3 +53,9 @@ export function isGanttLevelVisible(entry,levelState=levels){
 export function setGanttLevelVisible(key, value){ levels.set(String(key), Boolean(value)); }
 
 export function ganttLevelState(){ return new Map(levels); }
+
+export function comparisonLabel(versions){
+  const numbers=new Intl.NumberFormat('fa-IR');
+  const ids=versions.map(version=>numbers.format(version.number));
+  return ids.length ? 'مقایسه با بیس‌لاین '+ids.join(' و ') : 'مقایسه با بیس‌لاین فعال';
+}
