@@ -834,10 +834,13 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           documentRef.defaultView?.KarhaUI?.showToast?.('برای هر قلم، نام، مقدار بیشتر از صفر و واحد را وارد کنید');
           return false;
         }
-        patch.purchaseItems=items.items;
+        draft.purchaseItems=patch.purchaseItems=items.items;
       }
+      // Full schedule validation needs the form's normalized dates, dependencies and defaults.
+      // Keep isolated detail edits sparse so they never overwrite unrelated fields.
+      const changes=timing ? draft : patch;
       const result = saveStandalone ? saveStandalone(draft) : editing
-        ? workTaskApi.update(projectId, work.id, task.id, patch, Date.now, {fromForm:true,forceSchedule:timing})
+        ? workTaskApi.update(projectId, work.id, task.id, changes, Date.now, {fromForm:true,forceSchedule:timing})
         : workTaskApi.create(projectId, work.id, draft);
       if(!result.ok){
         documentRef.defaultView?.KarhaUI?.showToast?.(result.code === 'dates'
