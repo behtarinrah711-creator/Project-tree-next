@@ -1,4 +1,4 @@
-import {ganttConfig,ganttLevelOptions,ganttLevelState,isGanttLevelVisible} from './timelineViewOptions.js';
+import {comparisonLabel,ganttConfig,ganttLevelOptions,ganttLevelState,isGanttLevelVisible} from './timelineViewOptions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,7 +10,8 @@ test('Gantt exposes only chronological ordering and keeps comparison in the menu
     readFileSync(new URL('./'+name+'.js',import.meta.url),'utf8')).join('\n');
   assert.match(src,/چیدن ترتیب/);
   assert.doesNotMatch(src,/اتصال کارها|mountTimelinePlanning|ganttOrderMode|wbs-gantt-baseline-compare/);
-  assert.match(src,/مقایسه با برنامهٔ مصوب/);
+  assert.match(src,/comparisonLabel\(versions\)/);
+  assert.doesNotMatch(src,/نوار اجرای واقعی|مقایسه با برنامهٔ مصوب/);
   assert.match(src,/if\(editable\)\{[^}]*?const setMode/);
   assert.match(src,/content\.toggleOrder/);
   assert.doesNotMatch(src,/چیدمان گرافیکی|ری اکت|visualPlanner|reactGantt/);
@@ -46,4 +47,11 @@ test('Gantt starts with dependencies and task rows only, even before opening lev
   assert.equal(isGanttLevelVisible({kind:'workTask',item:{parentTaskId:'p'}}),true);
   const levels=ganttLevelOptions([{subtasks:[{}]}]);
   assert.deepEqual(levels.map(({key})=>ganttLevelState().get(key)),[false,false,true,true]);
+});
+
+test('Gantt always shows actual dates and names the comparison versions',()=>{
+  assert.equal('actualDates' in ganttConfig(),false);
+  assert.equal(comparisonLabel([]),'مقایسه با بیس‌لاین فعال');
+  assert.equal(comparisonLabel([{number:1}]),'مقایسه با بیس‌لاین ۱');
+  assert.equal(comparisonLabel([{number:2},{number:4}]),'مقایسه با بیس‌لاین ۲ و ۴');
 });

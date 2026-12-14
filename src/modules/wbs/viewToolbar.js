@@ -12,6 +12,7 @@ import { setTimelineDependenciesVisible } from './timelineDependencies.js';
 import {
   ganttConfig,
   ganttLevelOptions,
+  comparisonLabel,
   ganttLevelState,
   setGanttConfig,
   setGanttLevelVisible,
@@ -34,8 +35,7 @@ const CONFIG_ITEMS = [
   ['dependencies','خطوط پیش‌نیاز'],
   ['float','شناوری'],
   ['criticalPath','مسیر بحرانی'],
-  ['baseline','مقایسه با برنامهٔ مصوب'],
-  ['actualDates','نوار اجرای واقعی'],
+  ['baseline',null],
 ];
 
 function activeProject(){
@@ -47,7 +47,10 @@ const comparisonByProject=new Map();
 export function selectedGanttBaselines(project){
   const versions=visibleBaselineVersions(project);
   const selected=comparisonByProject.get(String(project.id));
-  return selected?versions.filter(version=>selected.has(version.number)):versions.slice(-1);
+  const matches=versions.filter(version=>selected?.has(version.number));
+  if(matches.length)return matches;
+  const active=versions.find(version=>version.number===Number(project.activeBaselineNumber));
+  return active?[active]:versions.slice(-1);
 }
 
 function baselinePicker(documentRef,project){
@@ -73,7 +76,8 @@ function baselinePicker(documentRef,project){
         root.append(row);
       }
     },onSave(){
-      comparisonByProject.set(String(current.id),selected);
+      if(selected.size)comparisonByProject.set(String(current.id),selected);
+      else comparisonByProject.delete(String(current.id));
       if(selected.size)setGanttConfig('baseline',true);
       else setGanttConfig('baseline',false);
       refreshWbs();
@@ -177,9 +181,10 @@ function createConfigTool(documentRef, root){
       title.textContent = 'نمایش در نمودار';
       menu.appendChild(title);
       const state = ganttConfig();
-      const hasBaseline = (visibleBaselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries));
+      const versions=selectedGanttBaselines(activeProject()||{});
+      const hasBaseline = (versions.length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries));
       CONFIG_ITEMS.forEach(([key, label]) => {
-        menu.appendChild(checkboxRow(documentRef, label, state[key], checked => {
+        menu.appendChild(checkboxRow(documentRef, label ?? comparisonLabel(versions), state[key], checked => {
           setGanttConfig(key, checked);
           if(key === 'dependencies') setTimelineDependenciesVisible(checked);
           refreshWbs();
@@ -269,6 +274,7 @@ function createBaselineButton(documentRef){
         return;
       }
       projectRepository.updateProject(project.id, () => captured.project);
+      comparisonByProject.delete(String(project.id));
       setGanttConfig('baseline', true);
       refreshWbs();
     };

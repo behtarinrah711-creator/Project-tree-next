@@ -507,7 +507,7 @@ function enhance(windowRef, documentRef){
       const range=saved?baselineRange({baselineStart:saved.start,baselineEnd:saved.end}):null;
       return range?[{...range,number:version.number}]:[];
     });
-    const actual=config.actualDates && ['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
+    const actual=['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
     const comparedEntry={...entry,baselines,baseline:baselines[0]||null,actual};
     return {...comparedEntry,lane:executionLane(comparedEntry,today)};
   });
