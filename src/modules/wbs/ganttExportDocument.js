@@ -1,3 +1,4 @@
+import { stageGanttColor } from '../../domain/wbs/stageGanttColors.js';
 import { actualProgress, effectiveDependencyLinks, PROJECT_FINISH_MILESTONE_ID, scheduleDate } from '../../domain/wbs/scheduling.js';
 import { buildBuckets } from '../../domain/wbs/costline.js';
 import { toPersianDigits } from '../../ui/digits.js';
@@ -75,7 +76,12 @@ export function validateGanttExport(entries,settings){
   const minDays={week:7,week2:14,month:31}[scale] || 7;
   if(end-start+1>limit*minDays || ganttExportAxis(start,end,scale).length>limit)
     return 'برای خوانایی نمودار، بازهٔ تاریخ را کوتاه‌تر یا مقیاس زمانی را درشت‌تر کنید';
-  if(!ganttExportRows(entries,start,end).some(entry=>entry.range))return 'در بازهٔ انتخاب‌شده کاری با تاریخ وجود ندارد';
+  const rows=ganttExportRows(entries,start,end);
+  if(!rows.some(entry=>entry.range))return 'در بازهٔ انتخاب‌شده کاری با تاریخ وجود ندارد';
+  if(settings.colorful){
+    const missing=rows.find(entry=>entry.range && entry.kind!=='milestone' && !stageGanttColor(entry.branchColor));
+    if(missing)return `برای نوار «${missing.item.text}» کد رنگ انتخاب نشده است. برای مرحلهٔ اصلی رنگ انتخاب کنید یا گزینهٔ «رنگارنگ» را بردارید.`;
+  }
   return '';
 }
 
@@ -101,12 +107,14 @@ function dependencyLines(rows,links,distance,start,end,page){
   }).join('');
 }
 
+// Mix the stage palette with white using opaque SVG fills for PDF rendering.
+function lightTint(hex){
+  return hex.replace(/[\da-f]{2}/gi,pair=>Math.round(204+parseInt(pair,16)*.2).toString(16));
+}
+
 export function ganttExportDocument({project,entries,analysis},settings){
   const {start,end,scale,title,showTitle,showDates,showProgress,showDependencies,showFloat}=settings;
   const rowsPerPage=rowsPerSheet(settings);
-  const plannedFill=settings.colorPrint?'#edf5ff':'#fff';
-  const completedFill=settings.colorPrint?'#142b53':'#222';
-  const border=settings.colorPrint?'#142b53':'#333';
   const rows=ganttExportRows(entries,start,end);
   const axis=ganttExportAxis(start,end,scale);
   const distance=day=>chartWidth*(Math.max(start,Math.min(end+1,day))-start)/(end-start+1);
@@ -132,6 +140,10 @@ export function ganttExportDocument({project,entries,analysis},settings){
       const top=index*rowHeight;
       if(!entry.range)return {bars:'',details:`<span class="gantt-print-detail" style="right:4px;top:${top+10}px">بدون تاریخ</span>`};
       const y=top+(rowHeight-barHeight)/2;
+      const branch=settings.colorful && stageGanttColor(entry.branchColor);
+      const completedFill=branch || (settings.colorPrint?'#142b53':'#222');
+      const plannedFill=branch?lightTint(branch):(settings.colorPrint?'#edf5ff':'#fff');
+      const border=branch || (settings.colorPrint?'#142b53':'#333');
       const spans=segments(entry);
       const finish=spans.at(-1).end;
       const milestone=entry.kind==='milestone';
@@ -178,7 +190,7 @@ export function ganttExportDocument({project,entries,analysis},settings){
       const insideOpen=!insideFill && openSpan?.width>=minLabelWidth;
       const progressX=insideFill?filledSpan.center:insideOpen?openSpan.center:
         Math.max(minLabelWidth/2,visibleEdge-minLabelWidth/2-2);
-      const progressLabel=showProgress&&!milestone?`<span class="gantt-print-detail gantt-print-progress${insideFill?' is-filled':''}" style="right:${percent(chartWidth-progressX)}%;top:${y}px;transform:translateX(50%)">${text}</span>`:'';
+      const progressLabel=showProgress&&!milestone?`<span class="gantt-print-detail gantt-print-progress${insideFill&&!branch?' is-filled':''}" style="right:${percent(chartWidth-progressX)}%;top:${y}px;transform:translateX(50%)">${text}</span>`:'';
       const besideProgress=showProgress&&!milestone&&!insideFill&&!insideOpen;
       const titleEdge=(besideProgress?progressX-minLabelWidth/2:visibleEdge)-6;
       const titleWidth=Math.min(chartWidth*.55,titleEdge);
