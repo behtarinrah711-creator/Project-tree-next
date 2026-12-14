@@ -10,3 +10,8 @@
   --text:var(--pdf-text);
 }
 
+
+.export-options .gantt-option-hidden{display:none!important}
+.export-options input.gantt-roll-width{width:6em}
+.gantt-pdf-preview .gantt-pdf-preview-pages .gantt-pdf-preview-page.gantt-roll-preview{aspect-ratio:auto;height:auto;display:block;width:100%}
+.gantt-pdf-preview .gantt-pdf-preview-page.gantt-roll-preview img{display:block;width:100%;height:auto;margin:0}
