@@ -213,6 +213,20 @@ export function mountTimelinePlanning({toolbar,gantt,projectId,entries,mode,setM
     actionButton(mode === 'order' ? 'پایان چیدن' : 'چیدن ترتیب',mode === 'order' ? 'done' : 'order',() => setMode(mode === 'order' ? '' : 'order')),
     actionButton(mode === 'chain' ? 'لغو انتخاب' : 'اتصال کارها',mode === 'chain' ? 'cancel' : 'link',() => setMode(mode === 'chain' ? '' : 'chain')),
   );
+  if(!mode){
+    const visual=control('چیدمان گرافیکی',async()=>{
+      visual.disabled=true;
+      try{
+        const {openVisualPlanner}=await import('./visualPlanner.js');
+        if(visual.isConnected)openVisualPlanner(projectId,onSaved);
+      }catch(error){
+        console.error(error);
+        window.KarhaUI?.showToast?.('چیدمان گرافیکی باز نشد. دوباره تلاش کنید.');
+      }finally{visual.disabled=false;}
+    });
+    visual.className='vp-launch';
+    actions.append(visual);
+  }
   if(mode !== 'chain') return;
   const rows = [...gantt.querySelectorAll('.wbs-gantt-name')];
   const selected = entries.flatMap(({originalTask,item},index) => {

@@ -86,7 +86,7 @@ function showGanttPdfPreview(documentRef,windowRef,images,settings){
   const rollPage=roll?documentRef.createElement('div'):null;
   if(roll){
     rollPage.className='gantt-pdf-preview-page';
-    Object.assign(rollPage.style,{aspectRatio:'auto',height:'auto',display:'block',width:'100%'});
+    rollPage.classList.add('gantt-roll-preview');
     pages.append(rollPage);
   }
   pages.dataset.orientation=roll||orientation==='portrait'?'portrait':'landscape';
@@ -101,7 +101,6 @@ function showGanttPdfPreview(documentRef,windowRef,images,settings){
     image.alt=`صفحهٔ ${number.format(index+1)} از ${number.format(images.length)}`;
     if(roll){
       image.alt='بخش '+number.format(index+1)+' از پلات';
-      Object.assign(image.style,{display:'block',width:'100%',height:'auto',margin:'0'});
       rollPage.append(image);
       return;
     }
@@ -166,12 +165,20 @@ function cropRollSvg(page,y,height){
   const top=box.top-page.getBoundingClientRect().top;
   const from=Math.max(0,y-top);
   const to=Math.min(box.height,y+height-top);
-  svg.parentElement.style.height=box.height+'px';
-  if(to<=from){svg.style.display='none';return;}
+  // Keep the label coordinate space unchanged with intrinsic SVG spacers.
+  const spacer=size=>{
+    const gap=svg.ownerDocument.createElementNS(svg.namespaceURI,'svg');
+    gap.setAttribute('height',String(size));
+    gap.setAttribute('width','1');
+    return gap;
+  };
+  if(to<=from){svg.replaceWith(spacer(box.height));return;}
+  if(from>0)svg.before(spacer(from));
+  if(to<box.height)svg.after(spacer(box.height-to));
   const width=svg.viewBox.baseVal.width;
   svg.setAttribute('viewBox',`0 ${from} ${width} ${to-from}`);
   svg.setAttribute('height',String(to-from));
-  Object.assign(svg.style,{position:'absolute',top:from+'px',height:(to-from)+'px'});
+  svg.removeAttribute('style');
 }
 
 export async function downloadGanttPdf({documentRef,windowRef,html,styles,settings}){
