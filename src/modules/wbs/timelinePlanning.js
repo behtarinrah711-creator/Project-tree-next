@@ -213,32 +213,6 @@ export function mountTimelinePlanning({toolbar,gantt,projectId,entries,mode,setM
     actionButton(mode === 'order' ? 'پایان چیدن' : 'چیدن ترتیب',mode === 'order' ? 'done' : 'order',() => setMode(mode === 'order' ? '' : 'order')),
     actionButton(mode === 'chain' ? 'لغو انتخاب' : 'اتصال کارها',mode === 'chain' ? 'cancel' : 'link',() => setMode(mode === 'chain' ? '' : 'chain')),
   );
-  if(!mode){
-    const visual=control('چیدمان گرافیکی',async()=>{
-      visual.disabled=true;
-      try{
-        const {openVisualPlanner}=await import('./visualPlanner.js');
-        if(visual.isConnected)openVisualPlanner(projectId,onSaved);
-      }catch(error){
-        console.error(error);
-        window.KarhaUI?.showToast?.('چیدمان گرافیکی باز نشد. دوباره تلاش کنید.');
-      }finally{visual.disabled=false;}
-    });
-    visual.className='vp-launch';
-    actions.append(visual);
-    const react=control('ری اکت',async()=>{
-      react.disabled=true;
-      try{
-        const {openReactGantt}=await import('./reactGantt.js');
-        if(react.isConnected)await openReactGantt(projectId,onSaved);
-      }catch(error){
-        console.error(error);
-        window.KarhaUI?.showToast?.('ری اکت بارگذاری نشد. دوباره تلاش کنید.');
-      }finally{react.disabled=false;}
-    });
-    react.className='vp-launch';
-    actions.append(react);
-  }
   if(mode !== 'chain') return;
   const rows = [...gantt.querySelectorAll('.wbs-gantt-name')];
   const selected = entries.flatMap(({originalTask,item},index) => {

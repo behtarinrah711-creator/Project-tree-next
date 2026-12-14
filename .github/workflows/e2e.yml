@@ -72,9 +72,6 @@ jobs:
       - name: Run unit tests
         run: node --test $(find src -name '*.test.js' -print)
 
-      - name: Bundle standalone React Gantt editor
-        run: bash scripts/react-gantt/build.sh
-
       - name: Run Playwright E2E
         if: github.event_name != 'pull_request' || steps.scope.outputs.run_browser == 'true'
         run: npm run test:e2e
