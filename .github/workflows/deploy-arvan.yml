@@ -28,9 +28,6 @@ jobs:
           node-version: '24.22.1'
           architecture: x64
 
-      - name: Bundle standalone React Gantt editor
-        run: bash scripts/react-gantt/build.sh
-
       - name: Build self-contained API runtime
         run: |
           set -euo pipefail
