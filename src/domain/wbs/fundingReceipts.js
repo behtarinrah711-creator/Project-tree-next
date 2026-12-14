@@ -386,6 +386,23 @@ export function setBucketFunding(project, taskId, bucket, targetAmount){
   return { ok:true, project:writeMap(project, map) };
 }
 
+export function refreshTaskFunding(project,work,taskId){
+  const belongs=row=>String(row?.taskId)===String(taskId);
+  const allocations=sourceRows(project).filter(belongs);
+  if(!allocations.length)return project;
+  // Reuse the same cap and date distribution on a single work, preserving
+  // unrelated receipt rows and legacy allocations exactly as stored.
+  const scoped=placeCardFunding({
+    tasks:[{...work,subtasks:[]}],fundingAllocations:allocations,
+  },taskId);
+  return {...project,
+    fundingAllocations:[...(project.fundingAllocations||[]).filter(row=>!belongs(row)),...scoped.fundingAllocations],
+    fundingReceipts:(project.fundingReceipts||[]).map(receipt=>
+      !receipt?.trashed && receipt?.allocations?.some(belongs)
+        ? {...receipt,allocations:receipt.allocations.filter(row=>!belongs(row))} : receipt),
+  };
+}
+
 export function placeCardFunding(project, taskId){
   const map = absorbAll(project);
   const total = sumTask(map, taskId);

@@ -17,7 +17,7 @@ import { contactRepository } from '../../data/contactRepository.js';
 import { activityRepository } from '../../data/activityRepository.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { FOLLOW_UP_WORK_TYPE, ODD_JOB_TYPES, WORK_TYPES, WORK_TYPE_TOGGLES, taskCostOf } from '../../domain/wbs/normalize.js';
-import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
+import { workTaskApi, affectsSchedule, workFormChanges } from '../../domain/wbs/workTaskApi.js';
 import { TASK_PRIORITIES, activeWorkTasks, executionApproverIds, isTaskComplete, normalizePurchasePayment } from '../../domain/wbs/workTaskModel.js';
 import { formatJalaliWithWeekday } from '../../ui/jalali.js';
 import { toEnglishDigits } from '../../ui/digits.js';
@@ -239,6 +239,21 @@ export function workFormResponsibleIds(project,task,{contractLocked=false}={}){
   };
 }
 
+async function confirmDetailSave(projectId,workId,saved,patch){
+  try{
+    const snapshot=await confirmSaosaWorkspaceSave();
+    const project=snapshot?.projects?.find(row=>String(row.id)===String(projectId));
+    const confirmed=findInTree(project?.tasks||[],workId)?.item.workTasks?.find(row=>String(row.id)===String(saved.id));
+    if(confirmed?.updatedAt>saved.updatedAt)return;
+    if(!confirmed || confirmed.updatedAt!==saved.updatedAt ||
+        Object.keys(patch).some(key=>JSON.stringify(confirmed[key])!==JSON.stringify(saved[key]))){
+      throw new Error(saosaWorkspaceSaveDiagnostic() || 'work_edit_not_confirmed');
+    }
+  }catch{
+    window.KarhaUI?.showToast?.('ذخیرهٔ تغییرات «'+saved.title+'» در سرور تأیید نشد. اتصال و اطلاعات کار را بررسی کنید.');
+  }
+}
+
 function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
@@ -279,12 +294,64 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   let milestoneField;
   let purchaseItems;
   let purchaseDocuments;
-  let dismissForm;
+  let dismissForm,formRoot,initialDraft;
+  function readDraft(root){
+    const responsibilities={
+      followUp:root._assigneeIds(),finance:root._financeIds(),
+      workApproval:root._executionApproverIds(),contractApproval:root._contractApproverIds(),
+    };
+    const clearedResponsibilityRoles=Object.keys(responsibilities).filter(role=>
+      !responsibilities[role].length && (initialResponsibilities[role].length || task?.clearedResponsibilityRoles?.includes(role)));
+    const draft = {
+      title:(titleEditor.textContent || '').trim(),
+      type:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? ''),
+      scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
+      scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
+      ...(!saveStandalone?{scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
+        scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value)}:{}),
+      priority:root.querySelector('[name="taskPriority"]').value||'normal',
+      assigneeContactIds:responsibilities.followUp,
+      financeContactIds:responsibilities.finance,
+      assigneeContactId:responsibilities.followUp[0] || '',
+      clearedResponsibilityRoles,
+      activityId:root.querySelector('[name="taskActivity"]')?.dataset.value || '',
+      contractTemplateId:root.querySelector('[name="taskContractTemplate"]')?.dataset.value || '',
+      counterpartyContactId:root.querySelector('[name="taskCounterparty"]')?.dataset.value || '',
+      executionApproverContactIds:responsibilities.workApproval,
+      contractApproverContactIds:responsibilities.contractApproval,
+      contractorContactId:'',
+      weight:Number(root.querySelector('[name="taskWeight"]').dataset.value),
+      amount:Number(root.querySelector('[name="taskAmount"]')?.dataset.value) || 0,
+      predecessorIds:root._taskDependency?.value() || [],
+      dependencies:root._taskDependency?.relations() || [],
+      hasContract:!!root.querySelector('[name="hasContract"]')?.checked,
+      hasProgressReport:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? '')==='پیمانکار'
+        ?Boolean(task?.type==='پیمانکار' && task.hasProgressReport):!!root.querySelector('[name="hasProgressReport"]')?.checked,
+      hasInvoice:!!root.querySelector('[name="hasInvoice"]')?.checked,
+      hasPreInvoice:!!root.querySelector('[name="hasPreInvoice"]')?.checked,
+      hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
+      isRental:!!root.querySelector('[name="isRental"]')?.checked,
+    };
+    if(!subwork)Object.assign(draft,normalizePurchasePayment({...draft,
+      purchaseFinanceApproval:root.querySelector('[name="purchaseFinanceApproval"]')?.value,
+      purchasePaymentRoute:root.querySelector('[name="purchasePaymentRoute"]')?.value,
+      purchaseCustodianId:root.querySelector('[name="purchaseCustodianId"]')?.value,
+    }));
+    if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
+      scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
+    if(draft.type==='خرید' && purchaseItems){
+      draft.purchaseItems=purchaseItems.value();
+      if(purchaseDocuments)Object.assign(draft,purchaseDocuments.value(draft.counterpartyContactId));
+    }
+    return draft;
+  }
+
   const overlay=openWbsSheet({
     title:subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
     historyKey:`wbs-work-task:${projectId}:${task?.id || work.id}`,
     saveLabel:'ذخیره',readOnly,keepParent,onClose:()=>purchaseDocuments?.destroy(),
     body(root,dismiss){
+      formRoot=root;
       dismissForm=dismiss;
       root.classList.add('wbs-compact-task-form');
       if(path)root.append(workPathRow(path));
@@ -742,78 +809,41 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
     },
     onSave(root){
       if(saving)return false;
-      const dependencyCheck = root._taskDependency?.validate();
+      if(purchaseDocuments?.isBusy()){
+        documentRef.defaultView?.KarhaUI?.showToast?.('ابتدا بارگذاری پیش‌فاکتور را کامل کنید');
+        return false;
+      }
+      const draft=readDraft(root);
+      const patch=initialDraft?workFormChanges(initialDraft,draft):draft;
+      const milestoneChanged=Boolean(milestoneField?.changed?.());
+      if(initialDraft && !milestoneChanged && !Object.keys(patch).length)return true;
+      const timing=!initialDraft || milestoneChanged || affectsSchedule(patch);
+      const dependencyCheck = timing && root._taskDependency?.validate();
       if(dependencyCheck && !dependencyCheck.ok){
         documentRef.defaultView?.KarhaUI?.showToast?.(dependencyCheck.code === 'cycle' ? 'وابستگی دوری مجاز نیست' : 'انتخاب پیش‌نیاز تکراری یا نامعتبر است');
         return false;
       }
-      const responsibilities={
-        followUp:root._assigneeIds(),finance:root._financeIds(),
-        workApproval:root._executionApproverIds(),contractApproval:root._contractApproverIds(),
-      };
-      const clearedResponsibilityRoles=Object.keys(responsibilities).filter(role=>
-        !responsibilities[role].length && (initialResponsibilities[role].length || task?.clearedResponsibilityRoles?.includes(role)));
-      const draft = {
-        title:(titleEditor.textContent || '').trim(),
-        type:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? ''),
-        scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
-        scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
-        ...(!saveStandalone?{scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
-          scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value)}:{}),
-        priority:root.querySelector('[name="taskPriority"]').value||'normal',
-        assigneeContactIds:responsibilities.followUp,
-        financeContactIds:responsibilities.finance,
-        assigneeContactId:responsibilities.followUp[0] || '',
-        clearedResponsibilityRoles,
-        activityId:root.querySelector('[name="taskActivity"]')?.dataset.value || '',
-        contractTemplateId:root.querySelector('[name="taskContractTemplate"]')?.dataset.value || '',
-        counterpartyContactId:root.querySelector('[name="taskCounterparty"]')?.dataset.value || '',
-        executionApproverContactIds:responsibilities.workApproval,
-        contractApproverContactIds:responsibilities.contractApproval,
-        contractorContactId:'',
-        weight:Number(root.querySelector('[name="taskWeight"]').dataset.value),
-        amount:Number(root.querySelector('[name="taskAmount"]')?.dataset.value) || 0,
-        predecessorIds:root._taskDependency?.value() || [],
-        dependencies:root._taskDependency?.relations() || [],
-        hasContract:!!root.querySelector('[name="hasContract"]')?.checked,
-        hasProgressReport:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? '')==='پیمانکار'
-          ?Boolean(task?.type==='پیمانکار' && task.hasProgressReport):!!root.querySelector('[name="hasProgressReport"]')?.checked,
-        hasInvoice:!!root.querySelector('[name="hasInvoice"]')?.checked,
-        hasPreInvoice:!!root.querySelector('[name="hasPreInvoice"]')?.checked,
-        hasLaborPayroll:!!root.querySelector('[name="hasLaborPayroll"]')?.checked,
-        isRental:!!root.querySelector('[name="isRental"]')?.checked,
-      };
-      if(!subwork)Object.assign(draft,normalizePurchasePayment({...draft,
-        purchaseFinanceApproval:root.querySelector('[name="purchaseFinanceApproval"]')?.value,
-        purchasePaymentRoute:root.querySelector('[name="purchasePaymentRoute"]')?.value,
-        purchaseCustodianId:root.querySelector('[name="purchaseCustodianId"]')?.value,
-      }));
-      if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
-        scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
-      if(draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
+      if(timing && draft.scheduleMode==='auto' && (!draft.scheduleDuration || !draft.predecessorIds.length || (!subwork && (!draft.scheduleStart || !draft.scheduleEnd)))){
         root.querySelector('.wbs-sheet-hint')?.scrollIntoView?.({block:'nearest'});
         return false;
       }
-      if(draft.type==='خرید' && purchaseItems){
-        const result=validatePurchaseItems(purchaseItems.value());
-        if(!result.ok){
-          purchaseItems.focus(result.index);
+      if(draft.type==='خرید' && purchaseItems && ('purchaseItems' in patch || 'type' in patch)){
+        const items=validatePurchaseItems(draft.purchaseItems);
+        if(!items.ok){
+          purchaseItems.focus(items.index);
           documentRef.defaultView?.KarhaUI?.showToast?.('برای هر قلم، نام، مقدار بیشتر از صفر و واحد را وارد کنید');
           return false;
         }
-        draft.purchaseItems=result.items;
-        if(purchaseDocuments?.isBusy()){
-          documentRef.defaultView?.KarhaUI?.showToast?.('ابتدا بارگذاری پیش‌فاکتور را کامل کنید');
-          return false;
-        }
-        if(purchaseDocuments)Object.assign(draft,purchaseDocuments.value(draft.counterpartyContactId));
+        patch.purchaseItems=items.items;
       }
       const result = saveStandalone ? saveStandalone(draft) : editing
-        ? workTaskApi.update(projectId, work.id, task.id, draft, Date.now, {fromForm:true})
+        ? workTaskApi.update(projectId, work.id, task.id, patch, Date.now, {fromForm:true,forceSchedule:timing})
         : workTaskApi.create(projectId, work.id, draft);
       if(!result.ok){
         documentRef.defaultView?.KarhaUI?.showToast?.(result.code === 'dates'
           ? 'تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد'
+          : result.code === 'persist' ? 'ذخیره انجام نشد. فضای ذخیره‌سازی دستگاه را بررسی کنید و دوباره تلاش کنید.'
+          : result.code === 'amount' ? 'مبلغ معتبر وارد کنید'
           : result.code === 'automatic_schedule' ? 'برای زمان‌بندی خودکار، پیش‌نیاز تاریخ‌دار و مدت معتبر لازم است'
           : result.code === 'contract_locked' ? 'برای برداشتن تیک قرارداد، ابتدا خود قرارداد را حذف کنید'
           : result.code === 'purchase_quote_approver' ? 'مسئول تأیید پیش‌فاکتور را مشخص کنید'
@@ -825,7 +855,16 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           : 'اطلاعات کار را کامل و معتبر وارد کنید');
         return false;
       }
-      if(!saveStandalone)milestoneField?.save(projectId,result.task.id);
+      if(!saveStandalone && (!editing || milestoneChanged))milestoneField?.save(projectId,result.task.id);
+      if(result.partial){
+        // The repository has persisted the local edit. Let the sheet dismiss before
+        // rendering and confirming the queued workspace snapshot.
+        setTimeout(()=>{
+          if(isSaosaHost())void confirmDetailSave(projectId,work.id,result.task,patch);
+          onChanged?.();
+        },0);
+        return true;
+      }
       if(editing && !saveStandalone && isSaosaHost()){
         saving=true;
         const button=overlay.querySelector('.wbs-sheet-save');
@@ -862,6 +901,8 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
   });
   overlay.classList.add('wbs-task-form-overlay');
   titleEditor=documentRef.createElement('span');titleEditor.className='wbs-stage-edit-title';titleEditor.contentEditable=readOnly?'false':'true';titleEditor.setAttribute('role','textbox');titleEditor.setAttribute('aria-label',subwork?'عنوان زیرکار':'عنوان کار');titleEditor.textContent=task?.title || '';titleEditor.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});overlay.querySelector('.sheet-caption').append(' ',titleEditor);
+  // Compare rendered values, including defaults and projected dates, not the raw record.
+  if(editing && !saveStandalone && !readOnly)initialDraft=structuredClone(readDraft(formRoot));
 }
 
 export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalone,existing=null}){
