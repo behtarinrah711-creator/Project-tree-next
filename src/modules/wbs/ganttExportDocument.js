@@ -3,7 +3,7 @@ import { actualProgress, effectiveDependencyLinks, PROJECT_FINISH_MILESTONE_ID, 
 import { buildBuckets } from '../../domain/wbs/costline.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { formatJalaliDisplay } from '../../ui/jalali.js';
-import { ganttPaperMargin, paperDimensions } from './ganttPdfDownload.js';
+import { ganttPaperMargin, paperDimensions, isGanttRoll } from './ganttPdfDownload.js';
 import { formatTimelineDate } from './timelineDetailsFormatting.js';
 import { allocateDependencyLane, dependencyGeometry, dependencyPath } from './timelineDependencies.js';
 
@@ -21,12 +21,12 @@ const titleGap = 4;
 const metadataGap = 6;
 const gridBorder = 2;
 
-function rowsPerSheet({paper,orientation,showTitle}){
+function rowsPerSheet({paper,orientation,showTitle},legendHeight){
   const [,height]=paperDimensions(paper,orientation);
   const printableHeight=(height-2*ganttPaperMargin)*96/25.4;
-  const headerHeight=metadataHeight+metadataGap+axisHeight+gridBorder+
+  const headerHeight=legendHeight+metadataHeight+metadataGap+axisHeight+gridBorder+
     (showTitle?titleHeight+titleGap:0);
-  return Math.floor((printableHeight-headerHeight)/rowHeight);
+  return Math.max(1,Math.floor((printableHeight-headerHeight)/rowHeight));
 }
 
 export const ganttPrintStyles = `.gantt-print{width:100%}
@@ -34,6 +34,9 @@ export const ganttPrintStyles = `.gantt-print{width:100%}
 .gantt-print+.gantt-print{break-before:page}
 .gantt-print h1{margin:0 0 ${titleGap}px;font-size:18px;line-height:${titleHeight}px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .gantt-print p{margin:0 0 ${metadataGap}px;line-height:${metadataHeight}px}
+.gantt-print-legend{display:flex;flex-wrap:wrap;direction:rtl;justify-content:flex-start;align-items:center;font-size:12px}
+.gantt-print-legend span{display:flex;align-items:center;min-height:24px;padding-left:16px;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
+.gantt-print-legend i{display:block;width:12px;height:12px;flex:none;margin-left:5px;border:1px solid #495568}
 .gantt-print-grid{display:flex;direction:rtl;border:1px solid #9aa7b1}
 .gantt-print-names{width:min(38%,var(--gantt-label-width,28%))}
 .gantt-print-labels{flex:none;box-sizing:border-box;border-inline-end:1px solid #9aa7b1;min-width:0}
@@ -56,7 +59,15 @@ export const ganttPrintStyles = `.gantt-print{width:100%}
 
 export function ganttExportAxis(start,end,scale){
   if(!Number.isFinite(start) || !Number.isFinite(end) || end<start)return [];
-  const buckets=buildBuckets({rangeId:scale,works:[{start:scheduleDate(start),end:scheduleDate(end)}]});
+  const buckets=[];
+  // The shared monthly builder returns up to 120 months per call.
+  for(let cursor=start;cursor<=end;){
+    const batch=buildBuckets({rangeId:scale,works:[{start:scheduleDate(cursor),end:scheduleDate(end)}]});
+    const last=batch.at(-1)?.endDay;
+    if(!Number.isFinite(last)||last<cursor)break;
+    for(const bucket of batch)buckets.push(bucket);
+    cursor=last+1;
+  }
   return buckets.map(bucket=>({...bucket,startDay:Math.max(start,bucket.startDay),endDay:Math.min(end,bucket.endDay)}));
 }
 
@@ -71,10 +82,12 @@ export function ganttExportRows(entries,start,end){
 export function validateGanttExport(entries,settings){
   const {start,end,scale}=settings;
   if(!Number.isFinite(start) || !Number.isFinite(end) || start>end)return 'بازهٔ تاریخ نمودار را مشخص کنید';
+  if(settings.paper==='custom' && (!Number.isFinite(settings.rollWidth)||settings.rollWidth<21||settings.rollWidth>150))
+    return 'عرض رول را بین ۲۱ و ۱۵۰ سانتی‌متر وارد کنید';
   const orientation=settings.orientation==='portrait'?'portrait':'landscape';
   const limit=bucketLimits[orientation][settings.paper==='A4'?'A4':'A3'];
-  const minDays={week:7,week2:14,month:31}[scale] || 7;
-  if(end-start+1>limit*minDays || ganttExportAxis(start,end,scale).length>limit)
+  const minDays={day:1,week:7,week2:14,month:31}[scale] || 7;
+  if(!isGanttRoll(settings.paper) && (end-start+1>limit*minDays || ganttExportAxis(start,end,scale).length>limit))
     return 'برای خوانایی نمودار، بازهٔ تاریخ را کوتاه‌تر یا مقیاس زمانی را درشت‌تر کنید';
   const rows=ganttExportRows(entries,start,end);
   if(!rows.some(entry=>entry.range))return 'در بازهٔ انتخاب‌شده کاری با تاریخ وجود ندارد';
@@ -112,17 +125,55 @@ function lightTint(hex){
   return hex.replace(/[\da-f]{2}/gi,pair=>Math.round(204+parseInt(pair,16)*.2).toString(16));
 }
 
+function colorLegend(project,rows,settings,width){
+  if(!settings.colorful || settings.showLegend===false)return {html:'',height:0};
+  const names=new Map((project.tasks||[]).map(item=>[String(item.id),item.text]));
+  const branches=new Map();
+  for(const entry of rows){
+    if(!entry.range || entry.kind==='milestone')continue;
+    const id=String(entry.rootId??entry.item.id);
+    const color=stageGanttColor(entry.branchColor);
+    if(color && !branches.has(id))branches.set(id,{color,name:names.get(id)||entry.item.text});
+  }
+  if(!branches.size)return {html:'',height:0};
+  const items=Array.from(branches.values(),({color,name})=>
+    `<span><i style="background-color:${color}"></i>${escape(name)}</span>`).join('');
+  const html=`<div class="gantt-print-legend">${items}</div>`;
+  if(isGanttRoll(settings.paper))return {html,height:0};
+  const available=(width-2*ganttPaperMargin)*96/25.4;
+  let lines=1,used=0;
+  for(const {name} of branches.values()){
+    const size=36+String(name).length*8;
+    if(used && used+size>available){lines++;used=0;}
+    used+=size;
+  }
+  return {html,height:lines*24};
+}
+
 export function ganttExportDocument({project,entries,analysis},settings){
   const {start,end,scale,title,showTitle,showDates,showProgress,showDependencies,showFloat}=settings;
-  const rowsPerPage=rowsPerSheet(settings);
   const rows=ganttExportRows(entries,start,end);
+  const roll=isGanttRoll(settings.paper);
+  const [width]=paperDimensions(settings.paper,settings.orientation,settings.rollWidth);
+  const legend=colorLegend(project,rows,settings,width);
+  const rowsPerPage=roll?Math.max(1,rows.length):rowsPerSheet(settings,legend.height);
   const axis=ganttExportAxis(start,end,scale);
   const distance=day=>chartWidth*(Math.max(start,Math.min(end+1,day))-start)/(end-start+1);
   const x=day=>chartWidth-distance(day);
   const percent=value=>value/chartWidth*100;
   const links=showDependencies?dependencyLinks(project,analysis):[];
   const pages=Math.ceil(rows.length/rowsPerPage);
-  const axisHtml=axis.map(bucket=>`<span style="right:${percent(distance(bucket.startDay))}%;width:${percent(distance(bucket.endDay+1)-distance(bucket.startDay))}%">${escape(toPersianDigits(scheduleDate(bucket.startDay)))}</span>`).join('');
+  // Thin labels only. Dates, progress and dependencies use the full time range.
+  const available=(width-2*ganttPaperMargin)*96/25.4*.62-(showFloat?50:0)-2;
+  const stride=roll?Math.max(1,Math.ceil(axis.length*80/available)):1;
+  const ticks=axis.filter((_,i)=>i%stride===0);
+  if(roll && ticks.length>1 && distance(ticks[1].startDay)*available/chartWidth<68)ticks.splice(1,1);
+  const axisHtml=ticks.map((bucket,i)=>{
+    const next=ticks[i+1]?.startDay??end+1;
+    const span=percent(distance(next)-distance(bucket.startDay));
+    if(roll && span*available/100<68 && i>0)return '';
+    return `<span style="right:${percent(distance(bucket.startDay))}%;width:${span}%">${escape(toPersianDigits(scheduleDate(bucket.startDay)))}</span>`;
+  }).join('');
   return Array.from({length:pages},(_,page)=>{
     const visible=rows.slice(page*rowsPerPage,(page+1)*rowsPerPage);
     const height=visible.length*rowHeight;
@@ -134,7 +185,7 @@ export function ganttExportDocument({project,entries,analysis},settings){
       const value=analysis.rows.get(String(entry.item.id))?.totalFloat;
       return `<div>${Number.isFinite(value)?number.format(value)+' روز':'—'}</div>`;
     }).join('')}</div>`:'';
-    const grid=axis.map(bucket=>`<path d="M ${x(bucket.startDay)} 0 V ${height}"/>`).join('')+
+    const grid=(roll && axis.length>available/5?ticks:axis).map(bucket=>`<path d="M ${x(bucket.startDay)} 0 V ${height}"/>`).join('')+
       visible.map((_,index)=>`<path d="M 0 ${(index+1)*rowHeight} H ${chartWidth}"/>`).join('');
     const plotRows=visible.map((entry,index)=>{
       const top=index*rowHeight;
@@ -200,6 +251,7 @@ export function ganttExportDocument({project,entries,analysis},settings){
     return `<section class="gantt-print" dir="rtl">
       ${showTitle?`<h1>${escape(title)}</h1>`:''}
       <p>${showDates?`${date(start)} تا ${date(end)} · `:''}صفحه ${number.format(page+1)} از ${number.format(pages)}</p>
+      ${legend.html}
       <div class="gantt-print-grid">
         <div class="gantt-print-labels gantt-print-names"><div>مرحله و کار</div>${labels}</div>${floatColumn}
         <div class="gantt-print-chart"><div class="gantt-print-axis">${axisHtml}</div><div class="gantt-print-chart-body">
