@@ -1,0 +1,30 @@
+dialog.saosa-flow{
+  position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100dvh;
+  margin:0;padding:0;border:0;box-sizing:border-box;color:#162c40;background:white;
+  font:13px IRANSansX,Tahoma,sans-serif;overscroll-behavior:contain
+}
+.saosa-flow .sf-body{display:flex;flex-direction:column;height:100%;box-sizing:border-box;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.saosa-flow [aria-busy=true]{pointer-events:none}
+.saosa-flow :is(.sf-tools,.sf-actions,.sf-rel>div){display:flex;align-items:center;gap:6px;padding:7px 10px;flex-wrap:wrap}
+.saosa-flow .sf-tools:first-child{background:#f6f2eb}
+.saosa-flow .sf-tools strong{margin-left:auto;font-size:16px}
+.saosa-flow output{display:block;color:#154767;background:#edf5fa;font-size:12px;padding:7px 12px;max-height:54px;overflow:auto}
+.saosa-flow button{border:1px solid #d5dee5;border-radius:9px;min-height:40px;min-width:36px;font:inherit;color:inherit;padding:5px 9px;background:white;touch-action:manipulation}
+.saosa-flow button:disabled{opacity:.42}
+.saosa-flow .sf-actions{border-top:1px solid #d5dee5}
+.saosa-flow .sf-actions button{flex:1}
+.saosa-flow .sf-apply,.saosa-flow [aria-pressed=true]{color:white;background:#12675e;border-color:#12675e}
+.saosa-flow .sf-map{flex:1;min-height:0;background:#f5f8fb;touch-action:none}
+.saosa-flow .sf-rel{max-height:48dvh;overflow:auto}
+.saosa-flow .sf-rel>div{justify-content:center}
+.saosa-flow .react-flow__node-task{width:218px;background:white;color:#19354b;border:1px solid #93aec3;box-shadow:0 3px 9px #132f4810;border-radius:14px}
+.saosa-flow .react-flow__node-task.selected{outline:3px solid #008579}
+.saosa-flow article{padding:10px 20px;text-align:right}
+.saosa-flow article>div{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:8px;margin-top:8px}
+.saosa-flow article :is(strong,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:23px}
+.saosa-flow article small{color:#60748a}
+.saosa-flow progress{accent-color:#13817a;width:125px;height:9px}
+.saosa-flow .react-flow__handle{width:22px;height:22px;background:#156d62;border:3px solid white;box-shadow:0 0 0 1px #156d62}
+.saosa-flow .react-flow__handle.target{background:#345da7;box-shadow:0 0 0 1px #345da7}
+.saosa-flow .react-flow__edge-path{stroke:#577c9c;stroke-width:2}
+.saosa-flow .react-flow__edge-text{font-size:13px}

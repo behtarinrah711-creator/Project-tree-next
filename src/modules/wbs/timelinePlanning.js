@@ -226,6 +226,18 @@ export function mountTimelinePlanning({toolbar,gantt,projectId,entries,mode,setM
     });
     visual.className='vp-launch';
     actions.append(visual);
+    const react=control('ری اکت',async()=>{
+      react.disabled=true;
+      try{
+        const {openReactGantt}=await import('./reactGantt.js');
+        if(react.isConnected)await openReactGantt(projectId,onSaved);
+      }catch(error){
+        console.error(error);
+        window.KarhaUI?.showToast?.('ری اکت بارگذاری نشد. دوباره تلاش کنید.');
+      }finally{react.disabled=false;}
+    });
+    react.className='vp-launch';
+    actions.append(react);
   }
   if(mode !== 'chain') return;
   const rows = [...gantt.querySelectorAll('.wbs-gantt-name')];
