@@ -160,6 +160,7 @@ export function workMilestoneField(project,workId,activityId,createOption){
   paint();
   return {
     row:fieldRow('نقطهٔ عطف',controls),
+    changed:()=>selected.size!==initial.length || initial.some(id=>!selected.has(id)),
     save(projectId,id){
       const fresh=milestoneStageForWork(projectRepository.find(projectId),workId);
       if(!fresh)return;

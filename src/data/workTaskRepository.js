@@ -35,7 +35,39 @@ export class WorkTaskRepository{
   }
 
   get(projectId, workId, taskId){
-    return this.list(projectId, workId).find(task => String(task.id) === String(taskId)) || null;
+    const work=this.work(projectId,workId);
+    const task=work?.workTasks?.find(row=>row && !row.trashed && String(row.id)===String(taskId));
+    return task ? normalizeWorkTask(task,workId) : null;
+  }
+
+  // Only for validated form fields with no scheduling impact.
+  editDetails(projectId,workId,edit,adjustFunding){
+    return this.projectRepository.updateProject(projectId,project=>{
+      let edited;
+      function replace(nodes){
+        for(let i=0;i<(nodes?.length||0);i++){
+          const node=nodes[i];
+          if(!node || node.trashed)continue;
+          let replacement;
+          if(String(node.id)===String(workId)){
+            edited=edit(node);
+            replacement=edited;
+          }else{
+            const subtasks=replace(node.subtasks);
+            if(!subtasks)continue;
+            replacement={...node,subtasks};
+          }
+          const copy=nodes.slice();
+          copy[i]=replacement;
+          return copy;
+        }
+        return null;
+      }
+      const tasks=replace(project.tasks);
+      if(!tasks)return null;
+      const next={...project,tasks};
+      return adjustFunding ? adjustFunding(next,edited) : next;
+    },{reschedule:false});
   }
 
   mutate(projectId, workId, updater){

@@ -72,7 +72,7 @@ export class ProjectRepository{
    * Persist only the projects collection while preserving every other
    * top-level field already stored under the primary legacy key.
    */
-  saveProjectsList(projects){
+  saveProjectsList(projects,{requireLocal=false}={}){
     if(!Array.isArray(projects)) throw new TypeError('projects must be an array');
 
     const store = this.runtimeStore();
@@ -84,7 +84,7 @@ export class ProjectRepository{
         const snapshot = store.getSnapshot?.();
         if(snapshot) snapshot.projects = projects;
       }
-      store.persistLocal?.();
+      if(store.persistLocal?.()===false && requireLocal)return null;
       return canonical;
     }
 
@@ -115,7 +115,7 @@ export class ProjectRepository{
     return projects;
   }
 
-  updateProject(projectId, updater){
+  updateProject(projectId, updater, {reschedule=true}={}){
     const projects = this.getProjectsList();
     const index = projects.findIndex(project =>
       String(project.id) === String(projectId) ||
@@ -127,9 +127,12 @@ export class ProjectRepository{
     const next = typeof updater === 'function' ? updater(current) : updater;
     if(!next) return null;
 
-    const saved=next.tasks!==current.tasks?rescheduleAutomaticTasks(next):next;
+    const saved=reschedule && next.tasks!==current.tasks?rescheduleAutomaticTasks(next):next;
     projects[index] = saved;
-    this.saveProjectsList(projects);
+    if(!this.saveProjectsList(projects,{requireLocal:!reschedule}) && !reschedule){
+      projects[index]=current;
+      return null;
+    }
     return saved;
   }
 }

@@ -12,7 +12,7 @@ import { FOLLOW_UP_WORK_TYPE, ODD_JOB_TYPES, WORK_TYPES } from './normalize.js';
 import { TASK_PRIORITIES, activeWorkTasks, executionApproverIds, inheritSubworkFields, normalizeWorkTask, workTaskProgress } from './workTaskModel.js';
 import { validatePredecessors } from './scheduling.js';
 import { projectRepository } from '../../data/projectRepository.js';
-import { cardFundingKey, placeCardFunding } from './fundingReceipts.js';
+import { cardFundingKey, placeCardFunding, refreshTaskFunding } from './fundingReceipts.js';
 import { activityRepository } from '../../data/activityRepository.js';
 import { linkedWorkTaskContract, syncContractFromWorkTask } from './workTaskContractSync.js';
 
@@ -28,7 +28,8 @@ function validDateRange(start, end){
   return /^\d{4}\/\d{2}\/\d{2}$/.test(start) && /^\d{4}\/\d{2}\/\d{2}$/.test(end) && end >= start;
 }
 
-function validate(projectId, workId, input, previous){
+function validate(projectId, workId, input, previous, fields=null){
+  const check=(...keys)=>!fields || keys.some(key=>fields.has(key));
   const title = String(input?.title || '').trim();
   const weight = Number(input?.weight);
   const assigneeContactId = String(input?.assigneeContactId || '');
@@ -38,32 +39,35 @@ function validate(projectId, workId, input, previous){
   const approvalContactId=executionApproverContactIds[0]||'';
   const activityId = input.type === FOLLOW_UP_WORK_TYPE ? '' : String(input?.activityId || '');
   const contractTemplateId=String(input?.contractTemplateId || '');
-  if(input.hasContract && contractTemplateId && !(projectRepository.find(projectId)?.contractTemplates || []).some(t=>!t.trashed && String(t.id)===contractTemplateId)) return {ok:false,code:'contract_template'};
+  if(check('hasContract','contractTemplateId') && input.hasContract && contractTemplateId && !(projectRepository.find(projectId)?.contractTemplates || []).some(t=>!t.trashed && String(t.id)===contractTemplateId)) return {ok:false,code:'contract_template'};
   const contractApproverContactIds=[...new Set((Array.isArray(input?.contractApproverContactIds)?input.contractApproverContactIds:[]).map(String).filter(Boolean))];
-  if(input.hasContract && contractApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;}))return {ok:false,code:'approver'};
-  if(!title) return { ok:false, code:'title' };
-  if(!input.isSubwork && input?.type !== '' && !WORK_TYPES.includes(input?.type)) return { ok:false, code:'type' };
-  if(!TASK_PRIORITIES.includes(input?.priority)) return { ok:false, code:'priority' };
-  if(!Number.isFinite(weight) || weight <= 0) return { ok:false, code:'weight' };
-  for(const ids of [input.assigneeContactIds,input.financeContactIds]){
+  if(check('hasContract','contractApproverContactIds') && input.hasContract && contractApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;}))return {ok:false,code:'approver'};
+  if(check('title') && !title) return { ok:false, code:'title' };
+  if(check('type') && !input.isSubwork && input?.type !== '' && !WORK_TYPES.includes(input?.type)) return { ok:false, code:'type' };
+  if(check('priority') && !TASK_PRIORITIES.includes(input?.priority)) return { ok:false, code:'priority' };
+  if(check('weight') && (!Number.isFinite(weight) || weight <= 0)) return { ok:false, code:'weight' };
+  for(const key of ['assigneeContactIds','financeContactIds']){
+    if(!check(key))continue;
+    const ids=input[key];
     if(ids!==undefined && (!Array.isArray(ids) || ids.some(id=>{
       const contact=contactRepository.get(projectId,id);
       return !contact || contact.trashed;
     })))return {ok:false,code:'assignee'};
   }
-  if(assigneeContactId && !contactRepository.get(projectId, assigneeContactId)) return { ok:false, code:'assignee' };
-  if(counterpartyContactId && !contactRepository.get(projectId, counterpartyContactId)) return { ok:false, code:'counterparty' };
-  if(contractorContactId && !contactRepository.get(projectId, contractorContactId)) return { ok:false, code:'contractor' };
-  if(executionApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;})) return { ok:false, code:'approver' };
-  if(activityId && !activityRepository.get(projectId, activityId)) return { ok:false, code:'activity' };
-  if(input.scheduleMode==='auto' && (!Number.isInteger(input.scheduleDuration)||input.scheduleDuration<1
+  if(check('assigneeContactId') && assigneeContactId && !contactRepository.get(projectId, assigneeContactId)) return { ok:false, code:'assignee' };
+  if(check('counterpartyContactId') && counterpartyContactId && !contactRepository.get(projectId, counterpartyContactId)) return { ok:false, code:'counterparty' };
+  if(check('contractorContactId') && contractorContactId && !contactRepository.get(projectId, contractorContactId)) return { ok:false, code:'contractor' };
+  if(check('executionApproverContactIds') && executionApproverContactIds.some(id=>{const contact=contactRepository.get(projectId,id);return !contact || contact.trashed;})) return { ok:false, code:'approver' };
+  if(check('activityId') && activityId && !activityRepository.get(projectId, activityId)) return { ok:false, code:'activity' };
+  if(!fields && input.scheduleMode==='auto' && (!Number.isInteger(input.scheduleDuration)||input.scheduleDuration<1
     || (!input.isSubwork && (!input.scheduleStart || !input.scheduleEnd)) || !input.predecessorIds?.length))return {ok:false,code:'automatic_schedule'};
-  if(!validDateRange(input.scheduleStart || '', input.scheduleEnd || '')) return { ok:false, code:'dates' };
-  if(workId && !workTaskRepository.work(projectId, workId)) return { ok:false, code:'work' };
-  const purchaseItems=input.type==='خرید' && input.purchaseItems!==undefined
+  if(!fields && !validDateRange(input.scheduleStart || '', input.scheduleEnd || '')) return { ok:false, code:'dates' };
+  if(!fields && workId && !workTaskRepository.work(projectId, workId)) return { ok:false, code:'work' };
+  const purchaseChanged=check('type','purchaseItems','purchaseQuote','purchaseOrder','counterpartyContactId','hasPreInvoice','executionApproverContactIds');
+  const purchaseItems=purchaseChanged && input.type==='خرید' && input.purchaseItems!==undefined
     ? validatePurchaseItems(input.purchaseItems) : null;
   if(purchaseItems && !purchaseItems.ok)return {ok:false,code:'purchase_items'};
-  if(input.type==='خرید'){
+  if(purchaseChanged && input.type==='خرید'){
     const code=validatePurchaseOrder(input,projectId,input.id);
     if(code)return {ok:false,code};
     if(input.hasPreInvoice && input.purchaseQuote && !executionApproverContactIds.length)return {ok:false,code:'purchase_quote_approver'};
@@ -167,6 +171,24 @@ export function deleteStandaloneWork(projectId,id,clock=Date.now){
   return {ok:true};
 }
 
+const detailKeys=new Set([
+  'title','type','priority','weight','amount','assigneeContactId','assigneeContactIds',
+  'financeContactIds','executionApproverContactIds','contractApproverContactIds','clearedResponsibilityRoles',
+  'activityId','contractTemplateId','counterpartyContactId','contractorContactId','hasContract',
+  'hasProgressReport','hasInvoice','hasPreInvoice','hasLaborPayroll','isRental','purchaseFinanceApproval',
+  'purchasePaymentRoute','purchaseCustodianId','purchaseItems','purchaseQuote','purchaseOrder',
+]);
+
+export function workFormChanges(initial,draft){
+  return Object.fromEntries(Object.entries(draft).filter(([key,value])=>
+    JSON.stringify(initial[key])!==JSON.stringify(value)));
+}
+
+export function affectsSchedule(patch){
+  // Unknown fields use the fully validated path by default.
+  return Object.keys(patch).some(key=>!detailKeys.has(key));
+}
+
 export const workTaskApi = {
   list:(projectId, workId) => workTaskRepository.list(projectId, workId),
   get:(projectId, workId, taskId) => workTaskRepository.get(projectId, workId, taskId),
@@ -200,9 +222,14 @@ export const workTaskApi = {
     syncWorkCompletion(projectId, workId); publish(projectId);
     return { ok:true, task:saved };
   },
-  update(projectId, workId, taskId, patch, clock = Date.now, {fromForm=false}={}){
+  update(projectId, workId, taskId, patch, clock = Date.now, {fromForm=false,forceSchedule=false}={}){
     const current = workTaskRepository.get(projectId, workId, taskId);
     if(!current) return { ok:false, code:'not_found' };
+    const partial=fromForm && !forceSchedule && !affectsSchedule(patch);
+    const fields=partial?new Set(Object.keys(patch)):null;
+    const changed=(...keys)=>!partial || keys.some(key=>fields.has(key));
+    if(partial && !fields.size)return {ok:true,task:current,unchanged:true};
+    if(partial && changed('amount') && (!Number.isFinite(patch.amount)||patch.amount<0))return {ok:false,code:'amount'};
     const updated=patch.updatedSchedule;
     if(updated && ([updated.duration,updated.remainingDuration].some(value=>
       value!==undefined && (!Number.isInteger(value)||value<1||value>99999)) ||
@@ -210,7 +237,9 @@ export const workTaskApi = {
     if(current.completionState==='pending_approval' && Array.isArray(patch.executionApproverContactIds)
       && JSON.stringify(executionApproverIds(current))!==JSON.stringify(executionApproverIds(patch)))
       return {ok:false,code:'approver'};
-    const linkedContract=linkedWorkTaskContract(projectId,workId,taskId);
+    const contractChange=changed('hasContract','contractTemplateId','contractApproverContactIds',
+      'counterpartyContactId','activityId','title','financeContactIds','type');
+    const linkedContract=contractChange?linkedWorkTaskContract(projectId,workId,taskId):null;
     const currentTemplateId=String(current.contractTemplateId || linkedContract?.templateId || '');
     const work=workTaskRepository.work(projectId,workId);
     const parent=current.parentTaskId?activeWorkTasks(work).find(task=>String(task.id)===String(current.parentTaskId)):work;
@@ -221,10 +250,47 @@ export const workTaskApi = {
     if(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft') && String(next.contractTemplateId || '')!==currentTemplateId) return {ok:false,code:'contract_locked'};
     if(linkedContract && ['pending','approved'].includes(linkedContract.approvalStatus) &&
       JSON.stringify([...(next.contractApproverContactIds || [])].map(String).sort())!==JSON.stringify([...(current.contractApproverContactIds || [])].map(String).sort()))return {ok:false,code:'contract_locked'};
-    const dependencyCheck = validatePredecessors(projectRepository.find(projectId)?.tasks || [], taskId, next.predecessorIds || []);
-    if(!dependencyCheck.ok) return dependencyCheck;
-    const checked = validate(projectId, workId, next,current);
+    if(!partial){
+      const dependencyCheck = validatePredecessors(projectRepository.find(projectId)?.tasks || [], taskId, next.predecessorIds || []);
+      if(!dependencyCheck.ok) return dependencyCheck;
+    }
+    const checked = validate(projectId, workId, next,current,fields);
     if(!checked.ok) return checked;
+    if(partial){
+      if(changed('activityId','type'))['activityId','activityIds','activities'].forEach(key=>fields.add(key));
+      if(changed('executionApproverContactIds'))['approvalContactId','requiresManagementApproval'].forEach(key=>fields.add(key));
+      if(changed('hasContract'))fields.add('contractTemplateId');
+      if(changed('type'))fields.add('amount');
+      const normalized=normalizeWorkTask(checked.value,workId);
+      const delta=Object.fromEntries([...fields].map(key=>[key,normalized[key]]));
+      const at=Math.max(clock(),(Number(current.updatedAt)||0)+1);
+      const project=projectRepository.find(projectId);
+      const event=workFormHistoryEntry(project,current,delta,typeof window==='undefined'?null:currentExecutionActor(project),at);
+      const edited={...current,...delta,updatedAt:at,
+        ...(event?{formHistory:[...(current.formHistory||[]),event]}:{})};
+      const inherit=changed('type','assigneeContactId','assigneeContactIds','counterpartyContactId',
+        'contractorContactId','activityId','executionApproverContactIds');
+      const financial=edited.amount!==current.amount;
+      const saved=workTaskRepository.editDetails(projectId,workId,node=>{
+        const workTasks=node.workTasks.map(row=>{
+          if(String(row?.id)===String(taskId))return {...row,...delta,updatedAt:at,
+            ...(event?{formHistory:edited.formHistory}:{})};
+          return inherit && row?.parentTaskId===current.id ? inheritSubworkFields(row,edited) : row;
+        });
+        const updatedWork={...node,workTasks};
+        if(changed('weight')){
+          const progress=workTaskProgress(updatedWork);
+          Object.assign(updatedWork,{progress,done:progress===100,
+            status:progress===100?'completed':progress>0?'in_progress':'not_started',
+            completedAt:progress===100?(node.completedAt||at):null});
+        }
+        return updatedWork;
+      },financial?(row,node)=>refreshTaskFunding(row,node,taskId):null);
+      if(!saved)return {ok:false,code:'persist'};
+      if(contractChange && (linkedContract || edited.hasContract))syncContractFromWorkTask(projectId,workId,edited,clock);
+      publish(projectId);
+      return {ok:true,task:edited,partial:true};
+    }
     const beforeKey = cardFundingKey(projectRepository.find(projectId), taskId);
     const at=clock();
     const project=projectRepository.find(projectId);
