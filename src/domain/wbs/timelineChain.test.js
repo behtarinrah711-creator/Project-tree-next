@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewTimelineChain, reorderTimelineChain, saveTimelineChain, timelineChainGroups } from './timelineChain.js';
+import { previewTimelineChain, reorderTimelineChain, timelineChainGroups } from './timelineChain.js';
+
+import { canWritePlanning, planningAccessLevel } from '../../modules/roleManagement/planningAccess.js';
 
 const drafts = ['a','b','c'].map((id,index) => ({id,duration:2,...(index ? {relation:'FS'} : {})}));
 const start = '1405/09/14';
@@ -29,12 +31,13 @@ test('rejects a cycle or a conflicting dated manual successor', () => {
     [drafts[0],{id:'b',duration:2},drafts[2]],start).error);
 });
 
-test('bulk save requires write access to the timeline even with tree edit access', t => {
+test('Gantt editing requires timeline write access even with tree edit access', t => {
   globalThis.window = {KarhaSaosaWorkspaceAccess:{unavailable:{role:'invite',permissions:{modules:{
     'planning:timeline':'view','planning:tree':'create',
   }}}}};
   t.after(() => { delete globalThis.window; });
-  assert.match(saveTimelineChain('unavailable',drafts,start).error,/دسترسی/);
+  assert.equal(canWritePlanning(planningAccessLevel('unavailable','timeline')),false);
+  assert.equal(canWritePlanning(planningAccessLevel('unavailable','tree')),true);
 });
 
 test('preserves an existing SS link and starts after the last row, even when another work finishes later', () => {

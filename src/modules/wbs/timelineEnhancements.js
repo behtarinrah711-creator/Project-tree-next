@@ -380,7 +380,8 @@ function paintScaleGeometry(gantt, entries, documentRef, project, baselineDay = 
   const lines = [...gantt.querySelectorAll('.wbs-gantt-line')];
   const names=[...gantt.querySelectorAll('.wbs-gantt-name')];
   const signature = scaleSignature(entries, domain, scale, lines);
-  const closed=closedProjectDates(project,domain.start,domain.endExclusive);
+  const closed=closedProjectDates(project,domain.start,domain.endExclusive)
+    .filter(day=>new Date(day*86400000).getUTCDay()!==5);
   const dayWidth=canvasWidth/(domain.endExclusive-domain.start);
   const closedPath=closed.map(day=>`M${(day-domain.start)*dayWidth} 0h${dayWidth}v1h${-dayWidth}z`).join(' ');
   const closedSignature=closed.join(',');

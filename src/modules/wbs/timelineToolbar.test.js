@@ -1,13 +1,18 @@
+import {ganttConfig,ganttLevelOptions,ganttLevelState,isGanttLevelVisible} from './timelineViewOptions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {previewTimelineChain,saveTimelineOrder,canChainTask} from '../../domain/wbs/timelineChain.js';
 import {validatePredecessors,requiredScheduleStart} from '../../domain/wbs/scheduling.js';
 
-test('Gantt toolbar keeps the original ordering and linking actions only',()=>{
-  const src=readFileSync(new URL('./timelinePlanning.js',import.meta.url),'utf8');
+test('Gantt exposes only chronological ordering and keeps comparison in the menu',()=>{
+  const src=['timelinePlanning','viewToolbar','homeView'].map(name=>
+    readFileSync(new URL('./'+name+'.js',import.meta.url),'utf8')).join('\n');
   assert.match(src,/چیدن ترتیب/);
-  assert.match(src,/اتصال کارها/);
+  assert.doesNotMatch(src,/اتصال کارها|mountTimelinePlanning|ganttOrderMode|wbs-gantt-baseline-compare/);
+  assert.match(src,/مقایسه با برنامهٔ مصوب/);
+  assert.match(src,/if\(editable\)\{[^}]*?const setMode/);
+  assert.match(src,/content\.toggleOrder/);
   assert.doesNotMatch(src,/چیدمان گرافیکی|ری اکت|visualPlanner|reactGantt/);
 });
 
@@ -31,4 +36,14 @@ test('existing dependency types preserve lag and duration',()=>{
   for(const [type,start] of [['FS',15],['SS',11],['FF',13]]){
     assert.equal(requiredScheduleStart({dependencies:[{predecessorId:'a',type,lagDays:1}]},2,()=>({start:10,end:13})),start);
   }
+});
+
+test('Gantt starts with dependencies and task rows only, even before opening levels',()=>{
+  assert.equal(ganttConfig().dependencies,true);
+  assert.equal(isGanttLevelVisible({kind:'stage',depth:0}),false);
+  assert.equal(isGanttLevelVisible({kind:'work',depth:1}),false);
+  assert.equal(isGanttLevelVisible({kind:'workTask',item:{}}),true);
+  assert.equal(isGanttLevelVisible({kind:'workTask',item:{parentTaskId:'p'}}),true);
+  const levels=ganttLevelOptions([{subtasks:[{}]}]);
+  assert.deepEqual(levels.map(({key})=>ganttLevelState().get(key)),[false,false,true,true]);
 });

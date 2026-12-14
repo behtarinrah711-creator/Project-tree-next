@@ -13,11 +13,8 @@ import {
   ganttConfig,
   ganttLevelOptions,
   ganttLevelState,
-  GANTT_ORDER_MODES,
-  ganttOrderMode,
   setGanttConfig,
   setGanttLevelVisible,
-  setGanttOrderMode,
   isGanttLevelVisible,
 } from './timelineViewOptions.js';
 import { expandIconMarkup, materialIconMarkup } from '../../ui/materialIcons.js';
@@ -27,9 +24,8 @@ import { timelineByElement } from './timelineRows.js';
 
 const CONFIG_ICON = 'M120-840h320v320H120v-320Zm400 0h320v320H520v-320ZM120-440h320v320H120v-320Zm520 0h80v120h120v80H720v120h-80v-120H520v-80h120v-120Zm-40-320v160h160v-160H600Zm-400 0v160h160v-160H200Zm0 400v160h160v-160H200Z';
 const LEVEL_ICON = 'M80-200v-80h240v-240h240v-240h320v80H640v240H400v240H80Z';
-const DATE_ORDER_ICON = 'M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-80h80v80h320v-80h80v80h40q33 0 56.5 23.5T840-720v560q0 33-23.5 56.5T760-80H200Zm0-80h560v-400H200v400Zm0-480h560v-80H200v80Z';
-const WBS_ORDER_ICON = 'M600-120v-120H440v-400H320v120H80v-320h240v120h280v-120h240v320H600v-120h-80v320h80v-120h240v320H600ZM160-760v160-160Zm520 0v160-160Zm0 520v80-160 80Z';
 
+const BASELINE_ICON = 'M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-80h80v80h320v-80h80v80h40q33 0 56.5 23.5T840-720v560q0 33-23.5 56.5T760-80H200Zm0-80h560v-400H200v400Zm0-480h560v-80H200v80Z';
 const CONFIG_ITEMS = [
   ['dates','تاریخ'],
   ['title','عنوان'],
@@ -239,52 +235,19 @@ function createExpandButton(documentRef, project){
   return button;
 }
 
-function createOrderButton(documentRef){
+function createOrderButton(documentRef, content){
   const button = documentRef.createElement('button');
   button.type = 'button';
   button.className = 'wbs-gantt-header-tool wbs-gantt-order-toggle';
-
-  const paint = () => {
-    const mode = ganttOrderMode();
-    const isDate = mode === 'date';
-    const caption = {date:'زمانی',wbs:'WBS',saved:'ثبت‌شده'}[mode];
-    const label = 'ترتیب '+caption;
-    button.classList.toggle('is-active', isDate);
-    button.setAttribute('aria-label', label);
-    button.setAttribute('title', label);
-    button.dataset.orderMode = mode;
-    button.innerHTML = `${materialIconMarkup(isDate ? DATE_ORDER_ICON : WBS_ORDER_ICON)}<span>${caption}</span>`;
-  };
-
-  paint();
-  button.addEventListener('click', () => {
-    const index = GANTT_ORDER_MODES.indexOf(ganttOrderMode());
-    setGanttOrderMode(GANTT_ORDER_MODES[(index + 1) % GANTT_ORDER_MODES.length]);
-    refreshWbs();
-  });
-  return button;
-}
-
-
-function createBaselineComparisonButton(documentRef, root){
-  const button = documentRef.createElement('button');
-  button.type = 'button';
-  button.className = 'wbs-gantt-header-tool wbs-gantt-baseline-compare';
-  button.setAttribute('aria-label', 'مقایسه با برنامهٔ مصوب');
-  button.innerHTML = `${materialIconMarkup(WBS_ORDER_ICON)}<span>مقایسه</span>`;
-  button.addEventListener('click', () => {
-    if(!(visibleBaselineVersions(activeProject()).length>0 || hasComparableBaseline(timelineByElement.get(root.querySelector('.wbs-gantt'))?.entries))){
-      window.alert('شما برنامه مبنایی جهت مقایسه نداری.');
-      return;
-    }
-    const enabling=!ganttConfig().baseline;
-    const project=activeProject();
-    if(enabling && project && !selectedGanttBaselines(project).length){
-      comparisonByProject.delete(String(project.id));
-    }
-    setGanttConfig('baseline',enabling);
-    refreshWbs();
-  });
+  const label = content.ordering ? 'پایان چیدن' : 'چیدن ترتیب';
+  const icon = content.ordering
+    ? 'm382-220-220-220 57-57 163 163 359-359 57 57z'
+    : 'M120-720h720v80H120zm120 200h600v80H240zm120 200h480v80H360z';
+  button.classList.toggle('is-active',content.ordering);
+  button.setAttribute('aria-pressed',String(content.ordering));
+  button.setAttribute('aria-label',label);
+  button.innerHTML = materialIconMarkup(icon)+'<span>'+label+'</span>';
+  button.addEventListener('click',content.toggleOrder);
   return button;
 }
 
@@ -295,7 +258,7 @@ function createBaselineButton(documentRef){
   const hasBaseline = Boolean(activeProject()?.baselineFinish);
   button.setAttribute('aria-label', 'ثبت بیس‌لاین');
   button.setAttribute('title', hasBaseline ? 'بیس‌لاین ثبت شده؛ ثبت دوباره نسخهٔ جدید می‌سازد' : 'ثبت بیس‌لاین از برنامه فعلی');
-  button.innerHTML = `${materialIconMarkup(DATE_ORDER_ICON)}<span>بیس‌لاین</span>`;
+  button.innerHTML = `${materialIconMarkup(BASELINE_ICON)}<span>بیس‌لاین</span>`;
   button.addEventListener('click', () => {
     const project = activeProject();
     if(!project) return;
@@ -354,16 +317,9 @@ export function ensureViewToolbar(root, viewId){
   let baseline = root.querySelector('.wbs-gantt-baseline-set');
   if(!baseline && timelineByElement.get(gantt)?.canCaptureBaseline) baseline = createBaselineButton(root.ownerDocument);
 
-  const compare = root.querySelector('.wbs-gantt-baseline-compare')
-    || createBaselineComparisonButton(root.ownerDocument, root);
-  const showingBaseline = ganttConfig().baseline && selectedGanttBaselines(project).length>0;
-  if(compare.getAttribute('aria-pressed') !== String(showingBaseline)){
-    compare.setAttribute('aria-pressed', String(showingBaseline));
-  }
-  compare.title = 'مقایسه با برنامهٔ مصوب';
-
-  let order = root.querySelector('.wbs-gantt-order-toggle');
-  if(!order) order = createOrderButton(root.ownerDocument);
+  const content = timelineByElement.get(gantt);
+  const order = content?.toggleOrder && (actions.querySelector('.wbs-gantt-order-toggle')
+    || createOrderButton(root.ownerDocument, content));
 
   let levelWrap = root.querySelector('.wbs-gantt-level-toggle')?.closest('.wbs-gantt-header-tool-wrap');
   if(!levelWrap) levelWrap = createLevelTool(root.ownerDocument, root, project);
@@ -379,7 +335,7 @@ export function ensureViewToolbar(root, viewId){
     if(expand.parentElement!==filterBar)filterBar.append(expand);
     if(!filterBar.querySelector('.wbs-gantt-baseline-picker'))filterBar.append(baselinePicker(root.ownerDocument,project));
   }
-  [timescale, baseline, compare, levelWrap, configWrap, order, filterBar?null:expand].filter(Boolean).forEach(control => {
+  [timescale, baseline, levelWrap, configWrap, order, filterBar?null:expand].filter(Boolean).forEach(control => {
     if(control.parentElement !== actions) actions.appendChild(control);
   });
 

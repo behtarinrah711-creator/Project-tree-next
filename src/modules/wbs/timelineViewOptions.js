@@ -4,15 +4,16 @@ const config = {
   actualProgress:true,
   actualDates:true,
   plannedProgress:true,
-  dependencies:false,
+  dependencies:true,
   float:false,
   criticalPath:false,
   baseline:false,
 };
 
 const levels = new Map();
-export const GANTT_ORDER_MODES = Object.freeze(['date','wbs','saved']);
-let orderMode = 'date';
+function defaultLevel(key){
+  return key === 'workTask' || key === 'subwork';
+}
 
 function levelKey(entry){
   if(entry.kind === 'workTask') return entry.item?.parentTaskId ? 'subwork' : 'workTask';
@@ -41,23 +42,15 @@ export function ganttLevelOptions(items){
   const options = [{ key:'package', label:'مرحله ۱' }];
   for(let depth = 1; depth <= maxStageDepth; depth += 1) options.push({ key:`stage:${depth}`, label:`مرحله ${new Intl.NumberFormat('fa-IR').format(depth + 1)}` });
   options.push({ key:'workTask', label:'کارها' }, { key:'subwork', label:'زیرکارها' });
-  options.forEach(option => { if(!levels.has(option.key)) levels.set(option.key, true); });
+  options.forEach(option => { if(!levels.has(option.key)) levels.set(option.key, defaultLevel(option.key)); });
   return options;
 }
 
 export function isGanttLevelVisible(entry,levelState=levels){
   const key = levelKey(entry);
-  return key ? levelState.get(key) !== false : true;
+  return key ? (levelState.get(key) ?? defaultLevel(key)) : true;
 }
 
 export function setGanttLevelVisible(key, value){ levels.set(String(key), Boolean(value)); }
 
 export function ganttLevelState(){ return new Map(levels); }
-
-export function ganttOrderMode(){ return orderMode; }
-
-export function setGanttOrderMode(value){
-  if(!GANTT_ORDER_MODES.includes(value)) return false;
-  orderMode = value;
-  return true;
-}
