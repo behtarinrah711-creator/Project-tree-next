@@ -7,7 +7,7 @@ import {bindRowDrag} from './wbsDrag.js';
 import {ganttExportDocument,ganttPrintStyles,validateGanttExport} from './ganttExportDocument.js';
 import {actualProgress,jalaliDayNumber,scheduleDate} from '../../domain/wbs/scheduling.js';
 import {formatJalaliDisplay} from '../../ui/jalali.js';
-import {downloadGanttPdf} from './ganttPdfDownload.js';
+import {downloadGanttPdf,isGanttRoll} from './ganttPdfDownload.js';
 import {ganttConfig,ganttLevelOptions,ganttLevelState,isGanttLevelVisible} from './timelineViewOptions.js';
 
 const number=new Intl.NumberFormat('fa-IR');
@@ -229,26 +229,46 @@ function renderSelection(body,state){
     const start=dateButton('از تاریخ','start'),end=dateButton('تا تاریخ','end');
     function paintDates(){start.paintDate();end.paintDate();}
     paintDates();
+    const orientation=select('جهت کاغذ',[['landscape','افقی'],['portrait','عمودی']],settings.orientation,value=>{settings.orientation=value;});
+    const customWidth=make('label','','عرض رول (سانتی‌متر) ');
+    const widthInput=make('input');
+    Object.assign(widthInput,{type:'number',min:'21',max:'150',step:'0.1',value:String(settings.rollWidth??59.4)});
+    widthInput.style.width='6em';
+    widthInput.oninput=()=>{settings.rollWidth=widthInput.valueAsNumber;};
+    customWidth.append(widthInput);
+    const rollNote=make('small','','ارتفاع خودکار است. در بازه‌های طولانی فقط بخشی از تاریخ‌های محور نوشته می‌شود.');
+    function syncPaper(){
+      const roll=isGanttRoll(settings.paper);
+      orientation.style.display=roll?'none':'';
+      customWidth.style.display=settings.paper==='custom'?'':'none';
+      rollNote.style.display=roll?'':'none';
+    }
+    syncPaper();
     timelineOptions.append(titleField,
-      select('اندازهٔ کاغذ',[['A3','A3'],['A4','A4']],settings.paper,value=>{settings.paper=value;}),
-      select('جهت کاغذ',[['landscape','افقی'],['portrait','عمودی']],settings.orientation,value=>{settings.orientation=value;}),
-      select('مقیاس زمانی',[['week','هفتگی'],['week2','دوهفته‌ای'],['month','ماهانه']],settings.scale,value=>{settings.scale=value;}),
+      select('اندازهٔ کاغذ',[['A3','A3'],['A4','A4'],['A1','پلات عمودی A1 (۵۹٫۴ سانتی‌متر)'],['A0','پلات عمودی A0 (۸۴٫۱ سانتی‌متر)'],['custom','پلات عمودی سفارشی']],settings.paper,value=>{settings.paper=value;syncPaper();}),
+      orientation,customWidth,rollNote,
+      select('مقیاس زمانی',[['day','روزانه'],['week','هفتگی'],['week2','دوهفته‌ای'],['month','ماهانه']],settings.scale,value=>{settings.scale=value;}),
       start.control,end.control);
+    const legend=check('نمایش راهنمای رنگ‌ها',settings.showLegend!==false,value=>{settings.showLegend=value;});
+    const syncLegend=()=>{legend.style.display=settings.colorful?'':'none';};
+    syncLegend();
     const colorPrint=check('چاپ رنگی',settings.colorPrint,value=>{
       settings.colorPrint=value;
       if(value){
         settings.colorful=false;
+        syncLegend();
         colorful.querySelector('input').checked=false;
       }
     });
     const colorful=check('رنگارنگ',settings.colorful,value=>{
       settings.colorful=value;
+      syncLegend();
       if(value){
         settings.colorPrint=false;
         colorPrint.querySelector('input').checked=false;
       }
     });
-    timelineOptions.append(colorPrint,colorful);
+    timelineOptions.append(colorPrint,colorful,legend);
     for(const [key,label] of [['showTitle','نمایش عنوان'],['showDates','نمایش تاریخ شروع و پایان'],['showProgress','درصد پیشرفت واقعی'],['hideCompleted','پنهان کردن کارهای انجام‌شده'],['showDependencies','خطوط پیش‌نیاز'],['showFloat','شناوری']]){
       timelineOptions.append(check(label,settings[key],value=>{settings[key]=value;}));
     }
@@ -385,7 +405,7 @@ export function openProjectTreeExport(project,{trigger,expandedIds,expandIcon,br
   const ranges=timeline?.(()=>true,()=>true).entries.filter(entry=>entry.range) || [];
   const start=ranges.reduce((min,entry)=>Math.min(min,entry.range.start),Infinity);
   const end=ranges.reduce((max,entry)=>Math.max(max,entry.segments?.at(-1)?.end ?? entry.range.end),-Infinity);
-  const gantt={title:'نمودار گانت | '+project.name,start,end,paper:'A3',orientation:'landscape',scale:'week',
+  const gantt={rollWidth:59.4,showLegend:true,title:'نمودار گانت | '+project.name,start,end,paper:'A3',orientation:'landscape',scale:'week',
     showTitle:true,showDates:true,showProgress:true,showDependencies:ganttOptions.dependencies,showFloat:ganttOptions.float};
   const opened=view.open({projectId:project.id,title:'خروجی درخت پروژه | '+project.name,nodes,open,timeline,gantt,treeLayouts,ganttLevels,ganttLevelOptions:levelOptions,
     projectName:project.name,layout:sourceView==='timeline'?'gantt':'list',plotSize:'A3',showProgress:false,showCost:false,drag:true,expandIcon,branchIcon},{trigger});
