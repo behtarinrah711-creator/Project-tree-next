@@ -233,15 +233,15 @@ function renderSelection(body,state){
     const customWidth=make('label','','عرض رول (سانتی‌متر) ');
     const widthInput=make('input');
     Object.assign(widthInput,{type:'number',min:'21',max:'150',step:'0.1',value:String(settings.rollWidth??59.4)});
-    widthInput.style.width='6em';
+    widthInput.classList.add('gantt-roll-width');
     widthInput.oninput=()=>{settings.rollWidth=widthInput.valueAsNumber;};
     customWidth.append(widthInput);
     const rollNote=make('small','','ارتفاع خودکار است. در بازه‌های طولانی فقط بخشی از تاریخ‌های محور نوشته می‌شود.');
     function syncPaper(){
       const roll=isGanttRoll(settings.paper);
-      orientation.style.display=roll?'none':'';
-      customWidth.style.display=settings.paper==='custom'?'':'none';
-      rollNote.style.display=roll?'':'none';
+      orientation.classList.toggle('gantt-option-hidden',roll);
+      customWidth.classList.toggle('gantt-option-hidden',settings.paper!=='custom');
+      rollNote.classList.toggle('gantt-option-hidden',!roll);
     }
     syncPaper();
     timelineOptions.append(titleField,
@@ -250,7 +250,7 @@ function renderSelection(body,state){
       select('مقیاس زمانی',[['day','روزانه'],['week','هفتگی'],['week2','دوهفته‌ای'],['month','ماهانه']],settings.scale,value=>{settings.scale=value;}),
       start.control,end.control);
     const legend=check('نمایش راهنمای رنگ‌ها',settings.showLegend!==false,value=>{settings.showLegend=value;});
-    const syncLegend=()=>{legend.style.display=settings.colorful?'':'none';};
+    const syncLegend=()=>{legend.classList.toggle('gantt-option-hidden',!settings.colorful);};
     syncLegend();
     const colorPrint=check('چاپ رنگی',settings.colorPrint,value=>{
       settings.colorPrint=value;
