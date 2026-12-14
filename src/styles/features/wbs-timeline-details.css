@@ -140,3 +140,14 @@ dialog.vp-screen[open]{display:flex;flex-direction:column}
   .vp-screen output{height:20px}
   .vp-screen .vp-editor{position:absolute;bottom:0;right:0;left:0;background:white;z-index:5;max-height:70dvh}
 }
+
+/* Chromium decides native scroll handling on the HTML hit surface before SVG drags. */
+.vp-screen .vp-plot,.vp-screen .vp-plot svg,.vp-screen .vp-names{touch-action:none}
+.vp-screen header [data-k=fit]{margin-left:auto;font-size:12px}
+.vp-screen .vp-quick{padding:10px 12px;border-top:1px solid #d6dde4;max-height:35dvh;overflow:auto;background:white}
+.vp-screen .vp-quick>div{display:flex;flex-wrap:wrap;gap:6px;margin-block:6px}
+.vp-screen .vp-quick button{font-size:12px;padding:4px 7px;white-space:normal}
+.vp-screen .vp-quick .vp-links button{color:#205e86;background:#edf5fa}
+.vp-screen .vp-names button{touch-action:none}
+.vp-screen .vp-tools{gap:4px}
+.vp-screen .vp-tools label{font-size:11px}
