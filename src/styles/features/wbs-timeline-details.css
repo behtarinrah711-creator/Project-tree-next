@@ -95,3 +95,48 @@
 .wbs-gantt-detail-actual.is-unfilled .wbs-gantt-detail-label{color:#504941;text-shadow:none}
 
 .wbs-gantt-closed-days{fill:#667085;fill-opacity:.16;pointer-events:none}
+
+/* Full-screen draft editor. All dimensions below belong to this dialog only. */
+.wbs-gantt-planning-actions:has(.vp-launch){display:flex;flex-wrap:wrap;gap:6px}
+.wbs-gantt-planning-actions .vp-launch{flex:1 0 auto;min-height:40px;border:1px solid #205e86;border-radius:9px;color:#205e86;background:#f0f7fb;padding:6px 12px;font:inherit;font-weight:700}
+dialog.vp-screen{position:fixed;inset:0;margin:0;padding:0 0 env(safe-area-inset-bottom);width:100%;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;background:#fff;color:#17283a;font:13px IRANSansX,Tahoma,sans-serif;overscroll-behavior:contain}
+dialog.vp-screen[open]{display:flex;flex-direction:column}
+.vp-screen :is(header,footer,.vp-tools,.vp-editor>div){position:static;display:flex;align-items:center;gap:6px;padding:8px 10px;background:#fff;flex:none;width:auto;height:auto;box-sizing:border-box}
+.vp-screen header{padding-top:max(8px,env(safe-area-inset-top));background:#f6f2eb}
+.vp-screen header strong{font-size:16px}
+.vp-screen header small{margin-left:auto;color:#536479}
+.vp-screen :is(button,input,select){font:inherit;color:inherit;box-sizing:border-box}
+.vp-screen button,.vp-screen select,.vp-screen input[type=number]{min-height:39px;min-width:38px;border:1px solid #d6dde4;background:white;border-radius:9px;padding:4px 9px;white-space:nowrap;touch-action:manipulation}
+.vp-screen header button,.vp-screen :is([data-k=plus],[data-k=minus]){font-size:20px}
+.vp-screen button:disabled{opacity:.42}
+.vp-screen label{display:flex;align-items:center;gap:4px}
+.vp-screen .vp-tools{flex-wrap:wrap}
+.vp-screen .vp-tools label{margin-left:auto;font-size:12px}
+.vp-screen input[type=checkbox]{width:18px;height:18px;accent-color:#087a65;margin:0}
+.vp-screen output{display:block;color:#154767;background:#edf5fa;font-size:12px;line-height:20px;height:40px;padding:5px 12px;overflow:auto;flex:none;box-sizing:content-box}
+.vp-screen footer{border-top:1px solid #d6dde4}
+.vp-screen footer button{flex:1;min-height:45px;font-weight:700}
+.vp-screen :is([data-k=apply],[data-k=ok],[aria-pressed=true]){background:#125d55;color:white;border-color:#125d55}
+.vp-screen [data-k=remove]{color:#a72936}
+.vp-screen .vp-editor{padding:10px 8px 0;border-top:1px solid #d6dde4;max-height:42dvh;overflow:auto}
+.vp-screen .vp-editor>div{justify-content:space-between;flex-wrap:wrap}
+.vp-screen .vp-editor input{width:64px}
+.vp-screen [hidden]{display:none}
+.vp-screen .vp-scroll{--vp-label:clamp(110px,31vw,220px);display:grid;grid-template-columns:max-content var(--vp-label);grid-template-rows:42px max-content;align-content:start;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;direction:ltr;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:relative}
+.vp-screen .vp-scroll svg{display:block;max-width:none;font:12px IRANSansX,Tahoma,sans-serif}
+.vp-screen .vp-axis,.vp-screen .vp-corner{position:sticky;top:0;z-index:2;background:#f0f3f6;color:#203856;fill:#203856}
+.vp-screen .vp-corner,.vp-screen .vp-names{position:sticky;right:0;border-left:1px solid #ccd7e0;background:#fcfcfc}
+.vp-screen .vp-corner{z-index:4;text-align:center;line-height:42px;background:#e6edf2;font-weight:700}
+.vp-screen .vp-names{z-index:1}
+.vp-screen .vp-names button{display:flex;flex-direction:column;justify-content:center;text-align:right;width:100%;padding:0 6px;border:0;border-bottom:1px solid #d7dfe7;border-radius:0;height:68px;background:#fcfcfc;line-height:19px}
+.vp-screen .vp-names :is(b,small){display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-screen .vp-names small{color:#516479;font-size:10px}
+.vp-screen .vp-names .vp-target{background:#e8e4ff;box-shadow:inset 0 3px #7552ce}
+.vp-screen .vp-scroll [data-drag]{touch-action:none;cursor:grab}
+.vp-screen [data-line],.vp-screen [data-add]{cursor:pointer}
+.vp-screen[aria-busy=true]{pointer-events:none}
+@media(max-height:500px){
+  .vp-screen :is(header,footer,.vp-tools){padding-block:2px}
+  .vp-screen output{height:20px}
+  .vp-screen .vp-editor{position:absolute;bottom:0;right:0;left:0;background:white;z-index:5;max-height:70dvh}
+}
