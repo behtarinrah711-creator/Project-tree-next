@@ -1,6 +1,3 @@
-import { projectRepository } from '../../data/projectRepository.js';
-import { markDirty, persist } from '../../sync/persistAdapter.js';
-import { canWritePlanning, planningAccessLevel } from '../../modules/roleManagement/planningAccess.js';
 import {
   dependencyRows, flattenDependencyCandidates, jalaliDayNumber, requiredScheduleStart,
   rescheduleAutomaticTasks, scheduleDate, scheduleRangeOf, validatePredecessors,
@@ -164,17 +161,4 @@ export function saveTimelineOrder(project, drafts){
   const order = saved.filter(id => !selectedIds.has(id));
   order.splice(first === -1 ? order.length : first,0,...selected);
   return {...project,ganttSavedOrder:order};
-}
-
-export function saveTimelineChain(projectId, drafts, startDate){
-  if(!canWritePlanning(planningAccessLevel(projectId,'timeline'))) return {error:'دسترسی ویرایش گانت را ندارید.'};
-  let result;
-  const saved = projectRepository.updateProject(projectId, current => {
-    result = previewTimelineChain(current,drafts,startDate);
-    return result.project && saveTimelineOrder(result.project,drafts);
-  });
-  if(!saved) return result || {error:'برنامه ذخیره نشد.'};
-  markDirty(projectId);
-  persist({local:false});
-  return result;
 }

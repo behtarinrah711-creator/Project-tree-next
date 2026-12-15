@@ -254,7 +254,7 @@ async function confirmDetailSave(projectId,workId,saved,patch){
   }
 }
 
-function taskForm({ projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
+function taskForm({ fromGantt=false, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
   const parentTitles = [];
@@ -360,6 +360,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         heading.className='wbs-task-form-section';heading.textContent=text;
         root.append(heading);
       };
+      const pathEnd=root.childElementCount;
       if(!subwork)section('مشخصات کار');
       const contacts = contactRepository.list(projectId).filter(contact => contact && !contact.trashed);
       const activities=activityRepository.list(projectId).filter(activity=>activity && !activity.trashed);
@@ -588,6 +589,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
       }
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
+      const scheduleStartIndex=root.childElementCount;
       section(locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
       if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
       manualDates.append(startRow,endRow);
@@ -652,6 +654,7 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
         root.append(dependency.element,calculatedDates);
         root._taskDependency=dependency;
       }
+      const scheduleEndIndex=root.childElementCount;
       if(!subwork)section('مسئولان');
 
       let assigneeIds=initialResponsibilities.followUp;
@@ -805,6 +808,16 @@ function taskForm({ projectId, work, task = null, onChanged, readOnly=false, can
           root.append(details);
         }
         root.append(renderWorkFormHistory(documentRef,task));
+      }
+      if(fromGantt){
+        // Move the existing controls so validation, listeners and draft values stay intact.
+        const fields=Array.from(root.children);
+        const more=documentRef.createElement('details');
+        more.className='wbs-gantt-more';
+        const summary=documentRef.createElement('summary');
+        summary.innerHTML='<span class="more-label">بیشتر</span><span class="less-label">کمتر</span>';
+        more.append(summary,...fields.slice(pathEnd,scheduleStartIndex),...fields.slice(scheduleEndIndex));
+        root.append(more);
       }
     },
     onSave(root){

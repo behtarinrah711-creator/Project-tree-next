@@ -10,7 +10,7 @@ const task = (id, progress=0) => ({id, title:id, weight:1, progress, scheduleSta
 test('direct tasks under stage and legacy grouping nodes have identical row order and ranges', () => {
   for(const kind of ['stage','work']){
     const parent={id:'parent',kind,text:'parent',subtasks:[],workTasks:[task('first',20),task('second',60),{...task('deleted'),trashed:true}]};
-    const rows=buildTimelineRows([parent],'p',{expanded:()=>true,orderMode:'wbs'});
+    const rows=buildTimelineRows([parent],'p',{expanded:()=>true,visible:()=>true});
     assert.deepEqual(rows.map(row=>row.item.id),['parent','first','second']);
     assert.deepEqual(rows.map(row=>row.sourceDepth),[0,1,1]);
     assert.deepEqual(rows.map(row=>row.depth),[0,1,1]);
@@ -24,7 +24,7 @@ test('direct tasks under stage and legacy grouping nodes have identical row orde
 });
 test('mixed branches include child stages and direct tasks without misaligning details', () => {
   const tree=[{id:'root',kind:'stage',subtasks:[{id:'child',kind:'stage',subtasks:[],workTasks:[task('nested')]}],workTasks:[task('direct')]}];
-  const rows=buildTimelineRows(tree,'p',{expanded:()=>true,orderMode:'wbs'});
+  const rows=buildTimelineRows(tree,'p',{expanded:()=>true,visible:()=>true});
   assert.deepEqual(rows.map(row=>row.item.id),['root','child','nested','direct']);
   assert.deepEqual(rows.map(row=>row.sourceDepth),[0,1,2,1]);
 });
@@ -38,7 +38,7 @@ test('hiding grouping levels reveals descendants while preserving source depth',
 });
 test('collapsed stages suppress active task rows until Expand opens them', () => {
   const tree=[{id:'root',kind:'stage',workTasks:[task('leaf')],subtasks:[]}];
-  assert.deepEqual(buildTimelineRows(tree,'p',{expanded:()=>false}).map(row=>row.item.id),['root']);
+  assert.deepEqual(buildTimelineRows(tree,'p',{expanded:()=>false,visible:()=>true}).map(row=>row.item.id),['root']);
 });
 test('date order preserves row order for equal starts and puts unscheduled rows last', () => {
   const rows = [
@@ -48,14 +48,14 @@ test('date order preserves row order for equal starts and puts unscheduled rows 
     {item:{id:'short'},range:{start:10,end:12}},
   ];
   assert.deepEqual(sortTimelineRows(rows, 'date').map(row => row.item.id), ['long','short','late','none']);
-  assert.deepEqual(sortTimelineRows(rows, 'wbs').map(row => row.item.id), ['late','none','long','short']);
+  assert.deepEqual(sortTimelineRows(rows, 'wbs').map(row => row.item.id), ['long','short','late','none']);
 });
 test('date order is the default timeline row mode', () => {
   const tree=[
     {id:'late',kind:'stage',scheduleStart:'1405/07/01',scheduleEnd:'1405/07/02',subtasks:[]},
     {id:'early',kind:'stage',scheduleStart:'1405/06/01',scheduleEnd:'1405/06/02',subtasks:[]},
   ];
-  assert.deepEqual(buildTimelineRows(tree,'p',{expanded:()=>true}).map(row=>row.item.id),['early','late']);
+  assert.deepEqual(buildTimelineRows(tree,'p',{expanded:()=>true,visible:()=>true}).map(row=>row.item.id),['early','late']);
 });
 
 test('selected levels are globally date ordered in single- and multi-stage trees', () => {
@@ -65,8 +65,7 @@ test('selected levels are globally date ordered in single- and multi-stage trees
     const leaf={id:'leaf',kind:'stage',workTasks:[{...work,id:'later'},work,{...task('undated'),scheduleStart:null,scheduleEnd:null},early]};
     const tree=nested?[{id:'root',kind:'stage',subtasks:[leaf]}]:[leaf];
     const ids=orderMode=>buildTimelineRows(tree,'p',{expanded:()=>true,orderMode}).map(row=>row.item.id);
-    const stages=nested?['root','leaf']:['leaf'];
-    assert.deepEqual(ids('wbs'),[...stages,'later','subwork','undated']);
+    assert.deepEqual(ids('wbs'),['subwork','later','undated']);
     const dateIds=ids('date');
     assert.ok(dateIds.indexOf('subwork')<dateIds.indexOf('later'));
     assert.equal(dateIds.at(-1),'undated');
@@ -123,8 +122,8 @@ test('only work with active subwork is replaced by its subwork rows',()=>{
       task('ordinary'),{...task('removed-nested'),isSubwork:true,parentTaskId:'ordinary',trashed:true},
     ]},
   ];
-  const rows=buildTimelineRows(tree,'p',{orderMode:'wbs',expanded:id=>id==='stage'});
-  assert.deepEqual(rows.map(row=>row.item.id),['direct-child','plain','stage','nested-child','ordinary']);
+  const rows=buildTimelineRows(tree,'p',{visible:()=>true,expanded:id=>id==='stage'});
+  assert.deepEqual(rows.map(row=>row.item.id),['direct-child','stage','nested-child','ordinary','plain']);
   assert.equal(rows[0].depth,0);
   assert.equal(rows[3].depth,1);
 });
@@ -137,31 +136,31 @@ test('filtered descendants and work tasks inherit the root stage color',()=>{
   ]},{id:'other',kind:'stage'}];
   const rows=buildTimelineRows(items,'p',{
     branchKeys:new Set(['branch:inner','branch:work','task:work:task','branch:other']),
-    visible:()=>true,expanded:()=>true,orderMode:'wbs',
+    visible:()=>true,expanded:()=>true,
   });
   assert.deepEqual(rows.map(({item,branchColor})=>[item.id,branchColor]),[
     ['inner','#add8f5'],['work','#add8f5'],['task','#add8f5'],['other',''],
   ]);
 });
 
-test('saved order round-trips and appends unranked work in WBS order', () => {
+test('legacy saved order round-trips without changing equal-date rows', () => {
   const parent = {id:'stage',kind:'stage',workTasks:['a','b','c','new'].map(id => task(id))};
   const source = {id:'p',tasks:[parent],ganttSavedOrder:['a','b','c','deleted']};
   const saved = saveTimelineOrder(source,[{id:'c'},{id:'a'}]);
   assert.deepEqual(saved.ganttSavedOrder,['c','a','b']);
   const reopened = JSON.parse(JSON.stringify(saved));
-  const options = {expanded:()=>true,savedOrder:reopened.ganttSavedOrder};
+  const options = {expanded:()=>true,visible:()=>true,savedOrder:reopened.ganttSavedOrder};
   const ids = orderMode => buildTimelineRows(reopened.tasks,'p',{...options,orderMode}).map(row => row.item.id);
-  assert.deepEqual(ids('saved'),['stage','c','a','b','new']);
+  assert.deepEqual(ids('saved'),['stage','a','b','c','new']);
   assert.deepEqual(ids('wbs'),['stage','a','b','c','new']);
   assert.deepEqual(source.ganttSavedOrder,['a','b','c','deleted']);
 });
 
-test('filtering the saved view retains the relative order of selected work', () => {
+test('filtering ignores obsolete saved ranks', () => {
   const parent = {id:'stage',kind:'stage',workTasks:['a','b','c'].map(id => task(id))};
   const rows = buildTimelineRows([parent],'p',{
     orderMode:'saved',savedOrder:['c','b','a'],expanded:()=>true,
     branchKeys:new Set(['task:stage:a','task:stage:c']),
   });
-  assert.deepEqual(rows.map(row => row.item.id),['c','a']);
+  assert.deepEqual(rows.map(row => row.item.id),['a','c']);
 });

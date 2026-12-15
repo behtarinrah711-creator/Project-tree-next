@@ -380,7 +380,8 @@ function paintScaleGeometry(gantt, entries, documentRef, project, baselineDay = 
   const lines = [...gantt.querySelectorAll('.wbs-gantt-line')];
   const names=[...gantt.querySelectorAll('.wbs-gantt-name')];
   const signature = scaleSignature(entries, domain, scale, lines);
-  const closed=closedProjectDates(project,domain.start,domain.endExclusive);
+  const closed=closedProjectDates(project,domain.start,domain.endExclusive)
+    .filter(day=>new Date(day*86400000).getUTCDay()!==5);
   const dayWidth=canvasWidth/(domain.endExclusive-domain.start);
   const closedPath=closed.map(day=>`M${(day-domain.start)*dayWidth} 0h${dayWidth}v1h${-dayWidth}z`).join(' ');
   const closedSignature=closed.join(',');
@@ -506,7 +507,7 @@ function enhance(windowRef, documentRef){
       const range=saved?baselineRange({baselineStart:saved.start,baselineEnd:saved.end}):null;
       return range?[{...range,number:version.number}]:[];
     });
-    const actual=config.actualDates && ['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
+    const actual=['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
     const comparedEntry={...entry,baselines,baseline:baselines[0]||null,actual};
     return {...comparedEntry,lane:executionLane(comparedEntry,today)};
   });

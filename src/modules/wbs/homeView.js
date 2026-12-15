@@ -38,7 +38,7 @@ import {
   selectInput,
   textInput,
 } from './wbsSheet.js';
-import { mountTimelinePlanning, timelineGrip } from './timelinePlanning.js';
+import { timelineGrip } from './timelinePlanning.js';
 import { workTaskApi } from '../../domain/wbs/workTaskApi.js';
 import { bindRowDrag } from './wbsDrag.js';
 import { renderCostline } from './costlineView.js';
@@ -425,7 +425,7 @@ function renderTimelineBranchFilter(project,items,rerender){
   return {toolbar,branchKeys:selected.length?keys:undefined};
 }
 
-function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,orderMode,compare=false}={}){
+function timelineContent(project,items,{branchKeys,expanded,visible,showWorkParents,compare=false}={}){
   let forecast;
   let originalTasks;
   if(compare){
@@ -435,7 +435,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
     const visibleIds=new Set(items.map(item=>String(item.id)));
     items=project.tasks.filter(item=>item && visibleIds.has(String(item.id)));
   }
-  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents,orderMode,savedOrder:project.ganttSavedOrder});
+  const rows = buildTimelineRows(items,project.id,{branchKeys,expanded,visible,showWorkParents});
   const lookup=interruptionScheduleLookup(project.tasks);
   for(const entry of rows){
     entry.originalTask=originalTasks?.get(String(entry.item.id));
@@ -467,7 +467,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
 }
 
 function renderTimeline(project,items,branchKeys,mode){
-  const content=timelineContent(project,items,{branchKeys,compare:true,orderMode:mode === 'order' ? 'wbs' : undefined});
+  const content=timelineContent(project,items,{branchKeys,compare:true});
   content.canCaptureBaseline=canWritePlanning(activePlanningLevel);
   const rows=content.entries;
   const scheduled = rows.filter(x => x.range);
@@ -558,7 +558,7 @@ function tBarRow(entry, min, dayWidth){
           milestoneId:point.id,onChanged:render,readOnly:!canWritePlanning(activePlanningLevel)}));
       }
       if(entry.item.kind !== 'milestone') bar.addEventListener('click', () => task
-        ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
+        ? openCreateWorkTaskSheet({ fromGantt:true, projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
         : openItemDetails(entry.item));
       row.appendChild(bar);
     }
@@ -566,7 +566,7 @@ function tBarRow(entry, min, dayWidth){
     const empty = document.createElement('button');
     empty.type = 'button'; empty.className = 'wbs-gantt-unscheduled'; empty.textContent = 'بدون تاریخ';
     empty.addEventListener('click', () => entry.item.kind === 'workTask'
-      ? openCreateWorkTaskSheet({ projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
+      ? openCreateWorkTaskSheet({ fromGantt:true, projectId:projectIdOf(), work:entry.item.parentWork, task:entry.originalTask || entry.item, onChanged:render, readOnly:!canWritePlanning(activePlanningLevel) || entry.item.completionState === 'approved' || entry.item.completed, canDelete:canDeletePlanning(activePlanningLevel) })
       : openItemDetails(entry.item));
     row.appendChild(empty);
   }
@@ -968,8 +968,9 @@ export function renderWbsHome(target = document.getElementById('content'), proje
         timelineEditByProject.set(project.id,value);
         rerender();
       };
-      mountTimelinePlanning({toolbar,gantt,projectId:project.id,entries:timelineByElement.get(gantt).entries,
-        mode,setMode,onSaved:() => setMode('')});
+      const content=timelineByElement.get(gantt);
+      content.ordering=mode==='order';
+      content.toggleOrder=()=>setMode(content.ordering?'':'order');
     }
     timelineByElement.get(gantt).openExport=trigger=>openProjectTreeExport(project,{
       trigger,sourceView:'timeline',expandedIds:getExpandedIds(project.id),
