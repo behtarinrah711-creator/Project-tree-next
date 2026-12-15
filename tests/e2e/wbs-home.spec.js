@@ -436,7 +436,9 @@ async function showStageLevels(page,count){
 test('Timeline details survive initial render, timescale changes, and tree rerenders', async ({ page }) => {
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
 
-  await showStageLevels(page,2);
+  await showStageLevels(page,3);
+  const expandLevels=page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle');
+  await expect(expandLevels).toHaveAttribute('data-total-levels','2');
   const assertDetails = async expectedBars => {
     const activityBars = page.locator('.wbs-gantt-scale-foreign .wbs-gantt-bar:not(.is-milestone)');
     await expect(activityBars).toHaveCount(expectedBars);
@@ -520,8 +522,10 @@ test('Timeline details survive initial render, timescale changes, and tree reren
   await expect(page.locator('.wbs-gantt-detail-title', { hasText:'اجرای فونداسیون' })).toBeVisible();
   await expect(page.locator('.wbs-gantt-detail-actual').filter({ hasText:/^٪۱۰$/ })).toBeVisible();
 
-  await page.locator('.wbs-tree-toggle').click();
-  await page.locator('.wbs-tree-toggle').click();
+  await expandLevels.click();
+  await expect(expandLevels).toHaveAttribute('data-expanded-levels','2');
+  await expandLevels.click();
+  await expect(expandLevels).toHaveAttribute('data-expanded-levels','0');
   await expect(page.locator('.wbs-gantt-dependency-link')).toHaveCount(0);
   await expect(page.locator('.wbs-gantt-detail-title', { hasText:'اجرای فونداسیون' })).toHaveCount(0);
   await assertDetails(1);
@@ -542,7 +546,7 @@ for (const stageMode of ['none', 'single', 'multiple']) {
 test('Gantt comparison requires a baseline and keeps Expand accessible', async ({page})=>{
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
   const toolbar=page.locator('.wbs-timeline-view-header');
-  await showStageLevels(page,1);
+  await showStageLevels(page,2);
   await expect(toolbar.locator('.wbs-gantt-baseline-compare')).toHaveCount(0);
   const config=toolbar.getByRole('button',{name:'کانفیگور نمودار گانت'});
   const compare=toolbar.getByRole('checkbox',{name:/^مقایسه با بیس‌لاین/});
@@ -565,13 +569,16 @@ test('Gantt comparison requires a baseline and keeps Expand accessible', async (
   await expect(compare).toBeEnabled();
   await expect(compare).toHaveAccessibleName('مقایسه با بیس‌لاین ۱');
   await expect(compare).toBeChecked();
-  await compare.uncheck();
+  await compare.click();
+  await expect(baselineBars).toHaveCount(0);
   await config.click();
   await expect(compare).not.toBeChecked();
   await config.click();
   await expect(baselineBars).toHaveCount(0);
+  await expect(expand).toHaveAttribute('data-total-levels','1');
   await expand.click();
   await expect(expand).toHaveAttribute('aria-pressed','true');
+  await expect(gantt.locator('.wbs-gantt-line[data-dependency-entry-id="w2"]')).toBeVisible();
 });
 
 test('selecting several baseline versions draws newer ones above older ones', async ({page})=>{
