@@ -45,6 +45,23 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
         await control.click();
       }
     }
+    const levels=page.getByRole('button',{name:'لول‌های WBS'});
+    const lines=page.locator('.wbs-gantt-line');
+    await expect(lines).toHaveCount(3);
+    const order=page.getByRole('button',{name:'چیدن ترتیب'});
+    const ids=()=>lines.evaluateAll(rows=>rows.map(row=>row.dataset.dependencyEntryId));
+    await expect.poll(async ()=>(await ids()).slice(0,2)).toEqual(['source','target']);
+    const before=await ids();
+    await order.click();
+    await expect(page.getByRole('button',{name:'پایان چیدن'})).toBeVisible();
+    await expect.poll(ids).toEqual(before);
+    await page.getByRole('button',{name:'پایان چیدن'}).click();
+    for(let i=0;i<depth;i++){
+      await levels.click();
+      const stage=page.locator('#wbsGanttLevelMenu .wbs-gantt-menu-row',{hasText:'مرحله'}).nth(i).locator('input');
+      await expect(stage).not.toBeChecked();
+      await stage.check();
+    }
     for(let i=0;i<depth;i++) await page.locator('.wbs-tree-toggle').click();
     const target=page.locator('.wbs-gantt-line[data-dependency-entry-id="target"]');
     await expect(target.locator('.wbs-gantt-bar')).toBeVisible();
@@ -63,8 +80,13 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
     await expect(page.locator('.wbs-gantt-line')).toHaveCount(depth+3);
     const configure=page.getByRole('button',{name:'کانفیگور نمودار گانت'});
     await configure.click();
-    await page.locator('.wbs-gantt-menu-row',{hasText:'خطوط پیش‌نیاز'}).locator('input').check();
+    const links=page.locator('.wbs-gantt-menu-row',{hasText:'خطوط پیش‌نیاز'}).locator('input');
+    await expect(links).toBeChecked();
+    await links.uncheck();
     const dependency=page.locator('.wbs-gantt-dependency-link[data-source-id="source"][data-target-id="target"]');
+    await expect(dependency).toBeHidden();
+    await configure.click();
+    await links.check();
     await expect(dependency).toBeVisible();
     await configure.click();
     await page.locator('.wbs-gantt-menu-row',{hasText:'عنوان'}).locator('input').uncheck();

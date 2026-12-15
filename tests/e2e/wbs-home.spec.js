@@ -424,9 +424,19 @@ test('Planning and Execution keep separate view controls after background refres
   await expect(page.locator('.wbs-tab[aria-label="خرده‌کارها"]')).toHaveCount(0);
 });
 
+async function showStageLevels(page,count){
+  for(let i=0;i<count;i++){
+    await page.getByRole('button',{name:'لول‌های WBS'}).click();
+    const stage=page.locator('#wbsGanttLevelMenu .wbs-gantt-menu-row',{hasText:'مرحله'}).nth(i).locator('input');
+    await expect(stage).not.toBeChecked();
+    await stage.check();
+  }
+}
+
 test('Timeline details survive initial render, timescale changes, and tree rerenders', async ({ page }) => {
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
 
+  await showStageLevels(page,2);
   const assertDetails = async expectedBars => {
     const activityBars = page.locator('.wbs-gantt-scale-foreign .wbs-gantt-bar:not(.is-milestone)');
     await expect(activityBars).toHaveCount(expectedBars);
@@ -457,7 +467,7 @@ test('Timeline details survive initial render, timescale changes, and tree reren
   await expect(page.locator('.wbs-timeline-view-header .wbs-view-title')).toHaveCount(0);
   await expect(page.locator('.wbs-timeline-view-header .wbs-export-tool')).toBeVisible();
   await expect(page.locator('.wbs-dependency-toggle')).toHaveCount(0);
-  await expect(dependency).toBeHidden();
+  await expect(dependency).toBeVisible();
   await page.getByRole('button', { name:'کانفیگور نمودار گانت' }).click();
   const floatOption = page.locator('.wbs-gantt-menu-row', { hasText:'شناوری' }).locator('input');
   const criticalOption = page.locator('.wbs-gantt-menu-row', { hasText:'مسیر بحرانی' }).locator('input');
@@ -468,6 +478,10 @@ test('Timeline details survive initial render, timescale changes, and tree reren
   await page.getByRole('button', { name:'کانفیگور نمودار گانت' }).click();
   await expect(floatOption).toBeEnabled();
   const dependencyOption = page.locator('.wbs-gantt-menu-row', { hasText:'خطوط پیش‌نیاز' }).locator('input');
+  await expect(dependencyOption).toBeChecked();
+  await dependencyOption.uncheck();
+  await expect(dependency).toBeHidden();
+  await page.getByRole('button', { name:'کانفیگور نمودار گانت' }).click();
   await expect(dependencyOption).not.toBeChecked();
   await dependencyOption.check();
   await expect(dependency).toBeVisible();
@@ -528,28 +542,33 @@ for (const stageMode of ['none', 'single', 'multiple']) {
 test('Gantt comparison requires a baseline and keeps Expand accessible', async ({page})=>{
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
   const toolbar=page.locator('.wbs-timeline-view-header');
-  const compare=toolbar.getByRole('button',{name:'مقایسه با برنامهٔ مصوب'});
+  await showStageLevels(page,1);
+  await expect(toolbar.locator('.wbs-gantt-baseline-compare')).toHaveCount(0);
+  const config=toolbar.getByRole('button',{name:'کانفیگور نمودار گانت'});
+  const compare=toolbar.getByRole('checkbox',{name:/^مقایسه با بیس‌لاین/});
   const expand=page.locator('.wbs-gantt-branch-filter .wbs-tree-toggle');
   const gantt=page.locator('.wbs-gantt');
   const baselineBars=gantt.locator('.wbs-gantt-baseline-bar');
   await expect(expand).toBeInViewport();
-  await expect(compare).toHaveAttribute('aria-pressed','false');
   const signature=await gantt.getAttribute('data-timescale-signature');
-  const dialog=page.waitForEvent('dialog');
-  const click=compare.click();
-  const warning=await dialog;
-  expect(warning.message()).toContain('شما برنامه مبنایی جهت مقایسه نداری');
-  await warning.accept();
-  await click;
+  await config.click();
+  await expect(compare).toBeDisabled();
+  await expect(compare).not.toBeChecked();
+  await expect(toolbar.locator('.wbs-gantt-menu-row',{hasText:'نوار اجرای واقعی'})).toHaveCount(0);
+  await config.click();
   await expect(gantt).toHaveAttribute('data-timescale-signature',signature);
   await expect(baselineBars).toHaveCount(0);
 
   await toolbar.getByRole('button',{name:'ثبت بیس‌لاین'}).click();
-  await expect(compare).toHaveAttribute('aria-pressed','true');
-  await expect(compare).toHaveCSS('background-color','rgb(47, 42, 36)');
   await expect(baselineBars.first()).toBeVisible();
-  await compare.click();
-  await expect(compare).toHaveAttribute('aria-pressed','false');
+  await config.click();
+  await expect(compare).toBeEnabled();
+  await expect(compare).toHaveAccessibleName('مقایسه با بیس‌لاین ۱');
+  await expect(compare).toBeChecked();
+  await compare.uncheck();
+  await config.click();
+  await expect(compare).not.toBeChecked();
+  await config.click();
   await expect(baselineBars).toHaveCount(0);
   await expand.click();
   await expect(expand).toHaveAttribute('aria-pressed','true');
@@ -557,6 +576,7 @@ test('Gantt comparison requires a baseline and keeps Expand accessible', async (
 
 test('selecting several baseline versions draws newer ones above older ones', async ({page})=>{
   await page.locator('.wbs-tab[aria-label="نمودار گانت"]').click();
+  await showStageLevels(page,1);
   const capture=page.getByRole('button',{name:'ثبت بیس‌لاین'});
   await capture.click();
   const gantt=page.locator('.wbs-gantt');
