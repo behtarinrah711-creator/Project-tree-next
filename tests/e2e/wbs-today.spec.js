@@ -28,9 +28,16 @@ test.beforeEach(async({page})=>{
   await page.locator('.wbs-tab[aria-label="کارها"]').click();
 });
 
+async function expandReport(card){
+  const toggle=card.getByRole('button',{name:'گزارش',exact:true});
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  await expect(card.locator('.today-card-report-actions')).toBeVisible();
+}
+
 async function openProgressForSelectedDay(page,card){
-  await card.getByRole('button',{name:/ویرایش پیشرفت/}).click();
-  await page.locator('#jalaliPop .jalali-days button.selected').click();
+  await expandReport(card);
+  await card.locator('.today-report-circle').click();
+  await page.locator('#wbsSheetOverlay .wbs-field').filter({hasText:'درصد پیشرفت تا پایان روز'}).locator('button').click();
   await expect(page.locator('#numpadDoneBtn')).toBeVisible();
 }
 
@@ -74,7 +81,16 @@ test('Today shows Tasks instead of their Work, formats one-day dates once, and e
   await expect(page.locator('.today-task-card',{hasText:'فونداسیون'})).toHaveCount(1);
   await expect(card.locator('.today-report-circle')).toHaveAttribute('aria-label','نامشخص، بدون گزارش');
   await expect(card.locator('.today-comment')).toHaveCount(0);
-  await expect(card.locator('.today-card-titles strong > .wbs-task-priority')).toHaveText('مهم');
+  const drawer=card.locator('.execution-card-details');
+  await expect(drawer).toBeHidden();
+  await card.getByRole('button',{name:'جزئیات',exact:true}).click();
+  await expect(drawer.locator('.wbs-task-priority')).toHaveText('مهم');
+  await expect(drawer.locator('.today-table-dates')).toContainText('شروع');
+  await expect(drawer.locator('.today-table-dates')).toContainText('پایان');
+  await expect(drawer.locator('.today-table-axis progress')).toBeVisible();
+  await expandReport(card);
+  await expect(drawer).toBeHidden();
+  await expect(card.locator('.execution-cover')).toBeVisible();
   const details=await openTaskDetails(page,card);
   await expect(details).toHaveClass(/today-detail-overlay/);
   const bounds=await details.locator('.wbs-sheet').boundingBox();
@@ -102,6 +118,7 @@ test('report is edited in place with edit time and a photo uploader',async({page
   const card=page.locator('.wbs-today-frame[data-view="today"] .today-task-card[data-entity-id="today-task"]');
   const sheet=page.locator('#wbsSheetOverlay');
   await expect(sheet).toHaveCount(0);
+  await expandReport(card);
   await card.locator('.today-report-circle').click();
   await expect(sheet.getByRole('button',{name:'هنوز مشخص نیست'})).toHaveAttribute('aria-pressed','false');
   await sheet.getByRole('button',{name:'هنوز مشخص نیست'}).click();
@@ -110,6 +127,7 @@ test('report is edited in place with edit time and a photo uploader',async({page
   await expect(sheet.locator('.today-submit-approval')).toHaveCount(0);
   await sheet.locator('[name="reportDescription"]').fill('گزارش اجرای امروز');
   await sheet.locator('.wbs-sheet-save').click();
+  await expandReport(card);
   await card.locator('.today-report-circle').click();
   await sheet.locator('[name="reportDescription"]').fill('گزارش اصلاح‌شده امروز');
   await sheet.locator('.wbs-sheet-save').click();
@@ -124,10 +142,12 @@ test('completion enters pending approval, rejection returns Today with typed new
   const list=page.locator('.wbs-today-frame[data-view="today"]');
   const card=list.locator('.today-task-card[data-entity-id="today-task"]');
   const sheet=page.locator('#wbsSheetOverlay');
+  await expandReport(card);
   await card.locator('.today-report-circle').click();
   await sheet.getByRole('button',{name:'فعال است',exact:true}).click();
   await sheet.locator('.wbs-sheet-save').click();
   await expect(card.locator('.today-report-circle')).toHaveAttribute('aria-label','فعال، بدون گزارش');
+  await expandReport(card);
   await card.locator('.today-report-circle').click();
   await page.locator('[name="reportDescription"]').fill('گزارش تکمیل قالب‌بندی');
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
@@ -137,6 +157,7 @@ test('completion enters pending approval, rejection returns Today with typed new
   for(const digit of '100') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
   await expect(page.locator('#numpadDisplay')).toContainText('۱۰۰');
   await page.locator('#numpadDoneBtn').click();
+  await sheet.locator('.wbs-sheet-save').click();
   await expect.poll(()=>page.evaluate(()=>window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0].completionState)).toBe('pending_approval');
   await list.getByRole('tab',{name:'همه',exact:true}).click();
   await openTaskDetails(page,card);
@@ -156,6 +177,8 @@ test('completion enters pending approval, rejection returns Today with typed new
   await openProgressForSelectedDay(page,card);
   await expect(page.locator('#numpadDisplay')).toContainText('۱۰۰');
   await page.locator('#numpadDoneBtn').click();
+  await sheet.locator('.wbs-sheet-save').click();
+  await expect(list.getByRole('tab',{name:'امروز',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(card).toHaveCount(0);
   await list.getByRole('tab',{name:'تکمیل',exact:true}).click();
   await openTaskDetails(page,card);
@@ -201,6 +224,7 @@ test('stop is a separate card action and a stopped day still accepts a report no
   const list=page.locator('.wbs-today-frame[data-view="today"]');
   const card=list.locator('.today-task-card[data-entity-id="today-task"]');
   const sheet=page.locator('#wbsSheetOverlay');
+  await expandReport(card);
   await card.getByRole('button',{name:'ثبت توقف',exact:true}).click();
   await sheet.getByRole('button',{name:/توقف غیرمجاز/}).click();
   await expect(sheet.locator('.sheet-caption')).toHaveText('ثبت توقف غیرمجاز');
@@ -220,6 +244,7 @@ test('stop is a separate card action and a stopped day still accepts a report no
   await list.getByRole('tab',{name:'همه',exact:true}).click();
   const report=card.locator('.today-report-circle');
   await expect(report).toBeEnabled();
+  await expandReport(card);
   await report.click();
   await expect(sheet.getByRole('button',{name:'فعال است',exact:true})).toHaveCount(0);
   await sheet.locator('[name="reportDescription"]').fill('یادداشت روز توقف');
@@ -230,6 +255,7 @@ test('stop is a separate card action and a stopped day still accepts a report no
     const task=window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0];
     return {start:task.actualStart || null,noteOnly:task.executionReports.at(-1)?.noteOnly};
   })).toEqual({start:null,noteOnly:true});
+  await expandReport(card);
   await card.getByRole('button',{name:'مشاهدهٔ توقف'}).click();
   await expect(sheet).toContainText('شرح توقف امروز');
 });

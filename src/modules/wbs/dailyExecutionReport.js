@@ -114,14 +114,14 @@ function statusFields(root,projectId,entity,day,onStatus){
   return state;
 }
 
-function reportNumber(documentRef,label,initial,onChange,{max=999999,allowDecimal=false,suffix=''}={}){
+function reportNumber(documentRef,label,initial,onChange,{max=999999,allowDecimal=false,suffix='',padFallback=null}={}){
   const button=documentRef.createElement('button');
   button.type='button';
   button.className='wbs-input';
   const display=value=>{button.textContent=value==null?'وارد کردن مقدار':toPersianDigits(value)+suffix;};
   let value=initial??null;
   display(value);
-  button.onclick=()=>openNumpadGeneric(value,raw=>{
+  button.onclick=()=>openNumpadGeneric(value??padFallback,raw=>{
     value=raw===''?null:Number(raw);
     display(value);
     onChange(value);
@@ -223,7 +223,7 @@ function dailyWorkFields(root,{project,item,day,current}){
   };
   production.append(reportNumber(doc,'مقدار کار انجام‌شده',data.quantity,value=>{data.quantity=value;},{allowDecimal:true}),
     fieldRow('واحد مقدار',unit),
-    reportNumber(doc,'درصد پیشرفت تا پایان روز',data.progressTotal,value=>{data.progressTotal=value;paintProgress();},{max:100,suffix:'٪'}),daily);
+    reportNumber(doc,'درصد پیشرفت تا پایان روز',data.progressTotal,value=>{data.progressTotal=value;paintProgress();},{max:100,suffix:'٪',padFallback:current?(current.progress??previous):null}),daily);
   const inactiveProgress=doc.createElement('p');
   inactiveProgress.className='workspace-option-meta';
   inactiveProgress.textContent='پیشرفت این روز: ۰ واحد درصد';
