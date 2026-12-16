@@ -327,6 +327,19 @@ export function ensureViewToolbar(root, viewId){
   const order = content?.toggleOrder && (actions.querySelector('.wbs-gantt-order-toggle')
     || createOrderButton(root.ownerDocument, content));
 
+  let insert=actions.querySelector('.wbs-gantt-insert-toggle');
+  if(content?.toggleInsert && !insert){
+    insert=root.ownerDocument.createElement('button');
+    insert.type='button';
+    insert.className='wbs-gantt-header-tool wbs-gantt-insert-toggle';
+    insert.classList.toggle('is-active',content.inserting);
+    insert.setAttribute('aria-pressed',String(content.inserting));
+    const label=content.inserting?'پایان افزودن':'افزودن کار';
+    insert.setAttribute('aria-label',label);
+    insert.innerHTML=materialIconMarkup('M440-440H200v-80h240v-240h80v240h240v80H520v240h-80z')+'<span>'+label+'</span>';
+    insert.addEventListener('click',content.toggleInsert);
+  }
+
   let levelWrap = root.querySelector('.wbs-gantt-level-toggle')?.closest('.wbs-gantt-header-tool-wrap');
   if(!levelWrap) levelWrap = createLevelTool(root.ownerDocument, root, project);
 
@@ -341,7 +354,7 @@ export function ensureViewToolbar(root, viewId){
     if(expand.parentElement!==filterBar)filterBar.append(expand);
     if(!filterBar.querySelector('.wbs-gantt-baseline-picker'))filterBar.append(baselinePicker(root.ownerDocument,project));
   }
-  [timescale, baseline, levelWrap, configWrap, order, filterBar?null:expand].filter(Boolean).forEach(control => {
+  [timescale, baseline, levelWrap, configWrap, order, insert, filterBar?null:expand].filter(Boolean).forEach(control => {
     if(control.parentElement !== actions) actions.appendChild(control);
   });
 
