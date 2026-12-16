@@ -1,3 +1,4 @@
+import {contractLinks} from './wbs/taskLinks.js';
 /**
  * Referential delete guard. Only ID fields that exist on the current schema
  * can block a delete. No inferred relationships.
@@ -169,7 +170,7 @@ export function findTaskReferences(projects, itemId, { includeDescendants = true
       });
     }
     live(project.contracts).forEach(contract => {
-      if(ids.has(String(contract.projectItemId || ''))){
+      if(contractLinks(contract).some(link=>ids.has(String(link.workId)))){
         add(project, 'contract', contract.id, 'قرارداد');
       }
     });
@@ -184,8 +185,8 @@ export function canDeleteTask(projects, itemId, subtaskId = null){
 }
 
 export function hasWorkTaskContract(project,workId,taskId){
-  return live(project?.contracts).some(contract=>String(contract.projectItemId)===String(workId) &&
-    String(contract.workTaskId || '')===String(taskId));
+  return live(project?.contracts).some(contract=>contractLinks(contract).some(link=>
+    String(link.workId)===String(workId) && String(link.taskId)===String(taskId)));
 }
 
 export function breaksActiveWorkContract(previous,next){
@@ -212,9 +213,9 @@ export function breaksActiveWorkContract(previous,next){
     return nodes;
   };
   const before=active(previous),after=active(next);
-  return live(previous?.contracts).some(contract=>{
-    const work=String(contract.projectItemId || '');
-    const task=String(contract.workTaskId || '');
+  return live(previous?.contracts).flatMap(contractLinks).some(link=>{
+    const work=String(link.workId);
+    const task=String(link.taskId||'');
     if(!work || !before.has(work) || (task && !before.get(work).has(task)))return false;
     return !after.has(work) || (task && !after.get(work).has(task));
   });
