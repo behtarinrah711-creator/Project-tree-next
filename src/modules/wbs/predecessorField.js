@@ -24,15 +24,16 @@ export function validInitialRelations(initial, candidates = []){
   return normalizeRelations(initial).filter(row => candidateIds.has(row.predecessorId));
 }
 
-export function predecessorField({ documentRef = document, project, consumerId, initial = [], single = false, excludeIds = [], allowCandidate = () => true, onChange = () => {} } = {}){
+export function predecessorField({ fromGantt=false, documentRef = document, project, consumerId, initial = [], single = false, excludeIds = [], allowCandidate = () => true, onChange = () => {} } = {}){
   const root = documentRef.createElement('div'); root.className = 'wbs-predecessor-field wbs-dependency-cards';
   const caption=documentRef.createElement('h3');
   caption.className='wbs-task-form-section';
-  caption.textContent='پیش‌نیازها';
+  caption.textContent=fromGantt?'این کار به چه کاری وابسته است؟':'پیش‌نیازها';
+  const labels=fromGantt?{FS:'شروع بعد از پایان آن کار',SS:'شروع همزمان با آن کار',FF:'پایان همزمان با آن کار'}:RELATION_LABELS;
   const candidates = flattenDependencyCandidates(project?.tasks || []).filter(row => row.id !== String(consumerId) && !excludeIds.includes(row.id) && allowCandidate(row));
   const relations = new Map(validInitialRelations(initial, candidates).map(row => [row.predecessorId, row]));
   const chips = documentRef.createElement('div'); chips.className = 'wbs-predecessor-list';
-  const add = documentRef.createElement('button'); add.type = 'button'; add.className = 'wbs-choice wbs-dependency-add'; add.textContent = '+ افزودن پیش‌نیاز';
+  const add = documentRef.createElement('button'); add.type = 'button'; add.className = 'wbs-choice wbs-dependency-add'; add.textContent = fromGantt?'+ انتخاب کار':'+ افزودن پیش‌نیاز';
 
   const paint = () => {
     chips.replaceChildren();
@@ -56,11 +57,11 @@ export function predecessorField({ documentRef = document, project, consumerId, 
       remove.setAttribute('aria-label','حذف پیش‌نیاز '+title.textContent);
       header.append(text,remove);
 
-      const type=button(RELATION_LABELS[relation.type],async()=>{
+      const type=button(labels[relation.type],async()=>{
         const {openStaticChoicePicker}=await import('../contracts/contractPickers.js');
         return openStaticChoicePicker(
-        'نوع رابطه','گزینه‌ها',RELATION_TYPES.map(value=>({value,label:RELATION_LABELS[value]})),relation.type,
-        value=>{relation.type=value;type.textContent=RELATION_LABELS[value];onChange();},null,{preserveOrder:true});
+        'نوع رابطه','گزینه‌ها',RELATION_TYPES.map(value=>({value,label:labels[value]})),relation.type,
+        value=>{relation.type=value;type.textContent=labels[value];onChange();},null,{preserveOrder:true});
       });
       type.className='wbs-input wbs-predecessor-type';
       type.setAttribute('aria-label','نوع رابطه');
@@ -109,7 +110,7 @@ export function predecessorField({ documentRef = document, project, consumerId, 
 
   add.addEventListener('click', () => {
     const tree=selectableWbsTree(project);
-    tree.title='انتخاب پیش‌نیاز';
+    tree.title=fromGantt?'انتخاب کار':'انتخاب پیش‌نیاز';
     const byTreeId=new Map(candidates.filter(row=>!relations.has(row.id)).map(row=>[
       row.kind==='workTask'?`task:${row.workId}:${row.id}`:`branch:${row.id}`,row.id,
     ]));
