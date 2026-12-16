@@ -68,7 +68,7 @@ function matchingWorkCount(nodes){
   return keys.size;
 }
 
-export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=null,{selectionMode=false,keepParent=false,canSelect=()=>true,multiple=!selectionMode,selectedIds=[]}={}){
+export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=null,{selectionMode=false,keepParent=false,canSelect=()=>true,canAddStage=()=>false,onAddStage,multiple=!selectionMode,selectedIds=[]}={}){
   const stack=[tree];
   let caption,back,search,list,dismiss;
   const draft=new Map(selectedWbsBranches(tree,multiple?selectedIds:selectedBranch?.id).map(({node})=>[node.id,node]));
@@ -147,12 +147,19 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
     const rows=query?searchExecutionBranches(current,query):current.children.map(node=>({node,path:[]}));
     if(!query && canSelect(current))add(selectionMode?(current.id?'انتخاب '+current.title:'بدون ارتباط با درخت پروژه'):(current.id?'همهٔ '+current.title:'همهٔ مراحل و کارها'),'',()=>select(current),{all:true,node:current});
     for(const {node,path} of rows){
-      const nested=node.children.length>0;
+      const nested=node.children.length>0 || canAddStage(node);
       if(!nested && !canSelect(node))continue;
       add(node.title,path.slice(0,-1).join(' · '),()=>{
         if(!nested){select(node);return;}
         stack.push(node);search.value='';list.scrollTop=0;paint('forward');
       },{hasNext:nested,node});
+    }
+    if(!query && onAddStage && canAddStage(current)){
+      add('＋ افزودن مرحله','',()=>onAddStage(current,child=>{
+        current.children.push(child);
+        paint();
+        list.scrollTop=list.scrollHeight;
+      }));
     }
     if(!buttons.childElementCount){
       const empty=document.createElement('p');empty.className='empty-state';empty.textContent='موردی پیدا نشد.';
