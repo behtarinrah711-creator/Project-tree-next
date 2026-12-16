@@ -27,7 +27,12 @@ test('work form uses Saosa sheets, pickers and numpad without progress submissio
   assert.match(source,/فعالیت منتخب/);
   assert.match(source,/hasLaborPayroll:/);
   assert.match(source,/numericButton\('taskWeight'/);
-  assert.match(source,/numericButton\('taskAmount'/);
+  assert.doesNotMatch(source,/numericButton\('taskAmount'/);
+  assert.match(source,/appendTaskInformation\(root,/);
+  const costline=readFileSync(new URL('./costlineView.js',import.meta.url),'utf8');
+  assert.match(costline,/openNumpadGeneric\(taskCostOf\(task\)/);
+  assert.match(costline,/workTaskApi\.update\(projectId,workId,taskId,\{amount\}/);
+  assert.match(costline,/suffix:' تومان'/);
   assert.doesNotMatch(source,/taskProgress/);
   assert.doesNotMatch(source,/ارسال برای تأیید/);
 });
