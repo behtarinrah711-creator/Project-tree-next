@@ -597,7 +597,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     event.stopPropagation();
     if(!canLog)return;
     openDailyExecutionReport({projectId:project.id,item,actor,day:today,statusControls:true,
-      onChanged,onReturn:returnToCalendar,onSubmitted(updated){if(item.kind==='standalone')standaloneMode='pending';else activeMode=timeState(updated,tehranTodayJalali());}});
+      onChanged,onReturn:returnToCalendar,onSubmitted(){if(item.kind==='standalone')standaloneMode='pending';}});
   };
   const stop=linkButton(documentRef,'today-card-action today-card-stop','مشاهدهٔ توقف');
   stop.onclick=event=>{
