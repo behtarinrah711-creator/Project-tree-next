@@ -83,7 +83,9 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
   const updateApply=()=>{
     const chosen=[...draft.values()];
     const count=multiple?matchingWorkCount(chosen.length?chosen:tree.children):chosen.length;
-    apply.textContent=multiple?'نمایش '+format.format(count)+' کار':'تأیید انتخاب';
+    apply.textContent=multiple && selectionMode
+      ? (chosen.length?'تأیید انتخاب '+format.format(chosen.length)+' کار':'بدون ارتباط با درخت پروژه')
+      :multiple?'نمایش '+format.format(count)+' کار':'تأیید انتخاب';
     apply.disabled=!multiple && !chosen.length;
   };
   apply.onclick=()=>{
@@ -100,7 +102,8 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
   };
   const select=node=>{
     if(!multiple || !node.id)draft.clear();
-    if(node.id || !multiple)draft.set(node.id,node);
+    if(multiple && selectionMode && draft.has(node.id))draft.delete(node.id);
+    else if(node.id || !multiple)draft.set(node.id,node);
     updateSelection();
   };
   function paint(direction=''){
