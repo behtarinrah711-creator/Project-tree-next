@@ -521,6 +521,7 @@ function enhance(windowRef, documentRef){
   applyTimelineStickyHeader(gantt, windowRef, documentRef);
   applyTimelineDependencies(gantt, entries, project, documentRef, analysis);
   applyTimelineCpm(gantt, entries, project, config, documentRef);
+  timeline.revealCreated?.();
 }
 
 function resumeObservation(){
