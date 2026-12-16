@@ -69,6 +69,7 @@ function matchingWorkCount(nodes){
 }
 
 export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=null,{selectionMode=false,keepParent=false,canSelect=()=>true,canAddStage=()=>false,onAddStage,multiple=!selectionMode,selectedIds=[]}={}){
+  const historyKey=(selectionMode?'wbs-selection:':'execution-branch-filter:')+project.id;
   const stack=[tree];
   let caption,back,search,list,dismiss;
   const draft=new Map(selectedWbsBranches(tree,multiple?selectedIds:selectedBranch?.id).map(({node})=>[node.id,node]));
@@ -90,8 +91,17 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
   };
   apply.onclick=()=>{
     const ids=[...draft.keys()];
+    const selected=()=>onSelect(multiple?ids:ids[0]);
+    const history=globalThis.window?.KarhaChildHistory;
+    // A single selection may open a numpad or another sheet. Finish the picker traversal first.
+    if(selectionMode && !multiple && !keepParent && history?.afterFuturePop &&
+      history.isOpen?.(historyKey) && window.KarhaBrowserHistory?.go){
+      history.afterFuturePop(selected);
+      dismiss();
+      return;
+    }
     dismiss();
-    onSelect(multiple?ids:ids[0]);
+    selected();
   };
   const isChecked=nodeId=>draft.has(nodeId) || (multiple && !nodeId && !draft.size);
   const updateSelection=()=>{
@@ -171,7 +181,7 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
     list.append(buttons);
   }
   const sheet=openWbsSheet({
-    title:tree.title,keepParent,footer,showSave:false,autoFocus:false,historyKey:(selectionMode?'wbs-selection:':'execution-branch-filter:')+project.id,
+    title:tree.title,keepParent,footer,showSave:false,autoFocus:false,historyKey,
     requestClose(){
       if(stack.length===1){dismiss();return;}
       stack.pop();search.value='';list.scrollTop=0;paint('backward');
