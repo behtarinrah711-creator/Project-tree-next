@@ -565,7 +565,7 @@ export const todayApi = {
       executionComments:[...(entity.executionComments || []), { id:commentId, text, createdBy:by, createdAt:at, type:'approval_rejected' }],
       executionHistory:[...(entity.executionHistory || []), event('approval_rejected', by, at, { commentId }), event('returned_to_active', by, at)],
       updatedAt:at,
-    }), { completion:false });
+    })); // Rejection already reopens the task. setCompleted(false) also resets its reported progress.
   },
 };
 
