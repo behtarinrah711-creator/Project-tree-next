@@ -11,8 +11,8 @@ import {workPath} from '../../domain/wbs/costline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {uid} from '../../data/projectFactories.js';
-import { approvalLabels, contractApprovalState } from '../../domain/contractApproval.js';
-import { isContractInFinance } from '../../domain/contractHandoff.js';
+import {appendTaskInformation} from './taskInformation.js';
+import {projectPermissionState} from '../roleManagement/permissionState.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { activityRepository } from '../../data/activityRepository.js';
 import { projectRepository } from '../../data/projectRepository.js';
@@ -26,7 +26,6 @@ import { openNumpadGeneric } from '../../ui/numpad.js';
 import {selectableWbsTree,openExecutionBranchFilter} from './executionBranchFilter.js';
 import { isExpanded, toggleExpanded } from './wbsExpandState.js';
 import { closeWbsSheet, fieldRow, openWbsSheet, workPathRow } from './wbsSheet.js';
-import { openWorkCreationSheet } from './workCreationSheet.js';
 import { predecessorField } from './predecessorField.js';
 
 import { purchaseOrderField } from './purchaseOrderField.js';
@@ -60,12 +59,6 @@ function contactName(contact){
     || contact?.name || 'مخاطب';
 }
 
-function linkedContractForWork(projectId, workId, taskId=''){
-  return (projectRepository.find(projectId)?.contracts || [])
-    .find(contract => !contract.trashed
-      && String(contract.projectItemId || '') === String(workId)
-      && (!taskId || String(contract.workTaskId || '') === String(taskId)));
-}
 
 function clearSelection(control,label,clear,hasValue){
   const wrap=document.createElement('div');wrap.className='wbs-clearable-value';
@@ -133,9 +126,9 @@ function dateField(documentRef, name, label, value, onChange){
   return fieldRow(label, selection.wrap);
 }
 
-function renderToggles(container, type, task, {contractLocked=false}={}){
+function renderToggles(container,type,task){
   container.innerHTML = '';
-  const toggles = (WORK_TYPE_TOGGLES[type] || []).filter(toggle=>type!=='پیمانکار' || toggle.key!=='hasProgressReport');
+  const toggles=(WORK_TYPE_TOGGLES[type]||[]).filter(toggle=>toggle.key!=='hasContract' && (type!=='پیمانکار' || toggle.key!=='hasProgressReport'));
   if(!toggles.length) return;
   const row = document.createElement('div');
   row.className = 'wbs-toggles-row';
@@ -146,12 +139,8 @@ function renderToggles(container, type, task, {contractLocked=false}={}){
     checkbox.type = 'checkbox';
     checkbox.name = toggle.key;
     checkbox.checked = Boolean(task?.[toggle.key]);
-    if(toggle.key==='hasContract' && contractLocked){
-      checkbox.disabled=true;
-      checkbox.title='برای برداشتن تیک، ابتدا خود قرارداد را حذف کنید';
-    }
     const text = document.createElement('span');
-    text.textContent = toggle.key==='hasContract' && type==='پیمانکار'?'ایجاد قرارداد':toggle.label;
+    text.textContent=toggle.label;
     label.append(checkbox, text);
     row.appendChild(label);
   });
@@ -257,39 +246,27 @@ async function confirmDetailSave(projectId,workId,saved,patch){
 function taskForm({ fromGantt=false, insertion=null, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
-  const parentTitles = insertion?.parentTask ? [insertion.parentTask.title] : [];
-  if(task?.parentTaskId){
-    const tasks = new Map(activeWorkTasks(work).map(item => [String(item.id), item]));
-    const visited = new Set([String(task.id)]);
-    let parent = tasks.get(String(task.parentTaskId));
-    while(parent && !visited.has(String(parent.id))){
-      visited.add(String(parent.id));
-      if(parent.title)parentTitles.unshift(parent.title);
-      parent = tasks.get(String(parent.parentTaskId || ''));
-    }
-  }
-  const path = [workPath(projectDefaults?.tasks, work.id), ...parentTitles].filter(Boolean).join(' ← ');
+  const path=workPath(projectDefaults?.tasks,work.id);
   const editing = Boolean(task);
-  const scheduleRevisions=editing?flattenDependencyCandidates(projectDefaults?.tasks).flatMap(row=>
+  const canSee=key=>projectPermissionState(projectId,[key]).visible;
+  const showSchedule=fromGantt && canSee('planning:timeline');
+  const scheduleRevisions=editing && showSchedule?flattenDependencyCandidates(projectDefaults?.tasks).flatMap(row=>
     (row.item.executionHistory||[]).flatMap(event=>
       [...(event.scheduleImpactHistory||[]),event.scheduleImpact].filter(Boolean).flatMap(revision=>{
         const dates=row.id===String(task.id)?revision:revision.affectedRows?.find(value=>value.id===String(task.id));
         return dates?[{...dates,at:revision.at||event.at,reason:event.reason}]:[];
       }))).sort((a,b)=>b.at-a.at):[];
-  const forecast=editing && !saveStandalone?projectInterruptionForecast(projectDefaults):null;
+  const forecast=editing && canSee('planning:timeline')?projectInterruptionForecast(projectDefaults):null;
   const projected=forecast && flattenDependencyCandidates(forecast.project.tasks).find(row=>row.id===String(task.id))?.item;
   const actualFinish=editing?executionDateRange(task)?.end:null;
   const locked=Boolean(projected?.scheduleStart && projected.scheduleEnd && (
     task.baselineStart && task.baselineEnd || task.updatedSchedule || forecast.starts.has(String(task.id)) ||
     projected.scheduleStart!==task.scheduleStart || projected.scheduleEnd!==task.scheduleEnd));
   const stopped=locked && forecast.starts.has(String(task.id));
-  const subwork=task?.isSubwork===true || Boolean(insertion?.parentTask);
-  const parentTaskId=task?.parentTaskId || insertion?.parentTask?.id || '';
+  const subwork=task?.isSubwork===true;
+  const parentTaskId=task?.parentTaskId||'';
   const documentRef = document;
-  const linkedContract=task ? linkedContractForWork(projectId,work.id,task.id) : null;
-  const reviewersLocked=['pending','approved'].includes(linkedContract?.approvalStatus);
-  const initialResponsibilities=workFormResponsibleIds(projectDefaults,task,{contractLocked:reviewersLocked});
-  const contractor=linkedContract ? contactRepository.get(projectId,linkedContract.contractorId || linkedContract.contactId) : null;
+  const initialResponsibilities=workFormResponsibleIds(projectDefaults,task);
   let titleEditor;
   let saving=false;
   let milestoneField;
@@ -299,33 +276,31 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
   function readDraft(root){
     const responsibilities={
       followUp:root._assigneeIds(),finance:root._financeIds(),
-      workApproval:root._executionApproverIds(),contractApproval:root._contractApproverIds(),
+      workApproval:root._executionApproverIds(),
     };
     const clearedResponsibilityRoles=Object.keys(responsibilities).filter(role=>
       !responsibilities[role].length && (initialResponsibilities[role].length || task?.clearedResponsibilityRoles?.includes(role)));
     const draft = {
       title:(titleEditor.textContent || '').trim(),
       type:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? ''),
-      scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
-      scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
-      ...(!saveStandalone?{scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
-        scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value)}:{}),
+      ...(showSchedule?{
+        scheduleStart:root.querySelector('[name="taskStart"]').dataset.value,
+        scheduleEnd:root.querySelector('[name="taskEnd"]').dataset.value,
+        scheduleMode:root.querySelector('[name="taskScheduleMode"]').value||'manual',
+        scheduleDuration:Number(root.querySelector('[name="taskDuration"]').dataset.value),
+        predecessorIds:root._taskDependency?.value() || [],
+        dependencies:root._taskDependency?.relations() || [],
+      }:{}),
       priority:root.querySelector('[name="taskPriority"]').value||'normal',
       assigneeContactIds:responsibilities.followUp,
       financeContactIds:responsibilities.finance,
       assigneeContactId:responsibilities.followUp[0] || '',
       clearedResponsibilityRoles,
       activityId:root.querySelector('[name="taskActivity"]')?.dataset.value || '',
-      contractTemplateId:root.querySelector('[name="taskContractTemplate"]')?.dataset.value || '',
       counterpartyContactId:root.querySelector('[name="taskCounterparty"]')?.dataset.value || '',
       executionApproverContactIds:responsibilities.workApproval,
-      contractApproverContactIds:responsibilities.contractApproval,
       contractorContactId:'',
       weight:Number(root.querySelector('[name="taskWeight"]').dataset.value),
-      amount:Number(root.querySelector('[name="taskAmount"]')?.dataset.value) || 0,
-      predecessorIds:root._taskDependency?.value() || [],
-      dependencies:root._taskDependency?.relations() || [],
-      hasContract:!!root.querySelector('[name="hasContract"]')?.checked,
       hasProgressReport:(root.querySelector('[name="taskType"]')?.value ?? task?.type ?? '')==='پیمانکار'
         ?Boolean(task?.type==='پیمانکار' && task.hasProgressReport):!!root.querySelector('[name="hasProgressReport"]')?.checked,
       hasInvoice:!!root.querySelector('[name="hasInvoice"]')?.checked,
@@ -338,7 +313,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       purchasePaymentRoute:root.querySelector('[name="purchasePaymentRoute"]')?.value,
       purchaseCustodianId:root.querySelector('[name="purchaseCustodianId"]')?.value,
     }));
-    if(locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
+    if(showSchedule && locked)Object.assign(draft,{scheduleStart:task.scheduleStart,scheduleEnd:task.scheduleEnd,scheduleDuration:task.scheduleDuration,
       scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
     if(draft.type==='خرید' && purchaseItems){
       draft.purchaseItems=purchaseItems.value();
@@ -365,40 +340,14 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       if(!subwork)section('مشخصات کار');
       const contacts = contactRepository.list(projectId).filter(contact => contact && !contact.trashed);
       const activities=activityRepository.list(projectId).filter(activity=>activity && !activity.trashed);
-      let counterpartyContactId = task?.counterpartyContactId ?? contractor?.id ?? '';
+      let counterpartyContactId=task?.counterpartyContactId || task?.contractorContactId || '';
       let activityId=task?.activityId || '';
       const togglesContainer = documentRef.createElement('div');
       togglesContainer.className = 'wbs-toggles-container';
-      const contractSummary = documentRef.createElement('div');
-      contractSummary.className = 'wbs-note';
-      const paintContractSummary = () => {
-        const checkbox = togglesContainer.querySelector('[name="hasContract"]');
-        contractSummary.hidden = !checkbox?.checked;
-        if(!checkbox?.checked){
-          contractSummary.textContent = '';
-          return;
-        }
-        if(!linkedContract){
-          contractSummary.textContent = 'قرارداد هنوز ایجاد نشده';
-          return;
-        }
-        const state = contractApprovalState(linkedContract);
-        const status = linkedContract.accountingStatus === 'accepted' ? 'تأیید شده توسط بخش مالی'
-          : isContractInFinance(linkedContract) ? 'ارسال شده به مالی'
-          : state === 'approved' && linkedContract.signedAt ? 'امضا شده'
-          : state === 'ready' ? 'تکمیل شده' : approvalLabels[state];
-        const number = linkedContract.contractNo ? `شماره قرارداد ${linkedContract.contractNo}` : 'در انتظار شماره قرارداد';
-        contractSummary.textContent = `${number} · ${status}`;
-      };
-      togglesContainer.addEventListener('change', paintContractSummary);
       const counterpartyContainer = documentRef.createElement('div');
       counterpartyContainer.className = 'wbs-counterparty-container';
       const activityContainer=documentRef.createElement('div');
-      const amountContainer=documentRef.createElement('div');
-      let amount=taskCostOf(task);
-      let paintContractApprovers=()=>{};
       let refreshPurchaseApprovers=()=>{};
-      let paintTemplate=()=>{};
       const purchaseFields=documentRef.createElement('div');
       const purchasePolicy=projectDefaults?.settings?.purchaseFinanceApproval || 'optional';
       const defaultRequired=purchasePolicy!=='optional';
@@ -443,35 +392,26 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       const renderTypeFields = val => {
         purchaseFields.hidden=val!=='خرید';
         if(val==='خرید')loadPurchaseCustodians();
-        renderToggles(togglesContainer, val, task,{
-          contractLocked:Boolean(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft')),
-        });
-        paintContractSummary();
+        renderToggles(togglesContainer,val,task);
         if(purchaseItems)purchaseItems.element.hidden=val!=='خرید';
         if(purchaseDocuments)purchaseDocuments.element.hidden=val!=='خرید';
         renderCounterparty(counterpartyContainer, {
           type:val, contacts, activities, value:counterpartyContactId, workId:work.id, documentRef,
           onSelect:value => { counterpartyContactId = value; },
         });
-        amount=amountContainer.querySelector('[name="taskAmount"]')?.dataset.value ?? amount;
         activityContainer.replaceChildren();
-        amountContainer.replaceChildren();
         if(val !== FOLLOW_UP_WORK_TYPE){
           renderActivity(activityContainer,{activities,value:activityId,workId:work.id,documentRef,onSelect:value=>{activityId=value;}});
-          amountContainer.appendChild(fieldRow('مبلغ',numericButton('taskAmount',amount,{money:true})));
         }
-        paintContractApprovers();
-        paintTemplate();
         refreshPurchaseApprovers();
       };
       const initialType=task?.type || '';
       if(!subwork)purchaseItems=purchaseItemsField(documentRef,task?.purchaseItems,{readOnly,numericButton});
       const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)root.appendChild(fieldRow('نوع کار',type));
-      if(!subwork)root.append(togglesContainer, contractSummary);
+      if(!subwork)root.append(togglesContainer);
       if(!subwork)root.append(counterpartyContainer,purchaseFields);
       if(!subwork)renderTypeFields(initialType);
-      else amountContainer.append(fieldRow('مبلغ',numericButton('taskAmount',amount,{money:true})));
       if(!subwork){
         root.append(activityContainer,purchaseItems.element);
         if(task && !saveStandalone){
@@ -481,184 +421,203 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           root.append(purchaseDocuments.element);
         }
       }
-      const templateContainer=documentRef.createElement('div');
-      const templateButton=documentRef.createElement('button');templateButton.type='button';templateButton.name='taskContractTemplate';templateButton.className='wbs-input';
-      templateButton.dataset.value=task?.contractTemplateId || linkedContract?.templateId || '';
-      templateButton.disabled=Boolean(linkedContract && !(linkedContract.isDraft || linkedContract.status==='draft'));
-      const templates=()=> (projectRepository.find(projectId)?.contractTemplates || []).filter(t=>!t.trashed);
-      paintTemplate=()=>{
-        templateContainer.hidden=!togglesContainer.querySelector('[name="hasContract"]')?.checked;
-        templateButton.textContent=templates().find(t=>String(t.id)===templateButton.dataset.value)?.title || 'انتخاب قالب قرارداد';
-      };
-      templateButton.addEventListener('click',()=>openSearchPicker({
-        title:'انتخاب قالب قرارداد',listTitle:'قالب‌های قرارداد',selectedTitle:'قالب منتخب',
-        contextKey:`wbs-task-contract-template:${work.id}`,resourceType:'other',showStar:false,showAdd:false,
-        items:[{id:'',name:'بدون قالب'},...templates().map(t=>({id:t.id,name:t.title || 'قالب قرارداد'}))],
-        onSelect:selected=>{templateButton.dataset.value=String(selected.id);paintTemplate();}
-      }));
-      templateContainer.appendChild(fieldRow('قالب قرارداد',templateButton));if(!subwork)root.appendChild(templateContainer);
-      togglesContainer.addEventListener('change',paintTemplate);paintTemplate();
-
-      const preferredMode=editing?(task.scheduleMode||'manual'):'';
-      let scheduleModeTouched=false;
-      let duration=task?.scheduleDuration||0;
-      if(locked && !duration){
-        const from=jalaliDayNumber(task.scheduleStart),to=jalaliDayNumber(task.scheduleEnd);
-        if(from!==null && to!==null)duration=to-from+1;
-      }
-      let selectedEnd=task?.scheduleEnd||'';
-      let manualStart=task?.scheduleStart||'',manualEnd=selectedEnd;
-      let wasAutomatic=preferredMode==='auto';
-      const sourceItems=new Map(flattenDependencyCandidates(projectWithPlannedSchedule(projectDefaults)?.tasks)
-        .map(row=>[row.id,row.kind==='workTask'?{...row.item,kind:'workTask'}:row.item]));
-      const mode=optionButton({name:'taskScheduleMode',value:preferredMode||'manual',clearLabel:'روش زمان‌بندی',
-        options:[{id:'manual',name:'دستی'},{id:'auto',name:'خودکار براساس پیش‌نیاز'}],
-        onChange:()=>{scheduleModeTouched=true;updateSchedule('mode');}});
-      const startRow=dateField(documentRef,'taskStart','تاریخ شروع',task?.scheduleStart||'',()=>updateSchedule('start'));
-      const endRow=dateField(documentRef,'taskEnd','تاریخ پایان',selectedEnd,()=>{
-        selectedEnd=end.dataset.value;updateSchedule('end');
-      });
-      const start=startRow.querySelector('button'),end=endRow.querySelector('button');
-      const durationButton=numericButton('taskDuration',duration,{suffix:' روز',onChange:value=>{
-        duration=value;updateSchedule('duration');
-      }});
-      const manualDates=documentRef.createElement('div');
-      const calculatedDates=documentRef.createElement('div');
-      calculatedDates.className='wbs-calculated-dates';
-      calculatedDates.hidden=true;
-      calculatedDates.setAttribute('aria-live','polite');
-      const warning=documentRef.createElement('p');
-      warning.className='wbs-sheet-hint';
-      warning.setAttribute('role','status');
-      const lookup=id=>scheduleRangeOf(sourceItems.get(id));
-      const setDate=(button,value)=>{
-        button.dataset.value=value||'';
-        button.repaintDate();
-      };
-      let refreshUpdatedSchedule, arrangeGanttSchedule;
-      function updateSchedule(trigger){
-        if(trigger==='dependency')arrangeGanttSchedule?.();
-        if(locked){
-          refreshUpdatedSchedule?.();
-          return;
-        }
-        const relations=root._taskDependency?.relations()||[];
-        if(!editing && !scheduleModeTouched)mode.querySelector('.wbs-task-option-select').setOption(relations.length?'auto':'manual');
-        const auto=mode.querySelector('input').value==='auto';
-        if(auto && !wasAutomatic){
-          manualStart=start.dataset.value;
-          manualEnd=end.dataset.value;
-        }
-        if(!auto && wasAutomatic){
-          setDate(start,manualStart);
-          setDate(end,manualEnd);
-        }
-        wasAutomatic=auto;
-        const dates=auto?calculatedDates:manualDates;
-        if(startRow.parentNode!==dates)dates.append(startRow,endRow);
-        calculatedDates.hidden=!auto;
-        start.disabled=auto;
-        let first=jalaliDayNumber(start.dataset.value),last=jalaliDayNumber(end.dataset.value);
-        if(auto){
-          if((trigger==='end'||(!duration && selectedEnd)) && selectedEnd){
-            const limit=jalaliDayNumber(selectedEnd);
-            const bounds=relations.map(link=>{
-              const range=lookup(link.predecessorId);
-              if(!range)return null;
-              if(link.type==='FF')return limit>=range.end+link.lagDays?undefined:null;
-              return (link.type==='SS'?range.start:range.end+1)+link.lagDays;
-            });
-            const starts=bounds.filter(Number.isFinite);
-            if(starts.length && !bounds.includes(null) && limit>=Math.max(...starts))duration=limit-Math.max(...starts)+1;
-            else if(trigger==='end')duration=0;
-          }
-          first=requiredScheduleStart({dependencies:relations},Math.max(1,duration),lookup);
-          setDate(start,first===null?'':scheduleDate(first));
-          setDate(end,first!==null && duration>0?scheduleDate(first+duration-1):'');
-          warning.textContent=first===null?(subwork && relations.length?'تاریخ‌ها پس از زمان‌بندی پیش‌نیاز محاسبه می‌شوند.':'برای زمان‌بندی خودکار، پیش‌نیاز را انتخاب کنید.')
-            :duration<=0?'مدت را وارد کنید یا تاریخ پایان معتبر انتخاب کنید.':'';
-        }else{
-          if((trigger==='duration'||(trigger==='start' && last===null)) && first!==null && duration>0){
-            last=first+duration-1;setDate(end,scheduleDate(last));
-          }else duration=first!==null && last!==null && last>=first?last-first+1:0;
-          const bound=requiredScheduleStart({dependencies:relations},Math.max(1,duration),lookup);
-          warning.textContent=first!==null && bound!==null && first<bound?'تاریخ شروع با پیش‌نیاز تداخل دارد.':'';
-        }
-        end.disabled=auto && duration>0;
-        start.repaintDate();end.repaintDate();
-        durationButton.dataset.value=String(duration);
-        durationButton.textContent=duration?new Intl.NumberFormat('fa-IR').format(duration)+' روز':'وارد کردن مدت';
-      }
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
-      const scheduleStartIndex=root.childElementCount;
-      section(fromGantt && !locked?'زمان‌بندی به‌روز':locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
-      if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
-      manualDates.append(startRow,endRow);
-      root.append(manualDates);
-      if(!saveStandalone)root.append(fieldRow(locked?'مدت مبنا':'مدت انجام کار',durationButton),warning);
-      const currentStartIndex=locked?root.childElementCount:scheduleStartIndex;
-      if(locked){
-        if(task.baselineStart && task.baselineEnd){
-          setDate(start,task.baselineStart);
-          setDate(end,task.baselineEnd);
-          const baseDays=jalaliDayNumber(task.baselineEnd)-jalaliDayNumber(task.baselineStart)+1;
-          durationButton.textContent=new Intl.NumberFormat('fa-IR').format(baseDays)+' روز';
+      let finishGantt;
+      if(showSchedule){
+        const preferredMode=editing?(task.scheduleMode||'manual'):'';
+        let scheduleModeTouched=false;
+        let duration=task?.scheduleDuration||0;
+        if(locked && !duration){
+          const from=jalaliDayNumber(task.scheduleStart),to=jalaliDayNumber(task.scheduleEnd);
+          if(from!==null && to!==null)duration=to-from+1;
         }
-        for(const control of [...mode.querySelectorAll('button'),...manualDates.querySelectorAll('button'),durationButton])control.disabled=true;
-        section('زمان‌بندی به‌روز');
-        const automatic=preferredMode==='auto';
-        const updatedStart=dateField(documentRef,'updatedTaskStart','تاریخ شروع',projected.scheduleStart||'');
-        const updatedEnd=dateField(documentRef,'updatedTaskEnd','تاریخ پایان',projected.scheduleEnd||'');
-        const first=updatedStart.querySelector('button'),last=updatedEnd.querySelector('button');
-        const segment=forecast.segments.get(String(task.id))?.at(-1);
-        const initial=stopped?segment.end-segment.start+1:
-          jalaliDayNumber(projected.scheduleEnd)-jalaliDayNumber(projected.scheduleStart)+1;
-        let durationValue=initial;
-        const revisedDuration=numericButton('updatedTaskDuration',initial,{suffix:' روز',onChange:value=>{
-          durationValue=value;
-          if(automatic || stopped){
-            refreshUpdatedSchedule?.();
-          }else{
-            const day=jalaliDayNumber(first.dataset.value);
-            if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
-          }
+        let selectedEnd=task?.scheduleEnd||'';
+        let manualStart=task?.scheduleStart||'',manualEnd=selectedEnd;
+        let wasAutomatic=preferredMode==='auto';
+        const sourceItems=new Map(flattenDependencyCandidates(projectWithPlannedSchedule(projectDefaults)?.tasks)
+          .map(row=>[row.id,row.kind==='workTask'?{...row.item,kind:'workTask'}:row.item]));
+        const mode=optionButton({name:'taskScheduleMode',value:preferredMode||'manual',clearLabel:'روش زمان‌بندی',
+          options:[{id:'manual',name:'دستی'},{id:'auto',name:'خودکار براساس پیش‌نیاز'}],
+          onChange:()=>{scheduleModeTouched=true;updateSchedule('mode');}});
+        const startRow=dateField(documentRef,'taskStart','تاریخ شروع',task?.scheduleStart||'',()=>updateSchedule('start'));
+        const endRow=dateField(documentRef,'taskEnd','تاریخ پایان',selectedEnd,()=>{
+          selectedEnd=end.dataset.value;updateSchedule('end');
+        });
+        const start=startRow.querySelector('button'),end=endRow.querySelector('button');
+        const durationButton=numericButton('taskDuration',duration,{suffix:' روز',onChange:value=>{
+          duration=value;updateSchedule('duration');
         }});
-        first.disabled=automatic || stopped || actualFinish!=null;
-        last.disabled=automatic || stopped || actualFinish!=null;
-        revisedDuration.disabled=actualFinish!=null;
-        root.append(updatedStart,updatedEnd,fieldRow(stopped?'مدت باقی‌مانده':'مدت انجام کار',revisedDuration));
-        root._updatedSchedule=()=>{
-          if(stopped)return durationValue===initial?task.updatedSchedule:{...task.updatedSchedule,remainingDuration:durationValue};
-          if(automatic)return durationValue===initial?task.updatedSchedule:{duration:durationValue};
-          if(first.dataset.value===projected.scheduleStart && last.dataset.value===projected.scheduleEnd && durationValue===initial)return task.updatedSchedule;
-          const from=jalaliDayNumber(first.dataset.value),to=jalaliDayNumber(last.dataset.value);
-          const duration=from===null || to===null?0:to-from+1;
-          const previousStart=updatedStartOverride(task);
-          const changedStart=first.dataset.value!==projected.scheduleStart;
-          const explicitStart=changedStart?from:previousStart;
-          return explicitStart===null?{duration}:{start:scheduleDate(explicitStart),startExplicit:true,duration};
+        const manualDates=documentRef.createElement('div');
+        const calculatedDates=documentRef.createElement('div');
+        calculatedDates.className='wbs-calculated-dates';
+        calculatedDates.hidden=true;
+        calculatedDates.setAttribute('aria-live','polite');
+        const warning=documentRef.createElement('p');
+        warning.className='wbs-sheet-hint';
+        warning.setAttribute('role','status');
+        const lookup=id=>scheduleRangeOf(sourceItems.get(id));
+        const setDate=(button,value)=>{
+          button.dataset.value=value||'';
+          button.repaintDate();
         };
-        if(automatic || stopped)refreshUpdatedSchedule=()=>{
-          const dependencies=root._taskDependency?.relations()||[];
-          const draft={...task,dependencies,predecessorIds:dependencies.map(link=>link.predecessorId),
-            updatedSchedule:root._updatedSchedule()};
-          const preview=projectInterruptionForecast(projectWithInterruptionEntity(projectDefaults,{kind:'task',id:task.id},draft));
-          const current=flattenDependencyCandidates(preview.project.tasks).find(row=>row.id===String(task.id))?.item;
-          if(current){
-            setDate(first,current.scheduleStart);
-            setDate(last,current.scheduleEnd);
+        let refreshUpdatedSchedule, arrangeGanttSchedule;
+        function updateSchedule(trigger){
+          if(trigger==='dependency')arrangeGanttSchedule?.();
+          if(locked){
+            refreshUpdatedSchedule?.();
+            return;
           }
+          const relations=root._taskDependency?.relations()||[];
+          if(!editing && !scheduleModeTouched)mode.querySelector('.wbs-task-option-select').setOption(relations.length?'auto':'manual');
+          const auto=mode.querySelector('input').value==='auto';
+          if(auto && !wasAutomatic){
+            manualStart=start.dataset.value;
+            manualEnd=end.dataset.value;
+          }
+          if(!auto && wasAutomatic){
+            setDate(start,manualStart);
+            setDate(end,manualEnd);
+          }
+          wasAutomatic=auto;
+          const dates=auto?calculatedDates:manualDates;
+          if(startRow.parentNode!==dates)dates.append(startRow,endRow);
+          calculatedDates.hidden=!auto;
+          start.disabled=auto;
+          let first=jalaliDayNumber(start.dataset.value),last=jalaliDayNumber(end.dataset.value);
+          if(auto){
+            if((trigger==='end'||(!duration && selectedEnd)) && selectedEnd){
+              const limit=jalaliDayNumber(selectedEnd);
+              const bounds=relations.map(link=>{
+                const range=lookup(link.predecessorId);
+                if(!range)return null;
+                if(link.type==='FF')return limit>=range.end+link.lagDays?undefined:null;
+                return (link.type==='SS'?range.start:range.end+1)+link.lagDays;
+              });
+              const starts=bounds.filter(Number.isFinite);
+              if(starts.length && !bounds.includes(null) && limit>=Math.max(...starts))duration=limit-Math.max(...starts)+1;
+              else if(trigger==='end')duration=0;
+            }
+            first=requiredScheduleStart({dependencies:relations},Math.max(1,duration),lookup);
+            setDate(start,first===null?'':scheduleDate(first));
+            setDate(end,first!==null && duration>0?scheduleDate(first+duration-1):'');
+            warning.textContent=first===null?(subwork && relations.length?'تاریخ‌ها پس از زمان‌بندی پیش‌نیاز محاسبه می‌شوند.':'برای زمان‌بندی خودکار، پیش‌نیاز را انتخاب کنید.')
+              :duration<=0?'مدت را وارد کنید یا تاریخ پایان معتبر انتخاب کنید.':'';
+          }else{
+            if((trigger==='duration'||(trigger==='start' && last===null)) && first!==null && duration>0){
+              last=first+duration-1;setDate(end,scheduleDate(last));
+            }else duration=first!==null && last!==null && last>=first?last-first+1:0;
+            const bound=requiredScheduleStart({dependencies:relations},Math.max(1,duration),lookup);
+            warning.textContent=first!==null && bound!==null && first<bound?'تاریخ شروع با پیش‌نیاز تداخل دارد.':'';
+          }
+          end.disabled=auto && duration>0;
+          start.repaintDate();end.repaintDate();
+          durationButton.dataset.value=String(duration);
+          durationButton.textContent=duration?new Intl.NumberFormat('fa-IR').format(duration)+' روز':'وارد کردن مدت';
+        }
+        const scheduleStartIndex=root.childElementCount;
+        section(fromGantt && !locked?'زمان‌بندی به‌روز':locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
+        if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
+        manualDates.append(startRow,endRow);
+        root.append(manualDates);
+        if(!saveStandalone)root.append(fieldRow(locked?'مدت مبنا':'مدت انجام کار',durationButton),warning);
+        const currentStartIndex=locked?root.childElementCount:scheduleStartIndex;
+        if(locked){
+          if(task.baselineStart && task.baselineEnd){
+            setDate(start,task.baselineStart);
+            setDate(end,task.baselineEnd);
+            const baseDays=jalaliDayNumber(task.baselineEnd)-jalaliDayNumber(task.baselineStart)+1;
+            durationButton.textContent=new Intl.NumberFormat('fa-IR').format(baseDays)+' روز';
+          }
+          for(const control of [...mode.querySelectorAll('button'),...manualDates.querySelectorAll('button'),durationButton])control.disabled=true;
+          section('زمان‌بندی به‌روز');
+          const automatic=preferredMode==='auto';
+          const updatedStart=dateField(documentRef,'updatedTaskStart','تاریخ شروع',projected.scheduleStart||'');
+          const updatedEnd=dateField(documentRef,'updatedTaskEnd','تاریخ پایان',projected.scheduleEnd||'');
+          const first=updatedStart.querySelector('button'),last=updatedEnd.querySelector('button');
+          const segment=forecast.segments.get(String(task.id))?.at(-1);
+          const initial=stopped?segment.end-segment.start+1:
+            jalaliDayNumber(projected.scheduleEnd)-jalaliDayNumber(projected.scheduleStart)+1;
+          let durationValue=initial;
+          const revisedDuration=numericButton('updatedTaskDuration',initial,{suffix:' روز',onChange:value=>{
+            durationValue=value;
+            if(automatic || stopped){
+              refreshUpdatedSchedule?.();
+            }else{
+              const day=jalaliDayNumber(first.dataset.value);
+              if(day!==null && value>0)setDate(last,scheduleDate(day+value-1));
+            }
+          }});
+          first.disabled=automatic || stopped || actualFinish!=null;
+          last.disabled=automatic || stopped || actualFinish!=null;
+          revisedDuration.disabled=actualFinish!=null;
+          root.append(updatedStart,updatedEnd,fieldRow(stopped?'مدت باقی‌مانده':'مدت انجام کار',revisedDuration));
+          root._updatedSchedule=()=>{
+            if(stopped)return durationValue===initial?task.updatedSchedule:{...task.updatedSchedule,remainingDuration:durationValue};
+            if(automatic)return durationValue===initial?task.updatedSchedule:{duration:durationValue};
+            if(first.dataset.value===projected.scheduleStart && last.dataset.value===projected.scheduleEnd && durationValue===initial)return task.updatedSchedule;
+            const from=jalaliDayNumber(first.dataset.value),to=jalaliDayNumber(last.dataset.value);
+            const duration=from===null || to===null?0:to-from+1;
+            const previousStart=updatedStartOverride(task);
+            const changedStart=first.dataset.value!==projected.scheduleStart;
+            const explicitStart=changedStart?from:previousStart;
+            return explicitStart===null?{duration}:{start:scheduleDate(explicitStart),startExplicit:true,duration};
+          };
+          if(automatic || stopped)refreshUpdatedSchedule=()=>{
+            const dependencies=root._taskDependency?.relations()||[];
+            const draft={...task,dependencies,predecessorIds:dependencies.map(link=>link.predecessorId),
+              updatedSchedule:root._updatedSchedule()};
+            const preview=projectInterruptionForecast(projectWithInterruptionEntity(projectDefaults,{kind:'task',id:task.id},draft));
+            const current=flattenDependencyCandidates(preview.project.tasks).find(row=>row.id===String(task.id))?.item;
+            if(current){
+              setDate(first,current.scheduleStart);
+              setDate(last,current.scheduleEnd);
+            }
+          };
+        }
+        const currentEndIndex=root.childElementCount;
+        if(!saveStandalone){
+          const dependency = predecessorField({ fromGantt, documentRef, project:projectRepository.find(projectId), consumerId:task?.id || `new:${work.id}`, excludeIds:subwork?[String(work.id),String(parentTaskId)]:[], initial:task?(task.dependencies?.length?task.dependencies:task.predecessorIds||[])
+            :!insertion && !activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
+          root.append(dependency.element,calculatedDates);
+          root._taskDependency=dependency;
+        }
+        const scheduleEndIndex=root.childElementCount;
+        updateSchedule('initial');
+        finishGantt=()=>{
+          // Move the existing controls so validation, listeners and draft values stay intact.
+          const fields=Array.from(root.children);
+          const more=documentRef.createElement('details');
+          more.className='wbs-gantt-more';
+          const summary=documentRef.createElement('summary');
+          summary.innerHTML='<span class="more-label">بیشتر</span><span class="less-label">کمتر</span>';
+          more.append(summary,...fields.slice(pathEnd,scheduleStartIndex),...fields.slice(scheduleEndIndex));
+          root.classList.add('wbs-gantt-task-form');
+          const current=documentRef.createElement('div');
+          const dependency=root._taskDependency;
+          current.append(...fields.slice(currentStartIndex,currentEndIndex));
+          if(dependency){
+            if(locked)calculatedDates.remove();
+            else manualDates.after(calculatedDates);
+            arrangeGanttSchedule=()=>{
+              if(dependency.value().length)dependency.element.after(current);
+              else dependency.element.before(current);
+            };
+            arrangeGanttSchedule();
+          }else root.append(current);
+          if(locked){
+            const baseline=documentRef.createElement('details');
+            baseline.className='wbs-gantt-baseline';
+            baseline.hidden=!(task.baselineStart && task.baselineEnd);
+            const toggle=documentRef.createElement('summary');
+            toggle.textContent='بیس‌لاین';
+            fields[scheduleStartIndex].remove();
+            baseline.append(toggle,...fields.slice(scheduleStartIndex+1,currentStartIndex));
+            root.append(baseline);
+          }
+          root.append(more);
         };
       }
-      const currentEndIndex=root.childElementCount;
-      if(!saveStandalone){
-        const dependency = predecessorField({ fromGantt, documentRef, project:projectRepository.find(projectId), consumerId:task?.id || `new:${work.id}`, excludeIds:subwork?[String(work.id),String(parentTaskId)]:[], initial:task?(task.dependencies?.length?task.dependencies:task.predecessorIds||[])
-          :!insertion && !activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
-        root.append(dependency.element,calculatedDates);
-        root._taskDependency=dependency;
-      }
-      const scheduleEndIndex=root.childElementCount;
       if(!subwork)section('مسئولان');
 
       let assigneeIds=initialResponsibilities.followUp;
@@ -715,45 +674,9 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       }
       root._executionApproverIds=()=>approverRow.hidden?[]:approverIds;
 
-      const contractApprovers=documentRef.createElement('div');
-      let contractApproverContactIds=initialResponsibilities.contractApproval;
-      paintContractApprovers=()=>{
-        contractApprovers.replaceChildren();
-        const controls=documentRef.createElement('div');
-        contractApproverContactIds.forEach(id=>{
-          const selected=contacts.find(contact=>String(contact.id)===String(id));
-          const row=documentRef.createElement('div');row.className='wbs-contract-approver';
-          const name=documentRef.createElement('span');name.textContent=selected?contactName(selected):'مخاطب حذف‌شده';
-          const remove=documentRef.createElement('button');remove.type='button';remove.textContent='×';remove.disabled=readOnly || reviewersLocked;
-          remove.setAttribute('aria-label','برداشتن مسئول تأیید قرارداد');
-          remove.addEventListener('click',()=>{contractApproverContactIds=contractApproverContactIds.filter(value=>value!==id);paintContractApprovers();});
-          row.append(name,remove);controls.appendChild(row);
-        });
-        const select=documentRef.createElement('button');select.type='button';select.className='wbs-input';select.disabled=readOnly || reviewersLocked;
-        select.textContent=contractApproverContactIds.length?'افزودن مسئول تأیید قرارداد':'انتخاب مسئول تأیید قرارداد';
-        select.addEventListener('click',()=>openSearchPicker({
-          title:'انتخاب مسئول تأیید قرارداد',listTitle:'مخاطبین',selectedTitle:'مسئول تأیید قرارداد',
-          contextKey:`wbs-contract-approvers:${work.id}`,
-          items:contacts.filter(contact=>!contractApproverContactIds.includes(String(contact.id))).map(contact=>({id:contact.id,name:contactName(contact)})),
-          resourceType:'contact',showStar:false,showAdd:false,
-          onSelect:selected=>{const id=String(selected.id);if(!contractApproverContactIds.includes(id))contractApproverContactIds.push(id);paintContractApprovers();}
-        }));
-        controls.appendChild(select);contractApprovers.appendChild(fieldRow('مسئول تأیید قرارداد',controls));
-      };
-      if(!subwork)root.appendChild(contractApprovers);paintContractApprovers();
-      root._contractApproverIds=()=>contractApproverContactIds;
-
-      if(!subwork && contractor){
-        const note = documentRef.createElement('div');
-        note.className = 'wbs-note';
-        note.textContent = `پیمانکار از قرارداد خوانده می‌شود: ${contactName(contractor)}`;
-        root.appendChild(note);
-      }
       if(subwork)root.append(fieldRow('درجه اهمیت',priority));
-      root.append(amountContainer,fieldRow('وزن',numericButton('taskWeight',task?.weight || 1)));
-      if(!saveStandalone)updateSchedule('initial');
-
-      if(!saveStandalone){
+      root.append(fieldRow('وزن',numericButton('taskWeight',task?.weight||1)));
+      if(showSchedule){
         milestoneField=workMilestoneField(projectDefaults,work.id,task?.id,optionButton);
         if(milestoneField)root.append(milestoneField.row);
       }
@@ -771,7 +694,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           root.appendChild(remove);
         }
       }
-      const taskBaselines=editing?baselineVersions(projectDefaults).filter(version=>version.ranges?.[String(task.id)]):[];
+      const taskBaselines=editing && showSchedule?baselineVersions(projectDefaults).filter(version=>version.ranges?.[String(task.id)]):[];
       if(scheduleRevisions.length || taskBaselines.length){
         const history=documentRef.createElement('details');
         const summary=documentRef.createElement('summary');
@@ -794,7 +717,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
         }
         root.append(history);
       }
-      if(editing){
+      if(editing && showSchedule && canSee('execution:today')){
         const interruptions=(task.executionHistory||[]).filter(event=>['planned_pause','execution_obstacle','start_delayed'].includes(event?.type));
         if(interruptions.length){
           const details=documentRef.createElement('details');
@@ -811,40 +734,14 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           }
           root.append(details);
         }
+      }
+      if(editing && canSee('planning:tree') && canSee('planning:costline') && canSee('planning:timeline') && canSee('execution:today') && canSee('contracts')){
         root.append(renderWorkFormHistory(documentRef,task));
       }
-      if(fromGantt){
-        // Move the existing controls so validation, listeners and draft values stay intact.
-        const fields=Array.from(root.children);
-        const more=documentRef.createElement('details');
-        more.className='wbs-gantt-more';
-        const summary=documentRef.createElement('summary');
-        summary.innerHTML='<span class="more-label">بیشتر</span><span class="less-label">کمتر</span>';
-        more.append(summary,...fields.slice(pathEnd,scheduleStartIndex),...fields.slice(scheduleEndIndex));
-        root.classList.add('wbs-gantt-task-form');
-        const current=documentRef.createElement('div');
-        const dependency=root._taskDependency;
-        current.append(...fields.slice(currentStartIndex,currentEndIndex));
-        if(dependency){
-          if(locked)calculatedDates.remove();
-          else manualDates.after(calculatedDates);
-          arrangeGanttSchedule=()=>{
-            if(dependency.value().length)dependency.element.after(current);
-            else dependency.element.before(current);
-          };
-          arrangeGanttSchedule();
-        }else root.append(current);
-        if(locked){
-          const baseline=documentRef.createElement('details');
-          baseline.className='wbs-gantt-baseline';
-          baseline.hidden=!(task.baselineStart && task.baselineEnd);
-          const toggle=documentRef.createElement('summary');
-          toggle.textContent='بیس‌لاین';
-          fields[scheduleStartIndex].remove();
-          baseline.append(toggle,...fields.slice(scheduleStartIndex+1,currentStartIndex));
-          root.append(baseline);
-        }
-        root.append(more);
+      if(finishGantt)finishGantt();
+      else if(editing){
+        root.classList.add('wbs-work-profile');
+        appendTaskInformation(root,{project:projectDefaults,work,task,projected,contacts,canSee});
       }
     },
     onSave(root){
@@ -860,7 +757,6 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       const draft=readDraft(root);
       if(insertion){
         draft.ganttPlacement=insertion.placement;
-        if(subwork)Object.assign(draft,{isSubwork:true,parentTaskId});
       }
       const patch=initialDraft?workFormChanges(initialDraft,draft):draft;
       const milestoneChanged=Boolean(milestoneField?.changed?.());
@@ -1226,13 +1122,6 @@ export function renderWorkTasks({ documentRef = document, projectId, work, view,
       arrow.setAttribute('aria-expanded',String(expanded));
       arrow.onclick=()=>{toggleExpanded(projectId,task.id);onChanged?.();};
       controls.append(arrow);
-    }
-    if(!task.isSubwork && !readOnly && !complete && task.type!=='خرید' && view!=='estimate' && view!=='progress'){
-      const add=documentRef.createElement('button');
-      add.type='button';add.className='wbs-add';add.textContent='+';
-      add.setAttribute('aria-label','افزودن زیرکار');
-      add.onclick=()=>openWorkCreationSheet({projectId,stage:work,parentTask:task,subwork:true,onChanged});
-      branch.append(add);
     }
     if(treeLayout && !children.length)controls.innerHTML='<span class="wbs-chev-spacer" aria-hidden="true"></span>';
     if(controls.childElementCount)branch.append(controls);
