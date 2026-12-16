@@ -4,7 +4,7 @@ import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
 import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {availableContractAdvance,contractStatementTotals,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
+import {retentionLedger,availableContractAdvance,contractStatementTotals,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
 import {saveStatement,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
@@ -284,6 +284,14 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=transitionContractHandoff(source,body.action,actor,{files,reason:body.reason,allowFinanceReviewerReturn:body.action==='revoke_finance',projectName:row.payload.name||row.payload.title||'',activityName:activity?.name||activity?.title||''});
       }
       if(!transition.ok){sendJson(response,400,{message:transition.message});return true;}
+      if(statement && contract?.statementType==='retention-release' &&
+        ['send_finance','approve_finance','record_payment'].includes(body.action)){
+        const account={...statementParent,statementAddendumId:contract.addendumId||null};
+        const balance=retentionLedger(row.payload,account,contract.id);
+        if(!(contract.netAmount>0) || contract.netAmount>balance.available){
+          sendJson(response,409,{message:'مانده حسن انجام کار برای این آزادسازی کافی نیست'});return true;
+        }
+      }
       if(addendum || statement || reviewAction) transition.contract.handoffVersion=Number(contract?.handoffVersion||0)+1;
       row.payload[collection]=contract ? row.payload[collection].map(c=>String(c.id)===contractId?transition.contract:c)
         : [...(row.payload[collection]||[]),transition.contract];

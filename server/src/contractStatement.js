@@ -2,7 +2,7 @@ import { paymentAccountFields, selectablePaymentAccounts } from '../../src/modul
 import {statementWorkRows,resolveStatementWork} from '../../src/domain/statementWork.js';
 import {rowAmount,numericValue} from '../../src/modules/contracts/contractPricing.js';
 import {contractApproverIds,canEditAdvanceRequest} from '../../src/domain/contractApproval.js';
-import {contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
+import {retentionLedger,contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
 
 const fail=message=>({ok:false,message});
 
@@ -41,7 +41,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
       if((operation.pricingMode==='quantity' && !unit) || !Number.isSafeInteger(rowAmount(operation)) || rowAmount(operation)<=0)return fail('مبلغ یا مقدار و بهای عملیات را معتبر وارد کنید');
       operations.push(operation);
     }
-  }else if(statementType==='retention-release')return fail('عملیات آزادسازی را وارد کنید');
+  }
   const entered=final?.gross ?? (!linked && body.operations===undefined?body.amount:operations.reduce((sum,row)=>sum+rowAmount(row),0));
   if(!Number.isSafeInteger(entered) || entered<0 || (['interim','advance'].includes(statementType) && entered===0))return fail('مبلغ صورت‌وضعیت نامعتبر است');
   const advanceRow=statementType==='advance' && !onAccount
@@ -51,7 +51,11 @@ export function saveStatement(project,parent,current,id,body,actor,at){
     return fail('ردیف پیش‌پرداخت قرارداد را انتخاب کنید و مبلغ را در محدوده مانده آن وارد کنید');
   }
   const gross=final?0:entered;
-  if(statementType==='retention-release' && (entered<=0 || entered>totals.retained))return fail('مبلغ آزادسازی از مانده حسن انجام کار بیشتر است');
+  const ledger=statementType==='retention-release'?retentionLedger(project,account,id):null;
+  if(ledger){
+    if(entered<=0 || entered>ledger.available)return fail('مبلغ آزادسازی از مانده حسن انجام کار بیشتر است');
+    if(!operations.length)operations.push({description:'آزادسازی حسن انجام کار',pricingMode:'agreed',agreedPrice:entered});
+  }
   if(statementType==='interim' && totals.remaining!==null && gross>totals.remaining)return fail('کارکرد از مبلغ به‌روز قرارداد بیشتر است');
   const amounts=statementAmounts(totals,account,gross,statementType);
   const deductsAdvance=statementType==='interim' && !addendumId;
@@ -95,6 +99,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
       approvalHistory:[...(current?.approvalHistory||[]),...(current?[{action:'edit_advance',at,actor}]:[])],
     }:{}),
     ...(onAccount?{paymentPurpose:'on-account'}:{}),
+    ...(ledger?{retentionLedger:ledger}:{}),
     onAccountDeduction,
     operations,advanceRow:advanceRow?{key:advanceRow.key,number:advanceRow.number,description:advanceRow.description,dueText:advanceRow.dueText,total:advanceRow.total}:undefined,advanceDeduction,advanceDeductionPercent,workEntries:linked?body.workEntries:undefined,statementAmount:entered,...(final?{stageAmount:0,cumulativeAmount:final.gross,retentionAmount:0,netAmount:0,finalTotals:{gross:final.gross,retention:final.retention,net:final.net}}:{...amounts,netAmount:amounts.netAmount-advanceDeduction-onAccountDeduction}),status:statementType==='advance'?'draft':'final',isDraft:statementType==='advance',approvalStatus:statementType==='advance'?null:approvers.length?'pending':'approved',
     approvalContactIds:approvers,approvedContactIds:[],approvalRejectionReason:'',submittedAt:statementType==='advance'?null:at,submittedBy:statementType==='advance'?null:actor,
