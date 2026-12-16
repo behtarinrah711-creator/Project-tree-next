@@ -9,12 +9,12 @@ import {statementWorkRows,resolveStatementWork,statementLineProgress} from '../.
 import { contactApi } from '../../domain/contactApi.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { canReviewContract, canRevokeContractApproval, canWithdrawAdvanceRequest, canWithdrawPendingStatement, restoreRejectedStatement, canEditAdvanceRequest, hasAdvanceSubmission, contractApproverIds } from '../../domain/contractApproval.js';
-import { accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
+import { retentionLedger, statementReceipts, accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { currentExecutionActor } from '../wbs/executionActor.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from '../wbs/wbsSheet.js';
 import { todayJalaliStr, formatJalaliDisplay, jalaliMonthLength, openJalaliPicker } from '../../ui/jalali.js';
-import { makeQuantityRow, numericValue, renderQuantityRows, rowAmount } from './contractPricing.js';
+import { numericValue, rowAmount } from './contractPricing.js';
 import { ftAmountSummary, ftNumberRow, ftSelectRow } from './realContractFormModule.js';
 import { openStaticChoicePicker } from './contractPickers.js';
 import { saveContractHandoff } from './contractHandoffApi.js';
@@ -48,7 +48,7 @@ const financeScope=projectId=>{
 };
 const currentProject=project=>projectRepository.find(project.id)||project;
 export const statementTypes=[['interim','موقت'],['final','قطعی'],['retention-release','آزاد کردن حسن انجام کار'],['advance','پیش‌پرداخت'],['on-account','درخواست پرداخت علی‌الحساب']];
-const statementTitle=record=>record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'آزاد کردن حسن انجام کار':record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
+const statementTitle=record=>record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'صورت‌وضعیت آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
 
 function table(rows){
   const node=element('table','contract-financial-table');
@@ -136,6 +136,41 @@ function operationSummary(rows){
   }));
 }
 
+function retentionSummary(ledger){
+  return [
+    ['کارکرد تأییدشده',money(ledger.gross)],
+    ['جمع واریزی‌های قبلی',money(ledger.paid)],
+    ['جمع کسورات حسن انجام کار',money(ledger.withheld)],
+    ['آزادسازی تأییدشده قبلی',money(ledger.released)],
+    ['واریزی بابت آزادسازی قبلی',money(ledger.releasePaid)],
+    ['مانده قابل آزادسازی پیش از این سند',money(ledger.available)],
+  ];
+}
+
+function retentionHistory(ledger){
+  const names={interim:'موقت',final:'قطعی',advance:'پیش‌پرداخت','on-account':'علی‌الحساب','retention-release':'آزادسازی'};
+  const rows=[];
+  const date=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'});
+  for(const entry of ledger.rows){
+    const label=[names[entry.type]||'سند',entry.sequence && format.format(entry.sequence),formatJalaliDisplay(entry.date)].filter(Boolean).join(' · ');
+    const amounts=[];
+    if(entry.stage)amounts.push('کارکرد '+money(entry.stage));
+    if(entry.deduction)amounts.push('کسور '+money(entry.deduction));
+    if(entry.advanceDeduction)amounts.push('کسر پیش‌پرداخت '+money(entry.advanceDeduction));
+    if(entry.onAccountDeduction)amounts.push('کسر علی‌الحساب '+money(entry.onAccountDeduction));
+    if(entry.credit)amounts.push('آزادسازی '+money(entry.credit));
+    rows.push([label,amounts.join('، ')||(entry.payments.length?'ریز واریز در ادامه':'بدون واریز')]);
+    for(const payment of entry.payments){
+      const timestamp=Number(payment.at);
+      const day=timestamp && Number.isFinite(new Date(timestamp).getTime())?date.format(timestamp):'';
+      rows.push([['واریز',day].filter(Boolean).join(' '),[money(payment.amount),...payment.receipts].join(' · ')]);
+    }
+  }
+  const history=table(rows);
+  history.classList.add('contract-document-quantities');
+  return history;
+}
+
 export function openStatementForm(project,contract,onChanged,record=null,type='interim',selectedId='',{correction=false}={}){
   const source=currentProject(project);
   const calculationProject=correction?{...source,contractStatusReports:(source.contractStatusReports||[]).filter(item=>item.id!==record.id)}:source;
@@ -157,12 +192,8 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
   let paymentDestination=record?.paymentDestination ?? null;
   let legacyCorrectionAmount=record?.statementAmount ?? record?.stageAmount ?? 0;
   const documentRecord=record||{id:'statement-'+crypto.randomUUID(),statementType:type==='on-account'?'advance':type,...(type==='on-account'?{paymentPurpose:'on-account'}:{})};
-  const operations=record?.operations?.length
-    ? record.operations.map(row=>({...makeQuantityRow(),...row}))
-    : [{...makeQuantityRow(),pricingMode:'quantity'}];
-  if(record && !record.operations?.length){
-    Object.assign(operations[0],{description:record.note||'کارکرد صورت‌وضعیت',pricingMode:'agreed',agreedPrice:record.statementType==='final'?record.cumulativeAmount:record.stageAmount});
-  }
+  let releaseAmount=record?.netAmount??record?.statementAmount;
+  let ledger;
   const statementType=documentRecord.statementType;
   const onAccount=isOnAccountPayment(documentRecord);
   const {available:availableOnAccount}=contractOnAccountBalance(source,contract.id,record?.id);
@@ -347,23 +378,23 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
           update();
           return;
         }
-        renderQuantityRows(fields,operations,{
-          operations:true,mixed:true,allowRemeasurement:false,
-          selectRow:ftSelectRow,pick:openStaticChoicePicker,onDirty:()=>{},onChange:refresh,
-          numberRow:(parent,label,value,onChange,opts)=>ftNumberRow(parent,label,value,onChange,{...opts,onCommit:refresh}),
-        });
-        const value=operations.reduce((sum,row)=>sum+rowAmount(row),0);
-        ftAmountSummary(fields,'مبلغ کل صورت‌وضعیت',value);
-        const result=statementAmounts(totals,account,value,statementType);
-        calculation.replaceChildren(table(statementType==='retention-release'?[
-          ['مانده حسن انجام کار پیش از آزادسازی',money(totals.retained)],
-          ['مبلغ قابل آزادسازی در این سند',money(result.netAmount)],
-        ]:[
-          ['کارکرد قبلی',money(totals.gross)],
-          ['مانده قبل از ثبت',money(totals.remaining)],
-          ['کارکرد تا امروز',money(result.cumulativeAmount)],
-          ['حسن انجام کار این سند',money(result.retentionAmount)],
-          ['خالص این صورت‌وضعیت',money(result.netAmount)],
+        ledger=retentionLedger(source,account,record?.id);
+        releaseAmount??=ledger.available;
+        fields.append(table([['حسن انجام کار طبق قرارداد',format.format(totals.rate)+'٪'],...retentionSummary(ledger)]));
+        if(ledger.rows.length){
+          const history=element('details');
+          history.append(element('summary','','ریز اسناد و واریزی‌ها'),retentionHistory(ledger));
+          fields.append(history);
+        }
+        if(!ledger.available){
+          fields.append(element('p','wbs-note','برای این بخش از قرارداد، کسور تأییدشده و آزاد‌نشده‌ای وجود ندارد.'));
+        }else{
+          ftNumberRow(fields,'مبلغ آزادسازی این دوره',releaseAmount,value=>{releaseAmount=numericValue(value);},
+            {suffix:'تومان',onCommit:refresh});
+        }
+        calculation.replaceChildren(table([
+          ['مانده پس از این درخواست',money(Math.max(0,ledger.available-releaseAmount))],
+          ['خالص قابل پرداخت این صورت‌وضعیت',money(releaseAmount)],
         ]));
       };
       root.classList.add('contract-statement-form');
@@ -373,7 +404,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       }
       target.value=addendumId;
       target.disabled=!!record;
-      target.onchange=()=>{addendumId=target.value;selectAccount();refresh();};
+      target.onchange=()=>{addendumId=target.value;releaseAmount=undefined;selectAccount();refresh();};
       saveError=element('p','contract-rejection-reason');
       saveError.setAttribute('role','alert');saveError.tabIndex=-1;saveError.hidden=true;
       root.append(saveError);
@@ -438,7 +469,9 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
           return showSaveError('مبلغ کسورات را در محدوده مانده و مبلغ قابل پرداخت وارد کنید');
         }
       }
-      if(type==='retention-release' && (!operations.length || operations.some(row=>!row.description.trim() || !rowAmount(row) || (row.pricingMode==='quantity' && !row.unit)))){return showSaveError('شرح و مبلغ عملیات را کامل کنید');}
+      if(type==='retention-release' && (!Number.isSafeInteger(releaseAmount) || releaseAmount<=0 || releaseAmount>ledger.available)){
+        return showSaveError('مبلغ آزادسازی باید مثبت و در محدوده مانده حسن انجام کار باشد');
+      }
       const requestedAmount=numericValue(advanceAmount);
       if(type==='advance' && (!Number.isSafeInteger(requestedAmount) || requestedAmount<=0 || (!onAccount && (!advanceRow || requestedAmount>advanceRow.balance)))){
         return showSaveError(onAccount?'مبلغ درخواست را معتبر وارد کنید':'ردیف پیش‌پرداخت را انتخاب کنید و مبلغ را در محدوده مانده آن وارد کنید');
@@ -446,7 +479,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       const reason=correction?value('reason'):undefined;
       if(correction && reason.length<5){return showSaveError('دلیل اصلاح را وارد کنید');}
       saving=true;
-      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{operations}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
+      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{amount:releaseAmount}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
         .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();if(correction)toast('درخواست اصلاح برای تأیید مالی ثبت شد');})
         .catch(error=>{if(root.isConnected)showSaveError(error.message);}).finally(()=>{saving=false;});
     },
@@ -587,7 +620,43 @@ function statementPreviewContent(project,contract,record,signature=null){
       amount.append(digits,'\u00a0تومان');
       return amount;
     };
-    const progressStatement=record.statementType!=='retention-release';
+    if(record.statementType==='retention-release'){
+      const scope={...account,statementAddendumId:record.addendumId||null};
+      const ledger=record.retentionLedger || retentionLedger({...project,contractStatusReports:
+        statementsFor(project,contract.id).filter(item=>record.createdAt && item.createdAt
+          ? item.createdAt<record.createdAt : !item.sequence || !record.sequence || item.sequence<record.sequence)},scope,record.id);
+      const amount=Number(record.netAmount??record.statementAmount??0);
+      const payments=statementReceipts(record);
+      const paid=payments.reduce((sum,p)=>sum+p.amount,0);
+      const totals=table([
+        [record.addendumId?'مبلغ الحاقیه':'مبلغ قرارداد',money(basis)],
+        ['مربوط به',record.addendumId?record.addendumNo||'الحاقیه':'قرارداد اصلی'],
+        ['نرخ حسن انجام کار',format.format(contractStatementTotals(project,account).rate)+'٪'],
+        ...retentionSummary(ledger),
+        ['واریزی این سند',money(paid)],
+        ['مانده پرداخت این سند',money(Math.max(0,amount-paid))],
+      ]);
+      pairTableRows(totals,2,'contract-document-statement-financial-label');
+      const closing=table([
+        ['مانده حسن انجام کار پس از تأیید این سند',money(Math.max(0,ledger.available-amount))],
+        ['خالص قابل پرداخت این صورت‌وضعیت',money(amount)],
+      ]);
+      for(const node of [totals,closing])node.classList.add('contract-document-quantities','contract-document-statement-pairs');
+      closing.classList.add('contract-document-statement-closing-totals');
+      const financial=element('div','contract-document-statement-financial');
+      financial.append(totals);
+      const rows=payments.length?[...ledger.rows,{type:'retention-release',sequence:record.sequence,date:record.date,credit:amount,payments}]:ledger.rows;
+      body.append(element('h3','contract-document-statement-band','ریز اسناد و واریزی‌ها'),retentionHistory({rows}),
+        element('h3','contract-document-statement-band contract-document-statement-summary','خلاصه مالی'),financial,closing);
+      appendPaymentDetails();
+      if(record.note){
+        const notes=table([['توضیحات',record.note]]);
+        notes.classList.add('contract-document-quantities','contract-document-statement-note');
+        body.append(notes);
+      }
+      return documentNode;
+    }
+    const progressStatement=true;
     const cumulative=Number(record.cumulativeAmount??record.stageAmount??0);
     const currentWork=record.statementType==='final'?0:Number(record.stageAmount??record.statementAmount??0);
     const currentNet=Number(record.netAmount??record.approvedAmount??record.stageAmount??0);
@@ -603,8 +672,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     const priorPaid=sum(previousWork,item=>item.paidAmount);
     const retainedBefore=sum(previousWork,item=>Math.max(0,Number(item.retentionAmount||0)));
     const retainedNow=Math.max(0,Number(record.retentionAmount||0));
-    const released=sum(earlier.filter(item=>item.statementType==='retention-release'),item=>item.paidAmount)
-      +(record.statementType==='retention-release'?currentPaid:0);
+    const released=sum(earlier.filter(item=>item.statementType==='retention-release'),item=>item.netAmount??item.statementAmount??-item.retentionAmount);
     const retentionBalance=Math.max(0,retainedBefore+retainedNow-released);
     const retentionValue=element('div');
     retentionValue.append(summaryMoney(retentionBalance));
