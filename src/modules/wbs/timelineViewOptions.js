@@ -40,7 +40,7 @@ export function ganttLevelOptions(items){
   visit(items || [], 0);
   const options = [{ key:'package', label:'مرحله ۱' }];
   for(let depth = 1; depth <= maxStageDepth; depth += 1) options.push({ key:`stage:${depth}`, label:`مرحله ${new Intl.NumberFormat('fa-IR').format(depth + 1)}` });
-  options.push({ key:'workTask', label:'کارها' }, { key:'subwork', label:'زیرکارها' });
+  options.push({ key:'workTask', label:'کارها' });
   options.forEach(option => { if(!levels.has(option.key)) levels.set(option.key, defaultLevel(option.key)); });
   return options;
 }
