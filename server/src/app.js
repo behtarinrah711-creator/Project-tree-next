@@ -1,3 +1,4 @@
+import {flattenProjectTasks,validTaskLinks,contractLinks} from '../../src/domain/wbs/taskLinks.js';
 import {purchaseOrderApprovalRequired} from '../../src/domain/wbs/purchaseOrder.js';
 import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
 import {baselineCostWorks,baselineVersions} from '../../src/domain/wbs/baseline.js';
@@ -175,7 +176,7 @@ function mergeMemberContracts(current,incoming,tasks,permissions,actor=null){
     if(!candidate?.id)continue;
     const previous=records.get(String(candidate.id));
     if(previous?.trashed)continue;
-    const task=linkedTasks.get(`${candidate.projectItemId}:${candidate.workTaskId}`);
+    const task=!Array.isArray(candidate.wbsLinks) && linkedTasks.get(`${candidate.projectItemId}:${candidate.workTaskId}`);
     if(!contractWrite && !(taskWrite && task))continue;
     if(!contractWrite && previous && (String(previous.projectItemId)!==String(candidate.projectItemId)
       || String(previous.workTaskId)!==String(candidate.workTaskId)))continue;
@@ -806,8 +807,12 @@ async function readWorkspace(pool, accountId){
         const canRead=key=>access.role==='owner' || (modules
           ? ['view','create','edit','full'].includes(modules[key])
           : row.permissions?.view===true || row.permissions?.edit===true);
-        let project=canRead('execution:today')?row.payload:
-          Object.fromEntries(Object.entries(row.payload).filter(([key])=>key!=='standaloneWorks'));
+        const normalized=flattenProjectTasks(row.payload);
+        let project=canRead('execution:today')?normalized:
+          Object.fromEntries(Object.entries(normalized).filter(([key])=>key!=='standaloneWorks'));
+        if((!canRead('contracts') || !canRead('planning:tree')) && project.contracts){
+          project={...project,contracts:project.contracts.map(({wbsLinks,...rest})=>rest)};
+        }
         if(!canRead('planning:costline') && Array.isArray(project.baselineVersions)){
           project={...project,baselineVersions:project.baselineVersions.map(({costWorks,...version})=>version)};
         }
@@ -849,7 +854,7 @@ export function stampContractCreation(project,previous,accountId,phone='',now=Da
       // Only the server assigns the authenticated submitter and opens a review round.
       contract.approvalStatus=old?.approvalStatus;
       if(old?.approvalStatus==='unapproved')contract.revisionBaseline=old.revisionBaseline ?? contractRevisionContent(old);
-      const work=contract.workTaskId && findInTree(project.tasks,contract.projectItemId)?.item;
+      const work=!Array.isArray(contract.wbsLinks) && contract.workTaskId && findInTree(project.tasks,contract.projectItemId)?.item;
       const task=!work?.trashed && work?.workTasks?.find(task=>!task.trashed && String(task.id)===String(contract.workTaskId));
       const reviewers=configuredContractReviewers(old || {},task);
       contract.contractApproverContactIds=reviewers;
@@ -892,6 +897,7 @@ async function saveWorkspace(pool, accountId, snapshot){
   try{
     await client.query('BEGIN');
     for(let project of [...snapshot.projects].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
+      project=flattenProjectTasks(project);
       const projectId = String(project.id);
       const existing = await client.query('SELECT id,owner_account_id,payload FROM projects WHERE id = $1 FOR UPDATE', [projectId]);
       if(!existing.rowCount){
@@ -937,8 +943,20 @@ async function saveWorkspace(pool, accountId, snapshot){
           error.statusCode = 403;
           throw error;
         }
-        const currentPayload=existing.rows[0]?.payload||{};
+        const currentPayload=flattenProjectTasks(existing.rows[0]?.payload||{});
         const permissions=membership.rows[0].permissions||{};
+        const modulesForLinks=modulePermissions(permissions);
+        const linkAccess=modulesForLinks
+          ? ['create','edit','full'].includes(modulesForLinks.contracts) && ['view','create','edit','full'].includes(modulesForLinks['planning:tree'])
+          : permissions.edit===true;
+        const priorContracts=new Map((currentPayload.contracts||[]).map(c=>[c.id,c]));
+        for(const candidate of project.contracts||[]){
+          const previous=priorContracts.get(candidate.id);
+          if(!linkAccess || !Object.hasOwn(candidate,'wbsLinks')){
+            if(previous?.wbsLinks)candidate.wbsLinks=previous.wbsLinks;
+            else delete candidate.wbsLinks;
+          }
+        }
         if(project.assistantPlanVersion!==currentPayload.assistantPlanVersion){
           if(currentPayload.assistantPlanVersion && projectTasksChanged(currentPayload,project)){
             const error=new Error('برنامهٔ پروژه تغییر کرده است. پروژه را دوباره بارگذاری کنید.');
@@ -1101,6 +1119,13 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
         if(deletedBaselineNumbers.length)savedProject.deletedBaselineNumbers=deletedBaselineNumbers;
+        for(const contract of savedProject.contracts||[]){
+          const prior=priorContracts.get(contract.id);
+          if(!Object.hasOwn(contract,'wbsLinks') || isDeepStrictEqual(prior?.wbsLinks,contract.wbsLinks))continue;
+          if(!validTaskLinks(savedProject,contract.wbsLinks,contractLinks(prior))){
+            const error=new Error('کارهای مرتبط با قرارداد تغییر کرده‌اند');error.statusCode=409;throw error;
+          }
+        }
         if(breaksActiveWorkContract(currentPayload,savedProject)){
           const error=new Error('این کار یا یکی از زیرمجموعه‌های آن قرارداد ثبت‌شده دارد');
           error.statusCode=409;
