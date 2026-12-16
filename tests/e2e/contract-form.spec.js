@@ -116,12 +116,15 @@ test('real New Contract preserves its state and owns child Back navigation', asy
   await expect(page.locator('#contractFormPage')).toBeVisible();
   await expect(place).toHaveValue('کارگاه مرکزی');
 
-  await selectSearchOption(page, 'آیتم پروژه', 'عملیات سازه');
+  await row(page,'آیتم پروژه').click();
+  const picker=page.locator('#wbsSheetOverlay');
+  await picker.getByRole('checkbox',{name:'عملیات سازه'}).check();
+  await picker.locator('.execution-branch-apply').click();
   await expect(row(page, 'آیتم پروژه')).toContainText('عملیات سازه');
-  // The item's activity is inherited; the contract template is explicitly chosen.
-  await expect(row(page, 'فعالیت')).toContainText('اجرای سازه');
+  await expect(row(page, 'فعالیت')).not.toContainText('اجرای سازه');
   await expect(row(page, 'قالب قرارداد')).toContainText('انتخاب');
   await selectSearchOption(page, 'فعالیت', 'اجرای سازه');
+  await expect(row(page, 'فعالیت')).toContainText('اجرای سازه');
   await selectSearchOption(page, 'قالب قرارداد', 'قرارداد مستقل آزمایشی');
   await expect(row(page, 'قالب قرارداد')).toContainText('قرارداد مستقل آزمایشی');
   const clause=page.locator('#contractFormBody .ctf-material-row textarea').first();
