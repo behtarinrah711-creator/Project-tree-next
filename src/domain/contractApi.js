@@ -1,3 +1,5 @@
+import {contractLinks,validTaskLinks} from './wbs/taskLinks.js';
+import {projectPermissionState} from '../modules/roleManagement/permissionState.js';
 import { canWriteProjectModule } from '../modules/roleManagement/permissionState.js';
 import { workTaskRepository } from '../data/workTaskRepository.js';
 import { transitionContractApproval, contractApprovalState, contractRevisionContent, configuredContractReviewers, routeCompletedContract } from './contractApproval.js';
@@ -90,7 +92,11 @@ function saveContractRecord(projectId, draft, {status = null,declareCompletion=f
     record.isDraft = false;
   }
   // Only an existing linked task with an explicitly empty reviewer list bypasses review.
-  const linkedTask=record.workTaskId && workTaskRepository.get(projectId,record.projectItemId,record.workTaskId);
+  if(Array.isArray(record.wbsLinks) && JSON.stringify(record.wbsLinks)!==JSON.stringify(current?.wbsLinks||[])){
+    if(!projectPermissionState(projectId,['planning:tree']).visible)return deny('forbidden','دسترسی مشاهده درخت پروژه لازم است');
+    if(!validTaskLinks(project,record.wbsLinks,contractLinks(current)))return deny('invalid','کارهای انتخاب‌شده را بررسی کنید');
+  }
+  const linkedTask=!Array.isArray(record.wbsLinks) && record.workTaskId && workTaskRepository.get(projectId,record.projectItemId,record.workTaskId);
   if(linkedTask){
     record.contractApproverContactIds=configuredContractReviewers(record,linkedTask);
     if(!declareCompletion && record.status==='final' && !record.isDraft && !record.contractApproverContactIds.length){
@@ -138,7 +144,7 @@ export const contractApi = {
     const current=contractRepository.get(projectId,contractId);
     if(!current || current.trashed)return deny('not_found','قرارداد پیدا نشد');
     if(action==='submit'){
-      const task=current.workTaskId && workTaskRepository.get(projectId,current.projectItemId,current.workTaskId);
+      const task=!Array.isArray(current.wbsLinks) && current.workTaskId && workTaskRepository.get(projectId,current.projectItemId,current.workTaskId);
       const ids=current.contractReviewerOverride ?? (task ? task.contractApproverContactIds || [] : current.contractApproverContactIds || options.approverIds || [options.approverId]);
       const approverIds=[...new Set(ids.filter(Boolean).map(String))];
       if(!approverIds.length || approverIds.some(id=>!(project.contacts||[]).some(c=>!c.trashed && String(c.id)===id)))return deny('invalid','مسئولان تأیید قرارداد را در درخت پروژه مشخص کنید');
