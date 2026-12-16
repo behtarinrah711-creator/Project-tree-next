@@ -108,7 +108,8 @@ const contractToolbarIcons={receipt:'<svg viewBox="0 0 24 24" fill="none" stroke
 
 export function renderContractCardHeading(project, contract, menu, {titlePrefix="",onPreview,onDocumentPreview,onSummary,onHistory,progress}={}){
   const {title,number,created}=contractRowData(project.id,contract);
-  const path=contractProjectPath(project,contract).split('←').map(part=>part.trim()).filter(Boolean).slice(0,-1).join(' ← ');
+  const fullPath=contractProjectPath(project,contract);
+  const path=Array.isArray(contract.wbsLinks)?fullPath:fullPath.split('←').map(part=>part.trim()).filter(Boolean).slice(0,-1).join(' ← ');
   const displayTitle=contractDisplayTitle(project, contract);
   const heading=document.createElement('div');
   heading.className='contract-card-heading';
