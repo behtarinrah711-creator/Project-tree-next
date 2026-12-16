@@ -384,3 +384,41 @@ body:has(.wbs-home-root){background:#fff;}
 .wbs-stage-gantt-colors button[data-gantt-color="#a8aef0"]{background-color:#a8aef0;}
 .wbs-stage-gantt-colors button[data-gantt-color="#d8b6a4"]{background-color:#d8b6a4;}
 .wbs-stage-gantt-colors button[data-gantt-color="#f8dbec"]{background-color:#f8dbec;}
+
+.wbs-compact-task-form.wbs-gantt-task-form { gap: 0; font-size: 14px; }
+.wbs-gantt-task-form.wbs-compact-task-form .wbs-field { padding-block: 3px; gap: 4px; }
+.wbs-gantt-task-form.wbs-compact-task-form :is(.wbs-input,.wbs-choice) {
+  min-height: 34px;
+  padding-block: 4px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.wbs-gantt-task-form.wbs-compact-task-form .wbs-task-form-section,
+.wbs-gantt-task-form .wbs-gantt-baseline > summary {
+  margin: 6px 0 2px;
+  padding: 5px 8px;
+  background: #eee;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.wbs-gantt-task-form .wbs-gantt-baseline > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+.wbs-gantt-baseline > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.wbs-gantt-baseline[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.wbs-gantt-task-form .wbs-gantt-more > summary { padding: 7px; }
+.wbs-gantt-task-form .wbs-sheet-hint:empty { display: none; }
+.wbs-gantt-task-form :is(.wbs-dependency-cards,.wbs-dependency-add,.wbs-calculated-dates) { margin-block: 4px; }
+.wbs-gantt-task-form .wbs-dependency-cards .wbs-predecessor-row { padding: 6px; gap: 4px; }
