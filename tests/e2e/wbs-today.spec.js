@@ -178,6 +178,7 @@ test('completion enters pending approval, rejection returns Today with typed new
   await expect(page.locator('#numpadDisplay')).toContainText('۱۰۰');
   await page.locator('#numpadDoneBtn').click();
   await sheet.locator('.wbs-sheet-save').click();
+  await expect(list.getByRole('tab',{name:'امروز',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(card).toHaveCount(0);
   await list.getByRole('tab',{name:'تکمیل',exact:true}).click();
   await openTaskDetails(page,card);
