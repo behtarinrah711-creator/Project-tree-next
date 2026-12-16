@@ -15,7 +15,7 @@ function publishTaskChange(projectId, saved){
 
 function taskContract(projectId, workId, taskId){
   return contractRepository.list(projectId).find(contract =>
-    !contract.trashed
+    !Array.isArray(contract.wbsLinks) && !contract.trashed
     && String(contract.workTaskId || '') === String(taskId)
     && (!contract.projectItemId || String(contract.projectItemId) === String(workId))
   ) || null;
@@ -42,6 +42,8 @@ export function linkedWorkTaskContract(projectId, workId, taskId){
 export function syncContractFromWorkTask(projectId, workId, task, clock=Date.now){
   if(!projectId || !workId || !task?.id) return null;
   const current=taskContract(projectId,workId,task.id);
+  if(!current && contractRepository.list(projectId).some(c=>c && Array.isArray(c.wbsLinks) &&
+    (String(c.workTaskId)===String(task.id) || c.wbsLinks.some(link=>link.taskId===String(task.id)))))return null;
   if(!task.hasContract){
     if(current?.isDraft || current?.status==='draft') contractRepository.softDelete(projectId,current.id);
     return current && !(current.isDraft || current.status==='draft') ? current : null;
@@ -87,7 +89,7 @@ export function syncContractFromWorkTask(projectId, workId, task, clock=Date.now
 }
 
 export function syncWorkTaskFromContract(projectId, contract){
-  if(!contract?.workTaskId || !contract?.projectItemId) return null;
+  if(Array.isArray(contract?.wbsLinks) || !contract?.workTaskId || !contract?.projectItemId) return null;
   const activityId=String(contract.activityId || '');
   const saved=workTaskRepository.update(projectId,contract.projectItemId,contract.workTaskId,task=>({
     ...task,
@@ -102,7 +104,7 @@ export function syncWorkTaskFromContract(projectId, contract){
 }
 
 export function clearWorkTaskContractFlag(projectId, contract){
-  if(!contract?.workTaskId || !contract?.projectItemId) return null;
+  if(Array.isArray(contract?.wbsLinks) || !contract?.workTaskId || !contract?.projectItemId) return null;
   return workTaskRepository.update(projectId,contract.projectItemId,contract.workTaskId,task=>({
     ...task,
     hasContract:false,
