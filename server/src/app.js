@@ -1,4 +1,4 @@
-import {flattenProjectTasks,validTaskLinks,contractLinks} from '../../src/domain/wbs/taskLinks.js';
+import {flattenProjectTasks,validTaskLinks,contractLinks,canEditTaskLinks,taskEstimateChanged} from '../../src/domain/wbs/taskLinks.js';
 import {purchaseOrderApprovalRequired} from '../../src/domain/wbs/purchaseOrder.js';
 import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
 import {baselineCostWorks,baselineVersions} from '../../src/domain/wbs/baseline.js';
@@ -811,7 +811,7 @@ async function readWorkspace(pool, accountId){
         let project=canRead('execution:today')?normalized:
           Object.fromEntries(Object.entries(normalized).filter(([key])=>key!=='standaloneWorks'));
         if((!canRead('contracts') || !canRead('planning:tree')) && project.contracts){
-          project={...project,contracts:project.contracts.map(({wbsLinks,...rest})=>rest)};
+          project={...project,contracts:project.contracts.map(({wbsLinks,workTaskId,projectItemId,projectItemPath,...rest})=>rest)};
         }
         if(!canRead('planning:costline') && Array.isArray(project.baselineVersions)){
           project={...project,baselineVersions:project.baselineVersions.map(({costWorks,...version})=>version)};
@@ -946,13 +946,17 @@ async function saveWorkspace(pool, accountId, snapshot){
         const currentPayload=flattenProjectTasks(existing.rows[0]?.payload||{});
         const permissions=membership.rows[0].permissions||{};
         const modulesForLinks=modulePermissions(permissions);
-        const linkAccess=modulesForLinks
-          ? ['create','edit','full'].includes(modulesForLinks.contracts) && ['view','create','edit','full'].includes(modulesForLinks['planning:tree'])
-          : permissions.edit===true;
+        const linkAccess=canEditTaskLinks(modulesForLinks,permissions.edit);
         const priorContracts=new Map((currentPayload.contracts||[]).map(c=>[c.id,c]));
         for(const candidate of project.contracts||[]){
           const previous=priorContracts.get(candidate.id);
           if(!linkAccess || !Object.hasOwn(candidate,'wbsLinks')){
+            if(previous && !linkAccess){
+              for(const key of ['projectItemId','workTaskId','projectItemPath']){
+                if(Object.hasOwn(previous,key))candidate[key]=previous[key];
+                else delete candidate[key];
+              }
+            }
             if(previous?.wbsLinks)candidate.wbsLinks=previous.wbsLinks;
             else delete candidate.wbsLinks;
           }
@@ -1104,7 +1108,8 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(!assignedExecution?.ok && projectTasksChanged(currentPayload,project) && !canWriteProjectTasks(permissions)){
           const error=new Error('forbidden_planning_write');error.statusCode=403;throw error;
         }
-        if(projectFundingChanged(currentPayload,project) && !canWriteProjectCostline(permissions)){
+        if(!canWriteProjectCostline(permissions) && (projectFundingChanged(currentPayload,project) ||
+          taskEstimateChanged(currentPayload,project))){
           const error=new Error('forbidden_costline_write');error.statusCode=403;throw error;
         }
         let savedProject=onlyStandalone?{...currentPayload,standaloneWorks}:assignedExecution?.ok?{...assignedExecution.project,...(standaloneChanged?{standaloneWorks}:{})}:mergeSharedProjectPayload(currentPayload,project,permissions,{id:String(accountId),name:membership.rows[0].phone});
