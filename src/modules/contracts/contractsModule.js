@@ -1,3 +1,5 @@
+import {linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
+import { projectPermissionState } from '../roleManagement/permissionState.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
 import {closeWbsSheet} from '../wbs/wbsSheet.js';
 import {renderInlineContractReject} from './contractReasonSheet.js';
@@ -76,6 +78,11 @@ function legacy(name,...args){
 }
 function softDeleteTemplate(projectId,id){return contractApi.trashTemplate(projectId,id).ok;}
 export function contractProjectPath(project, contract){
+  if(!projectPermissionState(project.id,['planning:tree']).visible)return '';
+  if(Array.isArray(contract.wbsLinks)){
+    const targets=taskTargets(project);
+    return contract.wbsLinks.map(link=>targets.get(linkKey(link))?.path || contract.projectItemPath || '').filter(Boolean).join('، ');
+  }
   const { projectItemId, workTaskId } = contract;
   const item = projectItemId ? findInTree(project.tasks, projectItemId)?.item : null;
   const task = workTaskId && item?.workTasks?.find(row => row && !row.trashed && String(row.id) === String(workTaskId));
