@@ -46,7 +46,8 @@ test('Gantt starts with dependencies and task rows only, even before opening lev
   assert.equal(isGanttLevelVisible({kind:'workTask',item:{}}),true);
   assert.equal(isGanttLevelVisible({kind:'workTask',item:{parentTaskId:'p'}}),true);
   const levels=ganttLevelOptions([{subtasks:[{}]}]);
-  assert.deepEqual(levels.map(({key})=>ganttLevelState().get(key)),[false,false,true,true]);
+  assert.deepEqual(levels.map(({key})=>key),['package','stage:1','workTask']);
+  assert.deepEqual(levels.map(({key})=>ganttLevelState().get(key)),[false,false,true]);
 });
 
 test('Gantt always shows actual dates and names the comparison versions',()=>{

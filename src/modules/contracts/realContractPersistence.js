@@ -24,7 +24,6 @@ export function saveRealContract(projectId, draft, helpers={}){
 
   if(!draft.contractDate && !deferred('contractDate')){toast('تاریخ تنظیم قرارداد را انتخاب کنید');return {ok:false,incomplete:true};}
   if(draft.contractDate>todayJalali()){toast('تاریخ تنظیم قرارداد نمی‌تواند بعد از امروز باشد');return {ok:false,incomplete:true};}
-  if(!allowEmpty && !draft.projectItemId){toast('ابتدا آیتم پروژه را انتخاب کنید');return {ok:false,incomplete:true};}
   if(!draft.employerId && !deferred('employerId')){toast('ابتدا کارفرما را انتخاب کنید');return {ok:false,incomplete:true};}
   if(!allowEmpty && !draft.contractorId){toast('ابتدا پیمانکار را انتخاب کنید');return {ok:false,incomplete:true};}
   if(draft.employerId && draft.contractorId && String(draft.employerId)===String(draft.contractorId)){

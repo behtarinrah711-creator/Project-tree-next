@@ -287,7 +287,7 @@ export const workTaskApi = {
         return updatedWork;
       },financial?(row,node)=>refreshTaskFunding(row,node,taskId):null);
       if(!saved)return {ok:false,code:'persist'};
-      if(contractChange && (linkedContract || edited.hasContract))syncContractFromWorkTask(projectId,workId,edited,clock);
+      if(!fromForm && contractChange && (linkedContract || edited.hasContract))syncContractFromWorkTask(projectId,workId,edited,clock);
       publish(projectId);
       return {ok:true,task:edited,partial:true};
     }
@@ -304,7 +304,7 @@ export const workTaskApi = {
       ...(event?{formHistory:[...(current.formHistory||[]),event]}:{}),
     });
     if(!saved) return { ok:false, code:'persist' };
-    syncContractFromWorkTask(projectId,workId,saved,clock);
+    if(!fromForm)syncContractFromWorkTask(projectId,workId,saved,clock);
     if(activeWorkTasks(work).some(task=>task.parentTaskId===saved.id))workTaskRepository.mutate(projectId,workId,node=>({
       ...node,workTasks:node.workTasks.map(task=>task.parentTaskId===saved.id?inheritSubworkFields(task,saved):task),
     }));

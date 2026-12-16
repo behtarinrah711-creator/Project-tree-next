@@ -123,17 +123,19 @@ for(const stageMode of ['base','none','single','multiple']){
     for(const key of ['scheduleStart','scheduleEnd','progress','priority','assigneeContactId','predecessorIds','quantity','unit','unitCost']) expect(stored[key]).toEqual(work[key]);
     await page.locator('.wbs-row',{hasText:'کار ویرایش‌شده'}).locator('.wbs-add').click();
     await expect(sheet).toHaveClass(/wbs-work-create-overlay/);
-    await expect(sheet.locator('.sheet-caption')).toContainText('اضافه کردن زیرکار به:');
+    await expect(sheet.locator('.sheet-caption')).toContainText('اضافه کردن کار به:');
     await expect(sheet.locator('.wbs-create-parent')).toHaveText('کار ویرایش‌شده');
-    await expect(sheet.locator('.wbs-field-label')).toHaveText('عنوان زیرکار');
-    await expect(sheet.locator('[name="title"]')).toHaveAttribute('placeholder','مثال: مرحله یک برق‌کشی');
+    await expect(sheet.locator('.wbs-field-label')).toHaveText('عنوان کار');
+    await expect(sheet.locator('[name="title"]')).toHaveAttribute('placeholder','مثال: خرید سیم و کابل');
     await sheet.locator('[name="title"]').fill('خرید سیم و کابل');
     await sheet.locator('.wbs-sheet-save').click();
-    const subwork=page.locator('.wbs-work-task',{hasText:'خرید سیم و کابل'});
-    await expect(subwork).toBeVisible();
-    await expect(subwork.locator('.wbs-type-chip')).toHaveCount(0);
+    const created=page.locator('.wbs-work-task',{hasText:'خرید سیم و کابل'});
+    await expect(created).toBeVisible();
+    await expect(created.locator('.wbs-type-chip')).toHaveCount(0);
     const saved=await page.evaluate(()=>window.KarhaAppData.getSnapshot().projects.find(p=>p.id==='info').tasks.find(t=>t.id==='work').workTasks[0]);
-    expect(saved).toMatchObject({isSubwork:true,workId:'work',type:'اجرا',assigneeContactId:'contact'});
+    expect(saved).toMatchObject({workId:'work',type:'',assigneeContactId:'',title:'خرید سیم و کابل'});
+    expect(saved.isSubwork).toBeFalsy();
+    expect(saved.parentTaskId).toBeFalsy();
   });
 }
 

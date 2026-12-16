@@ -212,10 +212,10 @@ test('Work Task create, edit, connector and modes share one persisted model', as
   await sheet.locator('[name="taskPriority"] ~ .wbs-task-option-menu .wbs-task-option-item',{hasText:'مهم'}).click();
   await sheet.getByRole('button',{name:'افزودن مسئول پیگیری کار',exact:true}).click();
   await page.locator('#searchTemplatePage .stpl-row[data-id="c1"]').click();
-  await sheet.locator('[name="taskAmount"]').click();
-  await page.locator('#numpadBackspace').click();
-  for(const digit of '25') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
-  await page.locator('#numpadDoneBtn').click();
+  await expect(sheet.locator('[name="taskAmount"],[name="taskStart"]')).toHaveCount(0);
+  const estimate=sheet.locator('details.task-info').filter({hasText:'برآورد هزینه'});
+  await estimate.locator('summary').click();
+  await expect(estimate.getByText('کسری',{exact:true})).toBeVisible();
   await sheet.locator('.wbs-sheet-save').click();
   await expect(task).toBeVisible();
   await expect(task.locator('.wbs-task-connector')).toBeVisible();
@@ -248,6 +248,17 @@ test('Work Task create, edit, connector and modes share one persisted model', as
     return { workId:work.workTasks[0].workId, weight:work.workTasks[0].weight };
   })).toEqual({ workId:'w1', weight:1 });
 
+  await page.locator('.wbs-tab[aria-label="برآورد هزینه"]').click();
+  await page.getByRole('button',{name:'ثبت یا ویرایش برآورد'}).click();
+  await sheet.locator('.execution-branch-search').fill('تحویل آهن');
+  await sheet.getByRole('checkbox',{name:'تحویل آهن'}).check();
+  await sheet.locator('.execution-branch-apply').click();
+  await expect.poll(()=>page.evaluate(()=>history.state?.child?.key)).toBe('numpad');
+  for(const digit of '25') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
+  await page.locator('#numpadDoneBtn').click();
+  await expect.poll(()=>page.evaluate(()=>history.state?.child ?? null)).toBeNull();
+  await expect.poll(()=>page.evaluate(()=>window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0].amount)).toBe(25);
+  await page.locator('.wbs-tab[aria-label="درخت پروژه"]').click();
   await selectTreeMode(page, 'هزینه‌ها');
   task = page.locator('.wbs-work-task', { hasText:'تحویل آهن' });
   await expect(task).toBeVisible();

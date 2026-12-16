@@ -1,3 +1,6 @@
+import {contractLinks,linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
+import {projectPermissionState} from '../roleManagement/permissionState.js';
+import {selectableWbsTree,openExecutionBranchFilter} from '../wbs/executionBranchFilter.js';
 import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
 import { projectResponsibleIds } from '../projectSettings/projectDetailsDomain.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
@@ -514,9 +517,22 @@ function renderContractForm() {
   numberInput.id='contractNumberDisplay';
   numberInput.dir='ltr';
 
-  const projectItemRow=state.workTaskId || reviewEdit ? ftTextRow(form,'آیتم پروژه',state.projectItemPath || '',()=>{}, {inline:true,readonly:true,placeholder:'توسط سیستم انتخاب شده'})
-    : ftSelectRow(form, 'آیتم پروژه', state.projectItemPath || '', () => openContractPicker('projectItem'), { placeholder: 'انتخاب' });
-  markMissing(projectItemRow,!state.projectItemId);
+  if(projectPermissionState(project.id,['planning:tree']).visible){
+    const choices=taskTargets(project);
+    const links=contractLinks(state);
+    const paths=links.map(link=>choices.get(linkKey(link))?.path || state.projectItemPath || 'کار بایگانی‌شده');
+    const display=paths.length>1?new Intl.NumberFormat('fa-IR').format(paths.length)+' کار':paths[0];
+    if(reviewEdit)ftTextRow(form,'آیتم پروژه',paths.join('، '),()=>{},{inline:true,readonly:true});
+    else ftSelectRow(form,'آیتم پروژه',display,()=>{
+      const tree=selectableWbsTree(project);
+      tree.title='کارهای مرتبط با قرارداد';
+      openExecutionBranchFilter(project,tree,ids=>{
+        state.wbsLinks=ids.map(id=>choices.get(id)?.link).filter(Boolean);
+        dirty=true;
+        renderContractForm();
+      },null,{selectionMode:true,multiple:true,selectedIds:links.map(linkKey),canSelect:node=>choices.has(node.id)});
+    },{placeholder:'انتخاب کارها (اختیاری)'});
+  }
 
   if(!reviewEdit){
     for(const [key,label,fallback] of [
@@ -848,6 +864,7 @@ export const realContractFormModule = {
       project,
       helper('todayJalaliStr')
     );
+    state.wbsLinks=contractLinks(state);
     if(!existing){
       state.contractReviewerOverride=projectResponsibleIds(project,'contractApproval');
       state.financeContactIds=projectResponsibleIds(project,'finance');

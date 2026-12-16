@@ -668,20 +668,15 @@ function openGanttInsertion(projectId,placement){
   const project=projectOf();
   const tree=selectableWbsTree(project);
   tree.title='محل ثبت در درخت پروژه';
-  // Subtasks cannot themselves be parents. Keep the picker one level deep under each task.
-  function trimSubtasks(node){
-    if(node.id.startsWith('task:'))node.children=[];
-    else node.children.forEach(trimSubtasks);
+  function stagesOnly(node){
+    node.children=node.children.filter(child=>child.id.startsWith('branch:'));
+    node.children.forEach(stagesOnly);
   }
-  trimSubtasks(tree);
+  stagesOnly(tree);
   const targets=new Map();
   function register(item){
     if(!item || item.trashed)return;
     targets.set('branch:'+item.id,{workId:item.id});
-    for(const task of activeWorkTasks(item)){
-      if(!task.isSubwork && !task.parentTaskId)
-        targets.set('task:'+item.id+':'+task.id,{workId:item.id,parentId:task.id});
-    }
     item.subtasks?.forEach(register);
   }
   project.tasks.forEach(register);
@@ -690,16 +685,12 @@ function openGanttInsertion(projectId,placement){
     if(!target)return null;
     const work=wbsApi.get(projectId,target.workId);
     if(!work || work.trashed)return null;
-    if(target.parentId){
-      const parentTask=activeWorkTasks(work).find(task=>task.id===target.parentId);
-      return parentTask && !parentTask.isSubwork && !parentTask.parentTaskId ? {work,parentTask} : null;
-    }
     return isWorkRegistrationLevel(work) || treeAddKinds(work).includes('work') ? {work} : null;
   }
   function canAddStage(node){
     if(!node.id)return stageModeOf(projectOf())!=='base';
     const target=targets.get(node.id);
-    if(!target || target.parentId)return false;
+    if(!target)return false;
     const parent=wbsApi.get(projectId,target.workId);
     return parent && canAcceptChild(parent,'stage') && treeAddKinds(parent).includes('stage');
   }
@@ -707,18 +698,17 @@ function openGanttInsertion(projectId,placement){
     if(!canInsertGanttTask(projectId))return;
     const selection=resolve(id);
     if(!selection)return;
-    const {work,parentTask}=selection;
+    const {work}=selection;
     openCreateWorkTaskSheet({
       fromGantt:true,projectId,work,
       insertion:{
-        placement,parentTask,
+        placement,
         canSave:()=>canInsertGanttTask(projectId) && Boolean(resolve(id)),
         onCreated(task){
           const expanded=revealBranch(projectId,projectOf().tasks,work.id);
-          if(parentTask)expanded.add(String(parentTask.id));
           const filter=timelineBranchByProject.get(projectId);
           if(filter?.length)timelineBranchByProject.set(projectId,[...new Set([...filter,'task:'+work.id+':'+task.id])]);
-          setGanttLevelVisible(parentTask?'subwork':'workTask',true);
+          setGanttLevelVisible('workTask',true);
           timelineEditByProject.delete(projectId);
           pendingGanttTask.set(projectId,task.id);
           render();
@@ -808,9 +798,7 @@ function renderRow(item, codes, view, depth, treeLayout){
   const permissionReadOnly = !canWritePlanning(activePlanningLevel);
   const readOnlyView = view === 'estimate' || view === 'progress' || permissionReadOnly;
   const registrationLevel = isWorkRegistrationLevel(item);
-  const mayAddSubwork = isWork(item) && !item.completed && item.completionState!=='approved'
-    && item.type!=='خرید' && (Boolean(item.type) || !registrationLevel);
-  const mayAdd = mayAddSubwork || registrationLevel || treeAddKinds(item).length > 0;
+  const mayAdd = registrationLevel || treeAddKinds(item).length > 0;
   const meta = [];
   if(view === 'estimate' && isWork(item)){
     meta.push(new Intl.NumberFormat('fa-IR').format(lineTotal(item)));
@@ -834,7 +822,7 @@ function renderRow(item, codes, view, depth, treeLayout){
       ${treeLayout && !stage ? treeWorkTypeChip(item.type) : ''}
     </button>
     <span class="wbs-meta${view === 'estimate' ? ' is-estimate' : ''}${view === 'progress' ? ' is-progress' : ''}">${escapeHtml(meta.join(' · '))}</span>
-    ${!readOnlyView && mayAdd ? `<button type="button" class="wbs-add" aria-label="${mayAddSubwork ? 'افزودن زیرکار' : stage ? 'افزودن' : 'ساخت کار'}">+</button>` : ''}
+    ${!readOnlyView && mayAdd ? `<button type="button" class="wbs-add" aria-label="${stage ? 'افزودن' : 'ساخت کار'}">+</button>` : ''}
   `;
   if(depth===0 && stage && view!=='estimate'){
     const points=stageMilestones(item);
@@ -860,8 +848,7 @@ function renderRow(item, codes, view, depth, treeLayout){
   });
   row.querySelector('.wbs-add')?.addEventListener('click', ev => {
     ev.stopPropagation();
-    if(mayAddSubwork)openWorkCreationSheet({projectId:projectIdOf(),stage:item,onChanged:render,subwork:true});
-    else if(registrationLevel) openWorkRegistration(item.id);
+    if(registrationLevel) openWorkRegistration(item.id);
     else openAddMenu(item.id);
   });
   const wrap = document.createElement('div');

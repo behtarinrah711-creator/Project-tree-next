@@ -2,7 +2,8 @@ import { paintOverview } from './periodOverview.js';
 import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource, visibleBaselineVersions } from '../../domain/wbs/baseline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
-import {openCreateWorkTaskSheet} from './workTaskView.js';
+import {workTaskApi} from '../../domain/wbs/workTaskApi.js';
+import {canWriteProjectModule} from '../roleManagement/permissionState.js';
 import { openCostlineExport } from './costlineExportView.js';
 import { jalaliDayNumber, jalaliFromDay, COSTLINE_RANGES, WEEKDAYS, plannedCostline, scheduledPayments, sliceShare, collectPlannedWorks, FUNDING_ROUTES, PAYMENT_METHODS, FUNDING_ACCRUAL } from '../../domain/wbs/costline.js';
 import { formatJalaliDisplay } from '../../ui/jalali.js';
@@ -16,7 +17,7 @@ import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSum
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
-import { WORK_TYPES } from '../../domain/wbs/normalize.js';
+import { WORK_TYPES, FOLLOW_UP_WORK_TYPE, taskCostOf, walkTree } from '../../domain/wbs/normalize.js';
 import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
 
 const RECEIPT_BLOCKED = 'ابتدا مبلغ تأمین‌شده کارت‌ها را کاهش دهید. در حال حاضر این بودجه به کارها تخصیص داده شده است.';
@@ -158,6 +159,14 @@ export function renderCostline(project, access = {}){
   });
   const selectedBaseline=baselines.find(version=>String(version.number)===filters.source);
   controls.append(source);
+  if(workPermissions.canWrite && canWriteProjectModule(project.id,'planning:costline')){
+    const edit=document.createElement('button');
+    edit.type='button';
+    edit.className='wbs-input';
+    edit.textContent='ثبت یا ویرایش برآورد';
+    edit.onclick=()=>chooseEstimateTask(project,refresh);
+    controls.append(edit);
+  }
   if(selectedBaseline && !Array.isArray(selectedBaseline.costWorks)){
     const note=document.createElement('small');
     note.textContent='تاریخ‌ها از بیس‌لاین و مبالغ از برآورد فعلی هستند.';
@@ -202,6 +211,54 @@ export function renderCostline(project, access = {}){
   root.append(controls, overview, chartFrame, results, renderFundingPanel(project, refresh, permissions));
   paint();
   return root;
+}
+
+function canEstimate(owner,task){
+  return task && !task.trashed && task.type!==FOLLOW_UP_WORK_TYPE &&
+    !owner.workTasks.some(child=>child && !child.trashed && child.parentTaskId===task.id);
+}
+
+function chooseEstimateTask(project,refresh){
+  if(!canWriteProjectModule(project.id,'planning:costline'))return;
+  const tree=selectableWbsTree(project);
+  tree.title='انتخاب کار برای برآورد';
+  const choices=new Map();
+  walkTree(project.tasks||[],owner=>{
+    for(const task of owner.workTasks||[]){
+      if(canEstimate(owner,task))choices.set('task:'+owner.id+':'+task.id,{owner,task});
+    }
+  });
+  openExecutionBranchFilter(project,tree,key=>{
+    const choice=choices.get(key);
+    if(choice)editEstimate(project.id,choice.owner.id,choice.task.id,refresh);
+  },null,{selectionMode:true,canSelect:node=>choices.has(node.id)});
+}
+
+function editEstimate(projectId,workId,taskId,refresh){
+  if(!canWriteProjectModule(projectId,'planning:costline'))return;
+  const task=workTaskApi.get(projectId,workId,taskId);
+  if(!task)return;
+  openNumpadGeneric(taskCostOf(task)||'',raw=>{
+    const current=projectRepository.getActiveProject(projectId);
+    if(!current || !canWriteProjectModule(projectId,'planning:costline'))return false;
+    const owner=findInTree(current.tasks||[],workId)?.item;
+    const live=owner?.workTasks?.find(item=>item?.id===taskId);
+    if(!canEstimate(owner,live))return false;
+    const amount=Number(raw);
+    if(raw==='' || !Number.isSafeInteger(amount) || amount<0)return false;
+    if(amount<allocatedForTask(current,taskId)){
+      window.KarhaUI?.showToast?.('برآورد نمی‌تواند کمتر از مبلغ تخصیص‌یافته باشد');
+      return false;
+    }
+    const result=workTaskApi.update(projectId,workId,taskId,{amount},Date.now,{fromForm:true});
+    if(!result.ok){
+      window.KarhaUI?.showToast?.('ذخیره برآورد انجام نشد');
+      return false;
+    }
+    refresh();
+    window.KarhaUI?.showToast?.('برآورد '+live.title+' ثبت شد');
+    return true;
+  },{group:true,suffix:' تومان',maxLen:15});
 }
 
 function rangeText({startDay,endDay}){
@@ -1018,10 +1075,10 @@ function openBucketSheet(project, initialBucket, refresh, access, source){
           const edit=document.createElement('button');
           edit.type='button';
           edit.className='wbs-costline-manual';
-          edit.textContent='ویرایش کار';
+          edit.textContent='ویرایش برآورد کل';
           edit.onclick=()=>{
             closeWbsSheet();
-            openCreateWorkTaskSheet({projectId:project.id,work:owner,task,onChanged:refresh,canDelete:access.canDelete});
+            editEstimate(project.id,owner.id,task.id,refresh);
           };
           card.append(edit);
         }

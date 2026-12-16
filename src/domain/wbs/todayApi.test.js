@@ -39,6 +39,19 @@ test('report progress is persisted and capped at one hundred percent',()=>{
   assert.equal(entity(store).progress,100);
 });
 
+test('rejecting a submitted 100% task preserves progress for resubmission',()=>{
+  const store=install(),actor={id:'a',contactId:'a',name:'الف'};
+  entity(store).assigneeContactId='a';
+  assert.equal(todayApi.setProgress('p1',ref,100,actor).ok,true);
+  assert.equal(entity(store).completionState,'pending_approval');
+  assert.equal(todayApi.reject('p1',ref,'نیاز به اصلاح',actor).ok,true);
+  assert.equal(entity(store).progress,100);
+  assert.equal(entity(store).completed,false);
+  assert.equal(entity(store).completionState,'incomplete');
+  assert.equal(todayApi.setProgress('p1',ref,100,actor).ok,true);
+  assert.equal(entity(store).completionState,'pending_approval');
+});
+
 test('completion waits for approval; rejection is typed and returns actionable',()=>{
   const store=install(),actor={id:'a',name:'الف'};
   todayApi.markComplete('p1',ref,actor,()=>50);

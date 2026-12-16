@@ -34,7 +34,7 @@ test('hiding grouping levels reveals descendants while preserving source depth',
   assert.deepEqual(rows.map(row=>row.item.id),['leaf']);
   assert.equal(rows[0].depth,0);
   assert.equal(rows[0].sourceDepth,2);
-  assert.deepEqual(ganttLevelOptions(tree).map(option=>option.label),['مرحله ۱','مرحله ۲','کارها','زیرکارها']);
+  assert.deepEqual(ganttLevelOptions(tree).map(option=>option.label),['مرحله ۱','مرحله ۲','کارها']);
 });
 test('collapsed stages suppress active task rows until Expand opens them', () => {
   const tree=[{id:'root',kind:'stage',workTasks:[task('leaf')],subtasks:[]}];

@@ -1,3 +1,5 @@
+import {linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
+import { projectPermissionState } from '../roleManagement/permissionState.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
 import {closeWbsSheet} from '../wbs/wbsSheet.js';
 import {renderInlineContractReject} from './contractReasonSheet.js';
@@ -76,6 +78,11 @@ function legacy(name,...args){
 }
 function softDeleteTemplate(projectId,id){return contractApi.trashTemplate(projectId,id).ok;}
 export function contractProjectPath(project, contract){
+  if(!projectPermissionState(project.id,['planning:tree']).visible)return '';
+  if(Array.isArray(contract.wbsLinks)){
+    const targets=taskTargets(project);
+    return contract.wbsLinks.map(link=>targets.get(linkKey(link))?.path || contract.projectItemPath || '').filter(Boolean).join('، ');
+  }
   const { projectItemId, workTaskId } = contract;
   const item = projectItemId ? findInTree(project.tasks, projectItemId)?.item : null;
   const task = workTaskId && item?.workTasks?.find(row => row && !row.trashed && String(row.id) === String(workTaskId));
@@ -101,7 +108,8 @@ const contractToolbarIcons={receipt:'<svg viewBox="0 0 24 24" fill="none" stroke
 
 export function renderContractCardHeading(project, contract, menu, {titlePrefix="",onPreview,onDocumentPreview,onSummary,onHistory,progress}={}){
   const {title,number,created}=contractRowData(project.id,contract);
-  const path=contractProjectPath(project,contract).split('←').map(part=>part.trim()).filter(Boolean).slice(0,-1).join(' ← ');
+  const fullPath=contractProjectPath(project,contract);
+  const path=Array.isArray(contract.wbsLinks)?fullPath:fullPath.split('←').map(part=>part.trim()).filter(Boolean).slice(0,-1).join(' ← ');
   const displayTitle=contractDisplayTitle(project, contract);
   const heading=document.createElement('div');
   heading.className='contract-card-heading';

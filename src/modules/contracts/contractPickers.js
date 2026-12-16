@@ -68,7 +68,7 @@ function relatedActivityIds(projectId, state){
 export function selectActivity(projectId,state,item){
   const p=getProject(projectId); if(!p||!state||!item)return false;
   state.activityId=item.id;
-  if(state.workTaskId) state.activityIds=[String(item.id)];
+  if(Array.isArray(state.wbsLinks) || state.workTaskId) state.activityIds=[String(item.id)];
   else{
     if(state.projectItemId) wbsApi.attachActivity(projectId,state.projectItemId,item.id);
     const ids=relatedActivityIds(projectId,state);
@@ -146,7 +146,7 @@ export function openEmployerPicker(projectId,state,onChange,onAdd){
 }
 export function contractActivityChoices(projectId,state){
   const p=getProject(projectId); if(!p) return [];
-  if(state?.workTaskId || !state?.projectItemId) return activities(p);
+  if(Array.isArray(state?.wbsLinks) || state?.workTaskId || !state?.projectItemId) return activities(p);
   const ids=Array.isArray(state?.activityIds)?state.activityIds.map(String):[];
   const pool=activities(p);
   return ids.length ? pool.filter(a=>ids.some(id=>String(a.id)===id)) : pool;

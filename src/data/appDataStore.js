@@ -1,3 +1,4 @@
+import {flattenProjectTasks} from '../domain/wbs/taskLinks.js';
 import { STORAGE_KEYS } from '../config/deploymentConfig.js';
 
 /**
@@ -25,6 +26,7 @@ function normalizeIncoming(raw, schemaVersion){
   }
   const snap = raw;
   if(!Array.isArray(snap.projects)) snap.projects = [];
+  else snap.projects=snap.projects.map(flattenProjectTasks);
   if(!Array.isArray(snap.starredOrder)) snap.starredOrder = [];
   if(snap.viewMode == null || snap.viewMode === '') snap.viewMode = 'simple';
   if(snap.activeTab === undefined) snap.activeTab = null;
