@@ -6,6 +6,8 @@ import {openProjectTreeExport} from './projectTreeExportView.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
 import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
 import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
+import { addInsertionButtons, positionInsertedRows, revealInsertedRow } from './timelineInsertion.js';
+import { setGanttLevelVisible } from './timelineViewOptions.js';
 import { buildTimelineRows, timelineByElement } from './timelineRows.js';
 import { openWorkCreationSheet } from './workCreationSheet.js';
 import { openStageEditSheet as openStageEditor } from './stageEditSheet.js';
@@ -18,6 +20,7 @@ import { generalCostApi } from '../../domain/wbs/generalCostApi.js';
 import {
   UNITS,
   activityIdsOf,
+  canAcceptChild,
   canHoldWorkTasks,
   isStage,
   isWork,
@@ -89,6 +92,7 @@ let currentView = 'tree';
 const selectedViews = new Map();
 const timelineBranchByProject = new Map();
 const timelineEditByProject = new Map();
+const pendingGanttTask = new Map();
 const executionSearches = new Map();
 function normalizeExecutionSearch(value){return String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim().toLowerCase();}
 function applyExecutionSearch(root,query){
@@ -256,10 +260,13 @@ function infoRow(label, value, { action = false, danger = false, onClick = null 
   return row;
 }
 
-function openCreateGroupingSheet(parentId, createItem){
+function openCreateGroupingSheet(parentId, createItem, onCreated){
+  const projectId=projectIdOf();
   const parent = parentId ? wbsApi.get(projectIdOf(), parentId) : null;
   const overlay = openWbsSheet({
     presentation: 'stage-create',
+    keepParent:Boolean(onCreated),
+    historyKey:onCreated?'gantt-stage:'+projectId+':'+(parentId||'root'):'',
     title: parent ? 'ایجاد مرحله جدید برای:' : 'ایجاد مرحله جدید',
     saveLabel: 'ذخیره',
     body(root){
@@ -269,10 +276,12 @@ function openCreateGroupingSheet(parentId, createItem){
     },
     onSave(root){
       const title = root.querySelector('[name="title"]').value.trim();
-      const created = title && createItem(projectIdOf(), title, parentId);
+      if(projectId!==projectIdOf())return false;
+      const created = title && createItem(projectId, title, parentId);
       if(!created) return false;
-      revealBranch(projectIdOf(), projectOf().tasks, created.id);
-      render();
+      revealBranch(projectId, projectOf().tasks, created.id);
+      if(onCreated)onCreated(created);
+      else render();
       return true;
     },
   });
@@ -463,7 +472,7 @@ function timelineContent(project,items,{branchKeys,expanded,visible,showWorkPare
     kind:'milestone', depth:0, sourceDepth:0, shadeLevel:0,
     range:{ start:finish, end:finish },
   });
-  return {project,entries:rows,analysis};
+  return {project,entries:positionInsertedRows(rows),analysis};
 }
 
 function renderTimeline(project,items,branchKeys,mode){
@@ -497,6 +506,17 @@ function renderTimeline(project,items,branchKeys,mode){
   }
   renderTimelineRows(rows, names, timeline, min, dayWidth);
   if(mode === 'order') bindTimelineOrder(names,rows,project.id);
+  if(mode === 'insert')addInsertionButtons(names,rows,placement=>openGanttInsertion(project.id,placement));
+  const pending=pendingGanttTask.get(project.id);
+  if(pending){
+    const index=rows.findIndex(row=>row.kind==='workTask' && row.item.id===pending);
+    if(index>=0)content.revealCreated=()=>{
+      if(pendingGanttTask.get(project.id)===pending && revealInsertedRow(shell,index)){
+        pendingGanttTask.delete(project.id);
+        delete content.revealCreated;
+      }
+    };
+  }
   timeline.prepend(header);
   viewport.appendChild(timeline);
   shell.append(names, viewport);
@@ -636,6 +656,89 @@ function openItemDetails(item){
   const writable=canWritePlanning(activePlanningLevel);
   const approved=item.completionState === 'approved' || item.completed;
   openStageEditor({projectId:projectIdOf(),stage:wbsApi.get(projectIdOf(),item.id)||item,onChanged:render,readOnly:!writable || approved,onDelete:!approved && canDeletePlanning(activePlanningLevel)?()=>requestDelete(item):null});
+}
+
+function canInsertGanttTask(projectId){
+  return projectId===projectIdOf() && ['timeline','tree'].every(view=>
+    canWritePlanning(planningAccessLevel(projectId,view)));
+}
+
+function openGanttInsertion(projectId,placement){
+  if(!canInsertGanttTask(projectId))return;
+  const project=projectOf();
+  const tree=selectableWbsTree(project);
+  tree.title='محل ثبت در درخت پروژه';
+  // Subtasks cannot themselves be parents. Keep the picker one level deep under each task.
+  function trimSubtasks(node){
+    if(node.id.startsWith('task:'))node.children=[];
+    else node.children.forEach(trimSubtasks);
+  }
+  trimSubtasks(tree);
+  const targets=new Map();
+  function register(item){
+    if(!item || item.trashed)return;
+    targets.set('branch:'+item.id,{workId:item.id});
+    for(const task of activeWorkTasks(item)){
+      if(!task.isSubwork && !task.parentTaskId)
+        targets.set('task:'+item.id+':'+task.id,{workId:item.id,parentId:task.id});
+    }
+    item.subtasks?.forEach(register);
+  }
+  project.tasks.forEach(register);
+  function resolve(id){
+    const target=targets.get(id);
+    if(!target)return null;
+    const work=wbsApi.get(projectId,target.workId);
+    if(!work || work.trashed)return null;
+    if(target.parentId){
+      const parentTask=activeWorkTasks(work).find(task=>task.id===target.parentId);
+      return parentTask && !parentTask.isSubwork && !parentTask.parentTaskId ? {work,parentTask} : null;
+    }
+    return isWorkRegistrationLevel(work) || treeAddKinds(work).includes('work') ? {work} : null;
+  }
+  function canAddStage(node){
+    if(!node.id)return stageModeOf(projectOf())!=='base';
+    const target=targets.get(node.id);
+    if(!target || target.parentId)return false;
+    const parent=wbsApi.get(projectId,target.workId);
+    return parent && canAcceptChild(parent,'stage') && treeAddKinds(parent).includes('stage');
+  }
+  openExecutionBranchFilter(project,tree,id=>{
+    if(!canInsertGanttTask(projectId))return;
+    const selection=resolve(id);
+    if(!selection)return;
+    const {work,parentTask}=selection;
+    openCreateWorkTaskSheet({
+      fromGantt:true,projectId,work,
+      insertion:{
+        placement,parentTask,
+        canSave:()=>canInsertGanttTask(projectId) && Boolean(resolve(id)),
+        onCreated(task){
+          const expanded=revealBranch(projectId,projectOf().tasks,work.id);
+          if(parentTask)expanded.add(String(parentTask.id));
+          const filter=timelineBranchByProject.get(projectId);
+          if(filter?.length)timelineBranchByProject.set(projectId,[...new Set([...filter,'task:'+work.id+':'+task.id])]);
+          setGanttLevelVisible(parentTask?'subwork':'workTask',true);
+          timelineEditByProject.delete(projectId);
+          pendingGanttTask.set(projectId,task.id);
+          render();
+        },
+      },
+    });
+  },null,{
+    selectionMode:true,canSelect:node=>Boolean(resolve(node.id)),canAddStage,
+    onAddStage(node,append){
+      if(!canInsertGanttTask(projectId) || !canAddStage(node))return;
+      const parentId=targets.get(node.id)?.workId || null;
+      openCreateGroupingSheet(parentId,(id,title,parent)=>{
+        if(!canInsertGanttTask(id) || !canAddStage(node))return null;
+        return wbsApi.createStage(id,title,parent);
+      },created=>{
+        register(created);
+        append(selectableWbsTree({tasks:[created]}).children[0]);
+      });
+    },
+  });
 }
 
 function openWorkRegistration(itemId){
@@ -960,7 +1063,8 @@ export function renderWbsHome(target = document.getElementById('content'), proje
     const scheduled = projectWithPlannedSchedule(project);
     const visibleItems = scheduled.tasks.filter(item => item && !item.trashed && !isPendingUiDelete(item.id));
     const editable = canWritePlanning(activePlanningLevel);
-    const mode = editable ? timelineEditByProject.get(project.id) : '';
+    const editMode = editable ? timelineEditByProject.get(project.id) : '';
+    const mode = editMode==='insert' && !canInsertGanttTask(project.id) ? '' : editMode;
     const gantt=renderTimeline(project,visibleItems,branchKeys,mode);
     tree.append(toolbar,gantt);
     if(editable){
@@ -971,6 +1075,13 @@ export function renderWbsHome(target = document.getElementById('content'), proje
       const content=timelineByElement.get(gantt);
       content.ordering=mode==='order';
       content.toggleOrder=()=>setMode(content.ordering?'':'order');
+      if(canInsertGanttTask(project.id)){
+        content.inserting=mode==='insert';
+        content.toggleInsert=()=>{
+          if(!content.entries.length)openGanttInsertion(project.id,{});
+          else setMode(content.inserting?'':'insert');
+        };
+      }
     }
     timelineByElement.get(gantt).openExport=trigger=>openProjectTreeExport(project,{
       trigger,sourceView:'timeline',expandedIds:getExpandedIds(project.id),
