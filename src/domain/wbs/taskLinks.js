@@ -29,6 +29,12 @@ export function taskTargets(project){
   return targets;
 }
 
+export function canEditTaskLinks(modules,legacyEdit){
+  if(!modules)return legacyEdit===true;
+  return ['create','edit','full'].includes(modules.contracts)
+    && ['view','create','edit','full'].includes(modules['planning:tree']);
+}
+
 export function validTaskLinks(project,links,existing=[]){
   if(!Array.isArray(links))return false;
   const targets=taskTargets(project);
@@ -52,7 +58,7 @@ export function flattenProjectTasks(project){
     const result=nodes.map(node=>{
       if(!node || node.trashed)return node;
       const subtasks=Array.isArray(node.subtasks)?visit(node.subtasks):node.subtasks;
-      const tasks=node.workTasks||[];
+      const tasks=Array.isArray(node.workTasks)?node.workTasks:[];
       const children=new Map();
       for(const child of tasks){
         if(!child?.parentTaskId || child.trashed)continue;
@@ -103,6 +109,7 @@ export function flattenProjectTasks(project){
   const contracts=Array.isArray(project.contracts) && project.contracts.map(contract=>{
     if(!contract || (!contract.projectItemId && !Array.isArray(contract.wbsLinks)))return contract;
     const links=contractLinks(contract);
+    if(links.some(link=>!link || typeof link!=='object'))return contract;
     if(Array.isArray(contract.wbsLinks) && !links.some(link=>replacements.has(linkKey(link))))return contract;
     const expanded=links.flatMap(link=>replacements.get(linkKey(link))||[link]);
     changed=true;
@@ -110,4 +117,19 @@ export function flattenProjectTasks(project){
     return {...contract,wbsLinks:[...new Map(expanded.map(link=>[linkKey(link),link])).values()]};
   });
   return changed?{...project,tasks,...(contracts?{contracts}:{})}:project;
+}
+
+export function taskEstimateChanged(previous,next){
+  const amounts=new Map();
+  function visit(nodes,changed){
+    return (nodes||[]).some(node=>node && (
+      (node.workTasks||[]).some(task=>task && !task.trashed && changed(task))
+      || visit(node.subtasks,changed)));
+  }
+  visit(previous.tasks,task=>{
+    amounts.set(String(task.id),Number(task.amount)||0);
+    return false;
+  });
+  return visit(next.tasks,task=>Object.hasOwn(task,'amount') &&
+    (Number(task.amount)||0)!==(amounts.get(String(task.id))||0));
 }
