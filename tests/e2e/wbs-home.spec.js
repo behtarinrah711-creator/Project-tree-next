@@ -253,8 +253,10 @@ test('Work Task create, edit, connector and modes share one persisted model', as
   await sheet.locator('.execution-branch-search').fill('تحویل آهن');
   await sheet.getByRole('checkbox',{name:'تحویل آهن'}).check();
   await sheet.locator('.execution-branch-apply').click();
+  await expect.poll(()=>page.evaluate(()=>history.state?.child?.key)).toBe('numpad');
   for(const digit of '25') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
   await page.locator('#numpadDoneBtn').click();
+  await expect.poll(()=>page.evaluate(()=>history.state?.child ?? null)).toBeNull();
   await expect.poll(()=>page.evaluate(()=>window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0].amount)).toBe(25);
   await page.locator('.wbs-tab[aria-label="درخت پروژه"]').click();
   await selectTreeMode(page, 'هزینه‌ها');
