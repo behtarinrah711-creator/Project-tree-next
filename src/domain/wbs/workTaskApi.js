@@ -203,7 +203,7 @@ export const workTaskApi = {
     if(!dependencyCheck.ok) return dependencyCheck;
     const firstTask = activeWorkTasks(work).length === 0;
     const firstSubwork=draft.isSubwork && !activeWorkTasks(work).some(task=>task.isSubwork && (task.parentTaskId||'')===(draft.parentTaskId||''));
-    const inherited = (firstSubwork || firstTask && !draft.isSubwork) ? predecessorIds(parent?.predecessorIds) : [];
+    const inherited = !draft.ganttPlacement && (firstSubwork || firstTask && !draft.isSubwork) ? predecessorIds(parent?.predecessorIds) : [];
     const inheritedDependencies = inherited.length && Array.isArray(parent?.dependencies)
       ? parent.dependencies.map(row => ({ ...row }))
       : [];
