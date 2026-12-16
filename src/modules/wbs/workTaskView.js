@@ -534,8 +534,9 @@ function taskForm({ fromGantt=false, projectId, work, task = null, onChanged, re
         button.dataset.value=value||'';
         button.repaintDate();
       };
-      let refreshUpdatedSchedule;
+      let refreshUpdatedSchedule, arrangeGanttSchedule;
       function updateSchedule(trigger){
+        if(trigger==='dependency')arrangeGanttSchedule?.();
         if(locked){
           refreshUpdatedSchedule?.();
           return;
@@ -590,11 +591,12 @@ function taskForm({ fromGantt=false, projectId, work, task = null, onChanged, re
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
       const scheduleStartIndex=root.childElementCount;
-      section(locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
+      section(fromGantt && !locked?'زمان‌بندی به‌روز':locked && task.baselineStart?'بیس‌لاین':locked?'زمان‌بندی اولیه':'زمان‌بندی');
       if(!saveStandalone)root.append(fieldRow('روش زمان‌بندی',mode));
       manualDates.append(startRow,endRow);
       root.append(manualDates);
       if(!saveStandalone)root.append(fieldRow(locked?'مدت مبنا':'مدت انجام کار',durationButton),warning);
+      const currentStartIndex=locked?root.childElementCount:scheduleStartIndex;
       if(locked){
         if(task.baselineStart && task.baselineEnd){
           setDate(start,task.baselineStart);
@@ -648,6 +650,7 @@ function taskForm({ fromGantt=false, projectId, work, task = null, onChanged, re
           }
         };
       }
+      const currentEndIndex=root.childElementCount;
       if(!saveStandalone){
         const dependency = predecessorField({ documentRef, project:projectRepository.find(projectId), consumerId:task?.id || `new:${work.id}`, excludeIds:subwork?[String(work.id),String(task.parentTaskId||'')]:[], initial:task?(task.dependencies?.length?task.dependencies:task.predecessorIds||[])
           :!activeWorkTasks(work).length?(work.dependencies?.length?work.dependencies:work.predecessorIds||[]):[], onChange:()=>updateSchedule('dependency') });
@@ -817,6 +820,29 @@ function taskForm({ fromGantt=false, projectId, work, task = null, onChanged, re
         const summary=documentRef.createElement('summary');
         summary.innerHTML='<span class="more-label">بیشتر</span><span class="less-label">کمتر</span>';
         more.append(summary,...fields.slice(pathEnd,scheduleStartIndex),...fields.slice(scheduleEndIndex));
+        root.classList.add('wbs-gantt-task-form');
+        const current=documentRef.createElement('div');
+        const dependency=root._taskDependency;
+        current.append(...fields.slice(currentStartIndex,currentEndIndex));
+        if(dependency){
+          if(locked)calculatedDates.remove();
+          else manualDates.after(calculatedDates);
+          arrangeGanttSchedule=()=>{
+            if(dependency.value().length)dependency.element.after(current);
+            else dependency.element.before(current);
+          };
+          arrangeGanttSchedule();
+        }else root.append(current);
+        if(locked){
+          const baseline=documentRef.createElement('details');
+          baseline.className='wbs-gantt-baseline';
+          baseline.hidden=!(task.baselineStart && task.baselineEnd);
+          const toggle=documentRef.createElement('summary');
+          toggle.textContent='بیس‌لاین';
+          fields[scheduleStartIndex].remove();
+          baseline.append(toggle,...fields.slice(scheduleStartIndex+1,currentStartIndex));
+          root.append(baseline);
+        }
         root.append(more);
       }
     },
