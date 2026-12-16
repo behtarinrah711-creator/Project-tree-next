@@ -111,3 +111,36 @@ export function finalStatementSummary(project,contract){
   const ready=interim.length>0 && totals.total!==null && gross===totals.total && net===target;
   return {operations,gross,retention,net,target,ready};
 }
+
+// A release consumes the withheld balance on finance acceptance, even before cash is paid.
+export function statementReceipts(record){
+  const rows=(record.payments||[]).filter(p=>p && !p.trashed && amount(p.amount)>0)
+    .map(p=>({amount:amount(p.amount),at:p.at||null,receipts:(p.receipts||[]).map(f=>f.name||f.originalName||f.id||'فیش')}));
+  const legacy=amount(record.paidAmount)-rows.reduce((sum,p)=>sum+p.amount,0);
+  if(legacy>0)rows.push({amount:legacy,at:null,receipts:[]});
+  return rows;
+}
+
+export function retentionLedger(project,account,excludeId){
+  const rows=[];
+  let withheld=0,released=0,releasePaid=0,paid=0,gross=0;
+  for(const item of accountStatements(project,account)){
+    if((excludeId && item.id===excludeId) || !approvedStatement(item))continue;
+    const release=item.statementType==='retention-release';
+    const work=!item.statementType || item.statementType==='interim';
+    const deduction=work?Math.max(0,amount(item.retentionAmount)):0;
+    const credit=release?Math.max(0,amount(item.netAmount??item.statementAmount??-item.retentionAmount)):0;
+    const payments=statementReceipts(item);
+    const received=payments.reduce((sum,p)=>sum+p.amount,0);
+    const stage=work?amount(item.approvedAmount??item.stageAmount??item.statementAmount):0;
+    gross+=stage;
+    withheld+=deduction;
+    released+=credit;
+    paid+=received;
+    if(release)releasePaid+=received;
+    rows.push({id:item.id,type:isOnAccountPayment(item)?'on-account':item.statementType||'interim',
+      sequence:item.sequence,date:item.date,stage,deduction,credit,received,payments,
+      advanceDeduction:amount(item.advanceDeduction),onAccountDeduction:amount(item.onAccountDeduction)});
+  }
+  return {rows,gross,withheld,released,releasePaid,paid,available:Math.max(0,withheld-released)};
+}
