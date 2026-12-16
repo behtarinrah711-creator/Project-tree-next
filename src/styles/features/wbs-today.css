@@ -427,11 +427,11 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .today-execution-table[hidden],.today-execution-table > [hidden] {display:none!important}
 .today-execution-table .execution-card-main {display:grid;grid-template-columns:minmax(0,1fr) 30%;min-height:108px}
 .execution-summary {display:grid;grid-template-rows:auto auto 1fr;min-width:0}
-.execution-card-head {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch}
-.today-execution-table .execution-card-head .today-card-titles {
+.today-table-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch}
+.today-execution-table .today-table-heading .today-card-titles {
   display:block;text-align:start;padding:6px 8px;border:0;background:none;font:inherit;min-width:0;cursor:pointer;
 }
-.today-execution-table .execution-card-head .today-card-titles strong {
+.today-execution-table .today-table-heading .today-card-titles strong {
   font-size:15px;font-weight:700;line-height:1.55;text-align:start;color:#242b33;overflow-wrap:anywhere;
 }
 .execution-percent {display:grid;place-items:center;min-width:44px;border-inline-start:var(--rule);font-size:15px}
@@ -447,6 +447,7 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .execution-state,.execution-excerpt,.execution-card-controls,.execution-detail {border-top:var(--rule)}
 .execution-state>span {padding:4px;display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;text-align:center}
 .execution-state>span+span,.execution-card-controls .execution-drawer-toggle+.execution-drawer-toggle,.execution-detail:nth-child(2) {border-inline-start:var(--rule)}
+.execution-state .today-report-circle.execution-badge {width:auto;height:auto;border:0;border-radius:0;background:none;color:inherit}
 .execution-badge::before {content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#9399a1}
 .execution-badge[data-status=active]::before {background:#208356}
 .execution-badge[data-status=inactive]::before {background:#bb4036}
