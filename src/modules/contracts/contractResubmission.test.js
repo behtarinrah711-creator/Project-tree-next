@@ -42,7 +42,11 @@ test('contract list removes the return action, shows a red reason and leaves res
  const all=node=>[node,...node.children.flatMap(all)];
  const render=()=>{body.children=[];contractsModule.render(p.id);return all(body);};
  try{
-  assert.ok(!render().some(n=>n.textContent==='برگشت برای اصلاح'));
+  const tabs=render().find(n=>n.className==='contract-category-tabs');
+  tabs.children.find(button=>button.textContent.startsWith('در حال تنظیم (')).onclick();
+  const pending=all(body);
+  assert.equal(pending.filter(n=>n.className==='contract-row').length,1);
+  assert.ok(!pending.some(n=>n.textContent==='برگشت برای اصلاح'));
   c=transitionContractApproval(c,'approve',{id:'r',contactId:'reviewer'}).contract;
   c=transitionContractApproval(c,'revoke',{id:'r',contactId:'reviewer'},{reason:'مبلغ باید اصلاح شود'}).contract;
   let nodes=render();
