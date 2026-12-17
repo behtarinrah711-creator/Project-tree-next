@@ -1,3 +1,16 @@
+
+.contract-category-tabs{display:flex;gap:4px;overflow-x:auto;margin:6px 0}
+.contract-category-tabs button{
+  flex:1 0 auto;white-space:nowrap;font:inherit;font-size:12px;padding:7px 5px;
+  background:white;color:inherit;border:1px solid #d5d9df;border-radius:6px;cursor:pointer
+}
+.contract-category-tabs button[aria-pressed="true"]{background:#302b25;color:white}
+#accountingPageBody select.contract-status-filter{margin-block:8px;max-width:100%}
+#contractsPageBody .nb-project-menu .nb-action-icon[title="خاتمه قرارداد"],
+#contractsPageBody .nb-project-menu .nb-action-icon[title="خروج از بایگانی"]{
+  width:auto;min-width:max-content;padding-inline:8px;font-size:12px;white-space:nowrap
+}
+
 /* C5 owner module: features/contracts.css */
 #contractFormPage[data-contract-editing="true"] .if-draft{display:none!important;}
 .contract-status-row-head{display:flex;justify-content:space-between;gap:8px;}

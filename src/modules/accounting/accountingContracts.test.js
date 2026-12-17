@@ -25,7 +25,9 @@ test('finance contracts use the report card header with only financial decision 
   };
   try{
     const report=renderContractCard(p,c),body=make('body');renderAccountingContracts(body,'p');
-    const [search,list]=body.children;
+    const [search,filter,list]=body.children;
+    assert.equal(filter.tag,'select');
+    assert.equal(filter.children.length,6);
     assert.equal(search.className,'workspace-search');
     assert.equal(list.className,'contract-list');
     assert.equal(list.children.length,1);

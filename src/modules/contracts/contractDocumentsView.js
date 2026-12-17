@@ -1,3 +1,4 @@
+import {financeCategory} from '../../domain/contractLifecycle.js';
 import { isAddendumVisibleInFinance } from '../../domain/contractHandoff.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { canCreateAddendumFromContract } from '../../domain/contractAddenda.js';
@@ -15,18 +16,19 @@ function button(label,classes,action){
   return control;
 }
 
-export function renderContractDocuments(project,contract,{onChanged=()=>{},reviewOnly=false,finance=false,approvals=new Map()}={}){
+export function renderContractDocuments(project,contract,{onChanged=()=>{},reviewOnly=false,finance=false,financeFilter,approvals=new Map()}={}){
   const row=document.createElement('section');row.className='contract-addenda-row';
   const toolbar=document.createElement('div');toolbar.className='contract-addenda-row-toolbar';
+  const matches=item=>!financeFilter || financeCategory(item)===financeFilter;
   const visibleStatements=source=>statementsFor(source,contract.id).filter(item=>!finance ||
-    ['sent','accepted','rejected'].includes(item.accountingStatus));
-  const list=document.createElement('div');list.className='contract-addenda-children';list.hidden=!approvals.size && !(project.contractAddenda||[]).some(item=>!item.trashed && String(item.parentContractId)===String(contract.id) && (!finance || isAddendumVisibleInFinance(item))) && !visibleStatements(project).length;
+    matches(item) && ['sent','accepted','rejected'].includes(item.accountingStatus));
+  const list=document.createElement('div');list.className='contract-addenda-children';list.hidden=!approvals.size && !(project.contractAddenda||[]).some(item=>!item.trashed && String(item.parentContractId)===String(contract.id) && (!finance || (matches(item) && isAddendumVisibleInFinance(item)))) && !visibleStatements(project).length;
   const current=()=>projectRepository.find(project.id)||project;
   const toggle=button('','contract-addenda-toggle',()=>{list.hidden=!list.hidden;paint(current());});
   const changed=()=>{if(row.isConnected)paint(current());onChanged();};
   const created=()=>{list.hidden=false;changed();};
   function paint(source){
-    const addenda=(source.contractAddenda||[]).filter(item=>!item.trashed && (!finance || isAddendumVisibleInFinance(item)) && String(item.parentContractId)===String(contract.id));
+    const addenda=(source.contractAddenda||[]).filter(item=>!item.trashed && (!finance || (matches(item) && isAddendumVisibleInFinance(item))) && String(item.parentContractId)===String(contract.id));
     const statements=visibleStatements(source);
     toggle.textContent='اسناد ('+number.format(addenda.length+statements.length)+')';
     toggle.setAttribute('aria-expanded',String(!list.hidden));
@@ -50,7 +52,7 @@ export function renderContractDocuments(project,contract,{onChanged=()=>{},revie
     }
   }
   toolbar.append(toggle);
-  const writable=!finance && !reviewOnly && canWriteProjectModule(project.id,'contracts');
+  const writable=!contract.closedAt && !finance && !reviewOnly && canWriteProjectModule(project.id,'contracts');
   const addendum=writable && canCreateAddendumFromContract(contract,project);
   const statement=writable && contract.accountingStatus==='accepted';
   if(addendum || statement)toolbar.append(button('ثبت سند','contract-addendum-create',()=>{
