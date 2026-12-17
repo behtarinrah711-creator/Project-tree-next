@@ -180,6 +180,7 @@ body:has(.wbs-home-root){background:#fff;}
 .wbs-gantt.hide-gantt-title .wbs-gantt-detail-title{display:none;}
 .wbs-gantt.hide-gantt-dates .wbs-gantt-detail-date{display:none;}
 .wbs-gantt.hide-gantt-actual .wbs-gantt-progress-meter,.wbs-gantt.hide-gantt-actual .wbs-gantt-detail-actual{display:none;}
+.wbs-gantt .wbs-gantt-planned-marker{pointer-events:none;}
 .wbs-gantt.hide-gantt-planned .wbs-gantt-planned-marker,.wbs-gantt.hide-gantt-planned .wbs-gantt-detail-planned{display:none;}
 .wbs-view-body{background:#fff;}
 .wbs-view-frame.is-standard-view .wbs-tree{padding:10px 8px 14px;}
