@@ -9,7 +9,7 @@ import {randomBytes} from 'node:crypto';
 import sharp from 'sharp';
 import {prepareFile,canAccessFiles,MAX_IMAGE_BYTES,MAX_FILE_BYTES} from '../src/fileUploads.js';
 import {createLocalFileStorage} from '../src/fileStorage.js';
-import {createApp} from '../src/app.js';
+import {createApp,hasDeniedExecutionChanges} from '../src/app.js';
 import {hashToken} from '../src/auth.js';
 
 test('images become bounded JPEGs with proportional dimensions and separate thumbnails',async()=>{
@@ -103,8 +103,13 @@ test('report photos require the assigned writer and become readable with the sav
   const {file}=await response.json();
   assert.equal(file.category,'reports');
   assert.equal((await fetch(url+'/'+file.id+'?variant=thumbnail',{headers})).status,200);
+  const cover=await fetch(url+'/'+file.id+'?variant=card',{headers});
+  assert.equal(cover.status,200);
+  const square=await sharp(Buffer.from(await cover.arrayBuffer())).metadata();
+  assert.deepEqual([square.width,square.height],[400,400]);
   row.permissions.modules={'reports:reports':'view'};
   assert.equal((await fetch(url+'/'+file.id,{headers})).status,403);
+  assert.equal((await fetch(url+'/'+file.id+'?variant=card',{headers})).status,403);
   task.executionReports=[{photos:[file]}];
   task.completionState='pending_approval';
   assert.equal((await fetch(url+'/'+file.id,{headers})).status,200);
@@ -138,4 +143,20 @@ test('purchase quotes require planning write and attached quotes respect shoppin
   task.purchaseQuote={files:[file]};
   assert.equal((await fetch(url+'/'+file.id,{headers})).status,200);
   assert.equal((await fetch(url.replace('project-1','project-2')+'/'+file.id,{headers})).status,403);
+});
+
+test('daily weather status uses execution assignment or verified report management rights',()=>{
+  const task={id:'w',type:'اجرا',assigneeContactId:'person'};
+  const before={tasks:[task]};
+  const status={id:'weather',type:'daily_status',at:Date.now(),day:'1405/09/26',status:'inactive',reasonId:'weather',reason:'شرایط جوی'};
+  const denied=(role,level,ids=[],entry=status)=>hasDeniedExecutionChanges(before,
+    {tasks:[{...task,executionHistory:[entry],executionReports:[{id:'report',reportDay:entry.day}]}]},
+    {modules:{'execution:today':level}},null,'account',new Set(ids),role);
+  assert.equal(denied('owner','full'),false);
+  assert.equal(denied('admin','full'),false);
+  assert.equal(denied('member','create',['person']),false);
+  assert.equal(denied('member','full'),true);
+  assert.equal(denied('admin','view',['person']),true);
+  assert.equal(denied('owner','full',[],{...status,reason:'invalid'}),true);
+  assert.equal(denied('admin','full',[],{...status,type:'progress_updated',progress:40}),true);
 });
