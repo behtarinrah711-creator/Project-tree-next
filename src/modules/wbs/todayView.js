@@ -1,4 +1,4 @@
-import {coverPhotos,loadCoverPhoto} from './reportCover.js';
+import {cardPhotoEntries,loadCoverPhoto} from './reportCover.js';
 import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import {flattenDependencyCandidates,recordedExecutionStart} from '../../domain/wbs/scheduling.js';
 import {executionApproverIds} from "../../domain/wbs/workTaskModel.js";
@@ -789,7 +789,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   excerpt.append(make('span','',latest?[caption,description||'گزارش ثبت شده'].filter(Boolean).join(' · '):'هنوز گزارشی ثبت نشده است'));
   summary.append(heading,info,excerpt);
   const main=make('div','execution-card-main');
-  main.append(summary,reportCover(documentRef,reports,!approval?.action));
+  main.append(summary,reportCover(documentRef,reports,!approval?.action,entity,today,project.id));
   card.append(main);
   if(approval?.action){
     const actions=make('div','today-card-approval-actions');
@@ -820,8 +820,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   return card;
 }
 
-function reportCover(doc,reports,interactive){
-  const dated=coverPhotos(reports,executionReportDay);
+function reportCover(doc,reports,interactive,entity,today,projectId){
+  const dated=cardPhotoEntries(entity,reports,executionReportDay,today,projectId);
   const cover=doc.createElement(interactive && dated.length?'button':'div');
   cover.className='execution-cover';
   cover.innerHTML='<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 81h80M16 81V32L53 14l27 17v50M53 14v67M16 48l37-12 27 11M16 64l37-6 27 6M28 26v55m12-61v61m26-59v59M8 85h80"/></svg>';
@@ -843,10 +843,20 @@ function reportCover(doc,reports,interactive){
   image.decoding='async';
   cover.append(image);
   const load=async()=>{
-    const entry=await loadCoverPhoto(dated,fetchFile,image);
+    if(interactive)cover.onclick=null;
+    let message='دریافت عکس گزارش ناموفق بود';
+    const entry=await loadCoverPhoto(dated,fetchFile,image,reason=>{message=reason;});
     if(!entry){
-      image.remove();
-      cover.setAttribute('aria-label','دریافت عکس گزارش ناموفق بود');
+      if(!cover.isConnected)return;
+      const hint=doc.createElement('span');
+      hint.textContent=interactive?'تلاش دوباره برای عکس':'عکس دریافت نشد';
+      cover.replaceChildren(hint);
+      cover.setAttribute('aria-label',message);
+      if(interactive)cover.onclick=()=>{
+        window.KarhaUI?.showToast?.(message);
+        cover.replaceChildren(image);
+        load();
+      };
       return;
     }
     select(entry);
