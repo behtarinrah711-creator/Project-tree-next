@@ -13,7 +13,7 @@ import { activeWorkTasks } from '../../domain/wbs/workTaskModel.js';
 import { isWork, lineTotal, progressWeightOf } from '../../domain/wbs/normalize.js';
 import { toEnglishDigits } from '../../ui/digits.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
-import { closeWbsSheet, fieldRow, openWbsSheet, workPathRow } from './wbsSheet.js';
+import { closeWbsSheet, fieldRow, openWbsSheet, appendSheetPath } from './wbsSheet.js';
 
 function numericRow(root, name, label, value, money=false){
   const control=document.createElement('button');
@@ -54,14 +54,6 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
   const overlay=openWbsSheet({
     title:'مرحله:',presentation:'stage-create',autoFocus:false,readOnly,
     body(root){
-      if(isWork(stage)){
-        const tasks = projectRepository.find(projectId)?.tasks;
-        const location = findInTree(tasks || [], stage.id);
-        if(location){
-          const path = location.parent ? workPath(tasks, location.parent.id) : 'ریشهٔ پروژه';
-          if(path)root.append(workPathRow(path));
-        }
-      }
       if(showsManualCost(stage)) numericRow(root,'manualCost',isWork(stage)?'مبلغ':'هزینه',stage.manualCost ?? (activeWorkTasks(stage).length?0:lineTotal(stage)),true);
       numericRow(root,'progressWeight','وزن مرحله',progressWeightOf(stage));
       const description=document.createElement('textarea');
@@ -123,6 +115,7 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
         milestoneField=workMilestoneField(project,stage.id,stage.id);
         if(milestoneField)root.append(milestoneField.row);
       }
+      if(isWork(stage))root.append(renderWorkFormHistory(document,stage));
       if(onDelete && !readOnly){
         const remove=document.createElement('button');
         remove.type='button';
@@ -131,7 +124,6 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
         remove.addEventListener('click',onDelete);
         root.appendChild(remove);
       }
-      if(isWork(stage))root.append(renderWorkFormHistory(document,stage));
     },
     onSave(root){
       if(saving)return false;
@@ -186,5 +178,8 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
   titleEditor.textContent=stage.text || '';
   titleEditor.addEventListener('keydown',event=>{if(event.key==='Enter') event.preventDefault();});
   overlay.querySelector('.sheet-caption').append(' ',titleEditor);
+  const tasks=projectRepository.find(projectId)?.tasks||[];
+  const location=findInTree(tasks,stage.id);
+  if(location)appendSheetPath(overlay,location.parent?workPath(tasks,location.parent.id):'ریشهٔ پروژه');
   return overlay;
 }

@@ -210,6 +210,11 @@ test('Work Task create, edit, connector and modes share one persisted model', as
   await sheet.locator('[name="taskType"] ~ .wbs-task-option-menu .wbs-task-option-item',{hasText:'خرید'}).click();
   await sheet.locator('[name="taskPriority"] + .wbs-task-option-trigger').click();
   await sheet.locator('[name="taskPriority"] ~ .wbs-task-option-menu .wbs-task-option-item',{hasText:'مهم'}).click();
+  await expect(sheet.locator('.sheet-caption .wbs-sheet-path')).toHaveCSS('white-space','nowrap');
+  await expect(sheet.locator('.wbs-work-profile > .wbs-task-delete:last-child')).toBeVisible();
+  const roles=sheet.locator('details.task-info > summary').filter({hasText:'مسئولان'});
+  await expect(sheet.locator('.wbs-work-profile details[open]')).toHaveCount(0);
+  await roles.click();
   await sheet.getByRole('button',{name:'افزودن مسئول پیگیری کار',exact:true}).click();
   await page.locator('#searchTemplatePage .stpl-row[data-id="c1"]').click();
   await expect(sheet.locator('[name="taskAmount"],[name="taskStart"]')).toHaveCount(0);

@@ -141,6 +141,17 @@ export function fieldRow(label, control){
   return wrap;
 }
 
+export function appendSheetPath(overlay,path){
+  if(!path)return;
+  const caption=overlay.querySelector('.sheet-caption');
+  const line=overlay.ownerDocument.createElement('span');
+  line.className='wbs-sheet-path';
+  line.textContent=line.title=path;
+  line.dir='rtl';
+  caption.append(line);
+}
+
+
 export function workPathRow(path){
   const row = document.createElement('div');
   row.className = 'wbs-field';

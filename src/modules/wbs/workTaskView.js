@@ -11,7 +11,7 @@ import {workPath} from '../../domain/wbs/costline.js';
 import {findInTree} from '../../domain/wbs/normalize.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {uid} from '../../data/projectFactories.js';
-import {appendTaskInformation} from './taskInformation.js';
+import {appendTaskInformation,appendTaskPanel} from './taskInformation.js';
 import {projectPermissionState} from '../roleManagement/permissionState.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { activityRepository } from '../../data/activityRepository.js';
@@ -25,7 +25,7 @@ import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import {selectableWbsTree,openExecutionBranchFilter} from './executionBranchFilter.js';
 import { isExpanded, toggleExpanded } from './wbsExpandState.js';
-import { closeWbsSheet, fieldRow, openWbsSheet, workPathRow } from './wbsSheet.js';
+import { closeWbsSheet, fieldRow, openWbsSheet, appendSheetPath, workPathRow } from './wbsSheet.js';
 import { predecessorField } from './predecessorField.js';
 
 import { purchaseOrderField } from './purchaseOrderField.js';
@@ -330,14 +330,14 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       formRoot=root;
       dismissForm=dismiss;
       root.classList.add('wbs-compact-task-form');
-      if(path)root.append(workPathRow(path));
+      if(fromGantt && path)root.append(workPathRow(path));
       const section=text=>{
         const heading=documentRef.createElement('h3');
         heading.className='wbs-task-form-section';heading.textContent=text;
         root.append(heading);
       };
       const pathEnd=root.childElementCount;
-      if(!subwork)section('مشخصات کار');
+      if(fromGantt && !subwork)section('مشخصات کار');
       const contacts = contactRepository.list(projectId).filter(contact => contact && !contact.trashed);
       const activities=activityRepository.list(projectId).filter(activity=>activity && !activity.trashed);
       let counterpartyContactId=task?.counterpartyContactId || task?.contractorContactId || '';
@@ -389,6 +389,11 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           custodianFields.textContent='فهرست تنخواه‌داران بارگیری نشد.';
         });
       }
+      let extras;
+      const updateExtras=()=>{
+        if(extras)extras.hidden=![...extras.querySelector('.task-panel-fields').children]
+          .some(field=>!field.hidden && field.childElementCount);
+      };
       const renderTypeFields = val => {
         purchaseFields.hidden=val!=='خرید';
         if(val==='خرید')loadPurchaseCustodians();
@@ -404,11 +409,13 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           renderActivity(activityContainer,{activities,value:activityId,workId:work.id,documentRef,onSelect:value=>{activityId=value;}});
         }
         refreshPurchaseApprovers();
+        updateExtras();
       };
       const initialType=task?.type || '';
       if(!subwork)purchaseItems=purchaseItemsField(documentRef,task?.purchaseItems,{readOnly,numericButton});
       const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)root.appendChild(fieldRow('نوع کار',type));
+      const firstExtra=root.childElementCount;
       if(!subwork)root.append(togglesContainer);
       if(!subwork)root.append(counterpartyContainer,purchaseFields);
       if(!subwork)renderTypeFields(initialType);
@@ -421,6 +428,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           root.append(purchaseDocuments.element);
         }
       }
+      const extraFields=Array.from(root.children).slice(firstExtra);
       const priority=optionButton({name:'taskPriority',value:task?.priority || 'normal',clearLabel:'درجه اهمیت',options:TASK_PRIORITIES.map(value=>({id:value,name:PRIORITY_LABELS[value]}))});
       if(!subwork)root.append(fieldRow('درجه اهمیت',priority));
       let finishGantt;
@@ -618,7 +626,8 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
           root.append(more);
         };
       }
-      if(!subwork)section('مسئولان');
+      if(fromGantt && !subwork)section('مسئولان');
+      const firstRole=root.childElementCount;
 
       let assigneeIds=initialResponsibilities.followUp;
       if(!subwork)root.append(fieldRow('مسئول پیگیری کار',responsibleContactPicker({
@@ -673,7 +682,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
         togglesContainer.addEventListener('change',refreshPurchaseApprovers);
       }
       root._executionApproverIds=()=>approverRow.hidden?[]:approverIds;
-
+      const roles=Array.from(root.children).slice(firstRole);
       if(subwork)root.append(fieldRow('درجه اهمیت',priority));
       root.append(fieldRow('وزن',numericButton('taskWeight',task?.weight||1)));
       if(showSchedule){
@@ -739,9 +748,25 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
         root.append(renderWorkFormHistory(documentRef,task));
       }
       if(finishGantt)finishGantt();
-      else if(editing){
+      else if(!fromGantt){
         root.classList.add('wbs-work-profile');
-        appendTaskInformation(root,{project:projectDefaults,work,task,projected,contacts,canSee});
+        if(roles.length)appendTaskPanel(root,'مسئولان',roles);
+        if(extraFields.length){
+          extras=appendTaskPanel(root,'جزئیات کار',extraFields);
+          updateExtras();
+        }
+        if(editing)appendTaskInformation(root,{project:projectDefaults,work,task,projected,contacts,canSee});
+        const history=root.querySelector(':scope > .contract-history-sheet');
+        if(history)appendTaskPanel(root,'تاریخچه',[history]);
+        for(const panel of root.querySelectorAll(':scope > details.task-info')){
+          panel.ontoggle=()=>{
+            if(panel.open)for(const other of root.querySelectorAll(':scope > details.task-info[open]')){
+              if(other!==panel)other.open=false;
+            }
+          };
+        }
+        const remove=root.querySelector('.wbs-task-delete');
+        if(remove)root.append(remove);
       }
     },
     onSave(root){
@@ -774,6 +799,8 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
       if(draft.type==='خرید' && purchaseItems && ('purchaseItems' in patch || 'type' in patch)){
         const items=validatePurchaseItems(draft.purchaseItems);
         if(!items.ok){
+          const panel=purchaseItems.element.closest('details');
+          if(panel)panel.open=true;
           purchaseItems.focus(items.index);
           documentRef.defaultView?.KarhaUI?.showToast?.('برای هر قلم، نام، مقدار بیشتر از صفر و واحد را وارد کنید');
           return false;
@@ -849,6 +876,7 @@ function taskForm({ fromGantt=false, insertion=null, projectId, work, task = nul
   });
   overlay.classList.add('wbs-task-form-overlay');
   titleEditor=documentRef.createElement('span');titleEditor.className='wbs-stage-edit-title';titleEditor.contentEditable=readOnly?'false':'true';titleEditor.setAttribute('role','textbox');titleEditor.setAttribute('aria-label',subwork?'عنوان زیرکار':'عنوان کار');titleEditor.textContent=task?.title || '';titleEditor.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});overlay.querySelector('.sheet-caption').append(' ',titleEditor);
+  if(!fromGantt)appendSheetPath(overlay,path);
   // Compare rendered values, including defaults and projected dates, not the raw record.
   if(editing && !saveStandalone && !readOnly)initialDraft=structuredClone(readDraft(formRoot));
 }

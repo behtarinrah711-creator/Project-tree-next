@@ -206,14 +206,19 @@ function detailPerson(documentRef,label,name){
   row.append(avatar,text);
   return row;
 }
-function reportThumbnails(documentRef,photos,{lazy=false}={}){
+function reportThumbnails(documentRef,files,projectId,recordId){
+  const photos=files.filter(photo=>photo && !photo.trashed).map(photo=>{
+    if(typeof photo==='string')return photo;
+    const mime=[photo.mime,photo.mimeType,photo.type].find(type=>/^image\//i.test(type))||'image/jpeg';
+    return {...photo,mime,projectId,category:'reports',recordId:photo.recordId||recordId};
+  });
   const strip=documentRef.createElement('div');
   strip.className='today-detail-thumbs';
   const urls=[];
   const controllers=[];
   const pending=new Map();
   const Observer=documentRef.defaultView?.IntersectionObserver;
-  const observer=lazy && Observer ? new Observer(entries=>{
+  const observer=Observer ? new Observer(entries=>{
     for(const entry of entries){
       if(!entry.isIntersecting)continue;
       observer.unobserve(entry.target);
@@ -221,7 +226,9 @@ function reportThumbnails(documentRef,photos,{lazy=false}={}){
       pending.delete(entry.target);
     }
   },{rootMargin:'160px'}) : null;
-  for(const photo of photos||[]){
+  for(const [index,photo] of photos.entries()){
+    const slide=documentRef.createElement('div');
+    slide.className='today-photo-slide';
     const button=documentRef.createElement('button');
     button.type='button';
     button.className='today-detail-thumb';
@@ -230,11 +237,27 @@ function reportThumbnails(documentRef,photos,{lazy=false}={}){
     image.alt=photo?.name||'عکس گزارش';
     button.appendChild(image);
     button.addEventListener('click',()=>openFileViewer(photo,{onError:message=>window.KarhaUI?.showToast?.(message),compactImageHeader:true,gallery:photos}));
-    strip.appendChild(button);
+    slide.append(button);
+    strip.append(slide);
+    if(photos.length>1){
+      const controls=documentRef.createElement('div');
+      controls.className='today-photo-controls';
+      const arrow=(step,label)=>{
+        const nav=documentRef.createElement('button');
+        nav.type='button';
+        nav.textContent=step>0?'←':'→';
+        nav.setAttribute('aria-label',label);
+        nav.onclick=()=>strip.children[(index+step+photos.length)%photos.length]
+          .scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'});
+        return nav;
+      };
+      controls.append(arrow(-1,'عکس قبلی'),(index+1).toLocaleString('fa-IR')+' از '+photos.length.toLocaleString('fa-IR'),arrow(1,'عکس بعدی'));
+      slide.append(controls);
+    }
     const load=()=>{
       const controller=new AbortController();
       controllers.push(controller);
-      fetchFile(photo,true,{signal:controller.signal}).then(blob=>{
+      fetchFile(photo,false,{signal:controller.signal}).then(blob=>{
         if(controller.signal.aborted) return;
         const url=URL.createObjectURL(blob);
         urls.push(url);
@@ -276,7 +299,12 @@ function renderExecutionReportCard(documentRef,project,entity,day,{historical=fa
       line.textContent=paragraph;
       copy.appendChild(line);
     }
-    reportCard.append(meta,copy);
+    if(report.photos?.length){
+      const photos=reportThumbnails(documentRef,report.photos,project.id,entity.id);
+      release=photos.release;
+      reportCard.append(photos.strip);
+    }
+    reportCard.append(copy,meta);
     if(report.production){
       const {status,quantity,unit,progressTotal,crewContactId}=report.production;
       const crew=crewAttendance(project,crewContactId,day)?.attendance || report.production.attendance;
@@ -299,11 +327,6 @@ function renderExecutionReportCard(documentRef,project,entity,day,{historical=fa
       edited.textContent=['ویرایش‌شده',report.updatedBy?.name,formatMoment(report.updatedAt)].filter(Boolean).join(' · ');
       reportCard.appendChild(edited);
     }
-    if(report.photos?.length){
-      const photos=reportThumbnails(documentRef,report.photos,{lazy:historical});
-      release=photos.release;
-      reportCard.appendChild(photos.strip);
-    }
   }else{
     const empty=documentRef.createElement('p');
     empty.className='today-detail-meta today-detail-empty-report';
@@ -318,11 +341,36 @@ function renderExecutionReportCard(documentRef,project,entity,day,{historical=fa
   return {reportCard,release};
 }
 
+function appendExecutionReports(root,project,entity,day){
+  const doc=root.ownerDocument;
+  const dates=[...new Set(reportsOf(entity).map(executionReportDay))]
+    .filter(date=>date && date<=day).sort().reverse();
+  const releases=[];
+  const more=linkButton(doc,'today-detail-card today-report-link','نمایش گزارش‌های بیشتر');
+  root.append(more);
+  let offset=0;
+  function showBatch(){
+    for(const date of dates.slice(offset,offset+3)){
+      const report=renderExecutionReportCard(doc,project,entity,date,{historical:date!==day});
+      if(!offset)report.reportCard.querySelector('h2').textContent='آخرین گزارش · '+formatDate(date);
+      root.insertBefore(report.reportCard,more);
+      releases.push(report.release);
+      offset++;
+    }
+    if(offset>=dates.length)more.remove();
+  }
+  more.onclick=showBatch;
+  showBatch();
+  if(!dates.length)root.append(renderExecutionReportCard(doc,project,entity,day).reportCard);
+  return {latestDate:dates[0],release(){releases.forEach(release=>release());}};
+}
+
+
 function previousExecutionDays(documentRef,project,item,day,refresh,editContext){
   const {entity}=item;
   const comments=commentsOf(entity);
   const events=(entity.executionHistory||[]).filter(entry=>['planned_pause','execution_obstacle','daily_status'].includes(entry?.type));
-  const dates=[...new Set([...reportsOf(entity).map(executionReportDay),...comments.map(executionReportDay),...events.map(entry=>entry.day)])]
+  const dates=[...new Set([...comments.map(executionReportDay),...events.map(entry=>entry.day)])]
     .filter(date=>date && (date<=day||events.some(entry=>entry.type==='planned_pause' && entry.day===date))).sort().reverse();
   const releases=[];
   const root=documentRef.createElement('div');
@@ -334,15 +382,14 @@ function previousExecutionDays(documentRef,project,item,day,refresh,editContext)
       const heading=documentRef.createElement('h2');
       heading.textContent=formatDate(date);
       section.append(heading);
-      if(todayReportOf(entity,date)){
-        const report=renderExecutionReportCard(documentRef,project,entity,date,{historical:true});
-        section.append(report.reportCard);
-        releases.push(report.release);
-      }
       for(const entry of events.filter(value=>value.day===date)){
         const label=entry.type==='planned_pause'?'انتظار':entry.type==='execution_obstacle'?(entry.multiday?'متوقف':'مانع اجرا'):DAILY_EXECUTION_LABELS[entry.status];
         section.append(detailRow(documentRef,label,[entry.reason,entry.description,entry.resumedOn?'ازسرگیری '+formatDate(entry.resumedOn):entry.resumeOn?'ادامهٔ برنامه‌ریزی‌شده '+formatDate(entry.resumeOn):''].filter(Boolean).join(' · ')));
-        appendReportPhotos(section,entry.photos);
+        if(entry.photos?.length){
+          const gallery=reportThumbnails(documentRef,entry.photos,project.id,entity.id);
+          section.append(gallery.strip);
+          releases.push(gallery.release);
+        }
       }
       const notes=comments.filter(comment=>executionReportDay(comment)===date);
       if(notes.length)section.append(renderComments(documentRef,item,refresh,editContext,notes));
@@ -389,6 +436,7 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
     detailRow(documentRef,'مسئول تأیید',approvers.map(contactName).join('، ')||'—'));
   if(contractor)summary.append(detailRow(documentRef,'پیمانکار',contactName(contractor)));
   if(current.reason)summary.append(inactiveReasonRow(documentRef,current,todayReportOf(entity,day)));
+  const feed=appendExecutionReports(root,project,entity,day);
   root.append(schedule,progress,summary);
   if(item.kind==='standalone' && entity.oddJobType){
     const expense=detailCard(documentRef);
@@ -411,11 +459,11 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
   const interruption=interruptionReportOf(entity,day)||executionInterruption(entity,day);
   const upcoming=(entity.executionHistory||[]).filter(entry=>entry?.type==='planned_pause' && !entry.resumedOn && entry.day>day)
     .sort((a,b)=>a.day.localeCompare(b.day));
-  const latestDate=reportsOf(entity).map(executionReportDay).filter(date=>date && date<=day).sort().at(-1);
+  const {latestDate}=feed;
   const lastObstacle=(entity.executionHistory||[]).findLast(entry=>entry?.type==='execution_obstacle' && entry.day<=day
     && !entry.resumedOn && (!latestDate||entry.day>=latestDate));
   const entry=interruption||upcoming[0]||lastObstacle;
-  const latest=!entry && latestDate && renderExecutionReportCard(documentRef,project,entity,latestDate,{historical:latestDate!==day});
+  let stopGallery;
   if(entry){
     const card=detailCard(documentRef);
     const heading=documentRef.createElement('h2');
@@ -425,14 +473,15 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
       ['شروع '+formatDate(entry.day),entry.resumeOn?'ادامه '+formatDate(entry.resumeOn):'',entry.reason,entry.description]
         .filter(Boolean).join(' · '));
     details.classList.add('today-interruption-details');
-    card.append(heading,details);
+    card.append(heading);
+    if(entry.photos?.length){
+      stopGallery=reportThumbnails(documentRef,entry.photos,project.id,entity.id);
+      card.append(stopGallery.strip);
+    }
+    card.append(details);
     if(entry.type==='execution_obstacle')card.append(detailRow(documentRef,'وضعیت مجاز بودن',
       INTERRUPTION_ELIGIBILITY[entry.isDailyReport?'ineligible':entry.eligibility]||INTERRUPTION_ELIGIBILITY.pending));
-    appendReportPhotos(card,entry.photos);
     root.append(card);
-  }else if(latest){
-    latest.reportCard.querySelector('h2').textContent='آخرین گزارش · '+formatDate(latestDate);
-    root.appendChild(latest.reportCard);
   }
 
   const commentsCard=detailCard(documentRef);
@@ -481,7 +530,7 @@ function renderExecutionDetail(documentRef,project,item,day,refresh,afterClose,a
   const history=renderHistory(documentRef,entity);
   history.classList.add('today-detail-card');
   previous.root.append(history);
-  return {root,release(){latest?.release();previous.release();}};
+  return {root,release(){feed.release();stopGallery?.release();previous.release();}};
 }
 
 function openTodayDetails(documentRef,project,item,today,onChanged,returnToCalendar,approval){
