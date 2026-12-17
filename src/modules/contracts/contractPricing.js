@@ -68,8 +68,7 @@ export function makeQuantityRow(){
 export function renderQuantityRows(root,rows,{numberRow,selectRow,pick,onChange,onDirty,operations=false,agreed=false,mixed=false,allowRemeasurement=true,highlightMissing=false,newPricingMode='quantity',advance=false,scopeOnly=false,textRow}){
   const money=value=>new Intl.NumberFormat('fa-IR').format(value)+' تومان';
   const list=document.createElement('div');
-  list.className='contract-quantity-list';
-  if(operations)list.classList.add('contract-operations-compact');
+  list.className=operations?'contract-quantity-list contract-operations-compact':'contract-quantity-list';
   rows.forEach((row,index)=>{
     const card=document.createElement('div');
     card.className='contract-quantity-row form-template';
