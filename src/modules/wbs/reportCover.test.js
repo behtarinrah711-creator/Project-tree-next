@@ -1,6 +1,7 @@
+import {hasReportPhoto} from '../../domain/reportPhotoSources.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coverPhotos,loadCoverPhoto} from './reportCover.js';
+import {cardPhotoEntries,coverPhotos,loadCoverPhoto} from './reportCover.js';
 
 const older={id:'a',mime:'image/jpeg',createdAt:10};
 const newer={id:'b',hasThumbnail:true,createdAt:30};
@@ -49,4 +50,28 @@ test('empty reports, failed downloads and detached cards leave no broken image',
   assert.equal(calls,0);
   assert.equal(await loadCoverPhoto(entries,fail,image()),null);
   assert.equal(calls,3);
+});
+
+test('daily and interruption uploads share the cover and attachment check',()=>{
+  const work={id:'task',executionReports:[{reportDay:'01',photos:[{id:'daily',createdAt:1}]}],
+    executionHistory:[
+      {type:'execution_obstacle',day:'02',at:2,photos:[{id:'stop'}]},
+      {type:'planned_pause',day:'03',at:3,photos:[{id:'pause'}]},
+      {type:'planned_pause',day:'05',at:5,photos:[{id:'future'}]},
+      {type:'comment',day:'02',photos:[{id:'other'}]},
+      {type:'planned_pause',day:'02',trashed:true,photos:[{id:'deleted'}]},
+    ]};
+  const rows=cardPhotoEntries(work,work.executionReports,r=>r.reportDay,'04','project');
+  assert.deepEqual(rows.map(row=>row.photo.id),['pause','stop','daily']);
+  assert.deepEqual(rows[0].photo,{id:'pause',category:'reports',recordId:'task',projectId:'project'});
+  for(const row of rows)assert.equal(hasReportPhoto(work,row.photo.id),true);
+  for(const id of ['other','deleted','missing'])assert.equal(hasReportPhoto(work,id),false);
+  assert.equal(hasReportPhoto({id:'another'},'stop'),false);
+});
+test('failed file fetch can be distinguished from absence of a photo and retried',async()=>{
+  let reason;
+  const fail=async()=>{throw Error('فایل پیدا نشد');};
+  assert.equal(await loadCoverPhoto(entries,fail,image(),message=>{reason=message;}),null);
+  assert.equal(reason,'فایل پیدا نشد');
+  assert.equal((await loadCoverPhoto(entries,async()=>new Blob(),image())).photo,newer);
 });
