@@ -374,15 +374,6 @@ body:has(.wbs-home-root){background:#fff;}
 }
 .wbs-gantt-name.wbs-drop-before { box-shadow: inset 0 3px #033e8a; }
 .wbs-gantt-name.wbs-drop-after { box-shadow: inset 0 -3px #033e8a; }
-.wbs-gantt-more > summary {
-  cursor: pointer;
-  padding: 14px;
-  color: var(--primary);
-  text-align: center;
-  font-weight: 700;
-}
-.wbs-gantt-more[open] > summary .more-label,
-.wbs-gantt-more:not([open]) > summary .less-label { display: none; }
 .wbs-stage-gantt-colors{display:grid;grid-template-columns:repeat(auto-fit,minmax(32px,1fr));gap:7px;width:100%;}
 .wbs-stage-gantt-colors button{width:32px;height:32px;border:1px solid #0003;border-radius:4px;}
 .wbs-stage-gantt-colors button[aria-pressed="true"]{outline:2px solid var(--primary);outline-offset:1px;}
@@ -440,7 +431,6 @@ body:has(.wbs-home-root){background:#fff;}
   transform: translateY(-2px) rotate(45deg);
 }
 .wbs-gantt-baseline[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-.wbs-gantt-task-form .wbs-gantt-more > summary { padding: 7px; }
 .wbs-gantt-task-form .wbs-sheet-hint:empty { display: none; }
 .wbs-gantt-task-form :is(.wbs-dependency-cards,.wbs-dependency-add,.wbs-calculated-dates) { margin-block: 4px; }
 .wbs-gantt-task-form .wbs-dependency-cards .wbs-predecessor-row { padding: 6px; gap: 4px; }
