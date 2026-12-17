@@ -29,7 +29,29 @@ export function openNumpadGeneric(initial, onDone, opts, { documentRef = documen
   showNumpadError('', { documentRef });
   const overlay = documentRef.getElementById('numpadOverlay');
   if(overlay) overlay.classList.remove('hidden');
-  windowRef.KarhaChildHistory?.open('numpad');
+  let title=documentRef.getElementById('estimateTitle');
+  if(numpadOpts.estimateTitle && !title){
+    title=documentRef.createElement('div');
+    title.id='estimateTitle';
+    documentRef.getElementById('numpadDisplay').before(title);
+  }
+  if(title){
+    title.hidden=!numpadOpts.estimateTitle;
+    title.textContent=numpadOpts.estimateTitle||'';
+  }
+  let next=documentRef.getElementById('estimateNext');
+  if(numpadOpts.next && !next){
+    next=documentRef.createElement('button');
+    next.id='estimateNext';
+    next.type='button';
+    documentRef.getElementById('numpadDoneBtn').closest('.numpad-grid').after(next);
+  }
+  if(next){
+    next.hidden=!numpadOpts.next;
+    next.textContent='ذخیره و بعدی';
+    next.onclick=()=>submitNumber(documentRef,windowRef,true);
+  }
+  if(!advancing)windowRef.KarhaChildHistory?.open('numpad');
 }
 
 export function closeNumpad(fromPopState=false, { documentRef = document, windowRef = window } = {}){
@@ -145,23 +167,25 @@ export function installNumpadBindings({ documentRef, windowRef = globalThis } = 
     applyPastedText(text, { documentRef });
   });
   const done = documentRef.getElementById('numpadDoneBtn');
-  if(done) done.onclick = ()=>{
-    const validationError = typeof numpadOpts.validate === 'function' ? numpadOpts.validate(numpadBuffer) : '';
-    if(validationError){
-      showNumpadError(validationError, { documentRef });
-      return;
-    }
-    if(numpadOnDone){
-      if(numpadOnDone(numpadBuffer) === false) return;
-      closeNumpad(false, { documentRef, windowRef });
-      return;
-    }
-    closeNumpad(false, { documentRef, windowRef });
-  };
+  if(done) done.onclick = ()=>submitNumber(documentRef,windowRef,false);
   const cancel = documentRef.getElementById('numpadCancelBtn');
   if(cancel) cancel.onclick = () => closeNumpad(false, { documentRef, windowRef });
   overlay.onclick = (e)=>{
     if(e.target && e.target.id === 'numpadOverlay') closeNumpad(false, { documentRef, windowRef });
   };
   windowRef.KarhaChildHistory?.register('numpad',{onPop:()=>closeNumpad(true,{documentRef,windowRef})});
+}
+
+let advancing=false;
+function submitNumber(documentRef,windowRef,advance){
+  const error=typeof numpadOpts.validate==='function'?numpadOpts.validate(numpadBuffer):'';
+  if(error)return showNumpadError(error,{documentRef});
+  const save=numpadOnDone;
+  if(save && save(numpadBuffer)===false)return;
+  if(advance && numpadOpts.next){
+    advancing=true;
+    try{numpadOpts.next();}finally{advancing=false;}
+    if(numpadOnDone!==save)return;
+  }
+  closeNumpad(false,{documentRef,windowRef});
 }
