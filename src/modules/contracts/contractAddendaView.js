@@ -1,3 +1,4 @@
+import { contractActionsMenu } from './contractActionsMenu.js';
 import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteAddendumRecord, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
 import { syncContractPartyData } from '../../domain/contractPartyData.js';
 import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
@@ -12,7 +13,7 @@ import { currentExecutionActor } from '../wbs/executionActor.js';
 import { openStaticChoicePicker } from './contractPickers.js';
 import { contactApi } from '../../domain/contactApi.js';
 import { activityApi } from '../../domain/activityApi.js';
-import { contractCreatedParts, contractProjectPath, normalizeContractSearch, renderContractCardHeading, renderContractReviewRow, renderContractStatusRow } from './contractsModule.js';
+import { setContractSheetIdentity, contractCreatedParts, contractProjectPath, normalizeContractSearch, renderContractCardHeading, renderContractReviewRow, renderContractStatusRow } from './contractsModule.js';
 import { ftAmountSummary, ftNumberRow, ftSelectRow, renderContractSavebar } from './realContractFormModule.js';
 import { makeQuantityRow, renderQuantityRows, rowAmount, syncContractAmount } from './contractPricing.js';
 import { addendumDocumentMarkup } from './contractDocument.js';
@@ -121,13 +122,12 @@ function openAddendumForm(project,parent,record,onChanged){
     if(!dirty){closeWbsSheet();return;}
     window.KarhaUI?.showIncompleteFormExitChoice?.({onYes:()=>save(false),onNo:()=>closeWbsSheet()});
   };
-  const header=renderContractCardHeading(project,parent,{onExport:trigger=>openContractExport(project,parent,{trigger})});
   const footer=document.createElement('div');
   footer.className='contract-addendum-actions';
   footer.append(renderContractSavebar({onSave:()=>save(false),onComplete:()=>confirmCompletion(reviewerIds.some(Boolean),()=>save(true)),onCancel:requestClose}));
   sheet=openWbsSheet({
     title:record?'ویرایش الحاقیه':'ثبت الحاقیه',presentation:'stage-create',historyKey:'addendum:'+addendum.id,autoFocus:false,
-    header,footer,requestClose,hasUnsavedChanges:()=>dirty || busy,
+    showSave:false,footer,requestClose,hasUnsavedChanges:()=>dirty || busy,
     body(root){
       root.classList.add('contract-form-body','form-template');
       const reviewerInfo=document.createElement('p');
@@ -199,6 +199,11 @@ function openAddendumForm(project,parent,record,onChanged){
     },
   });
   sheet.classList.add('contract-addendum-form');
+  setContractSheetIdentity(sheet,project,parent);
+  const menu=contractActionsMenu({onExport:trigger=>openContractExport(project,parent,{trigger})});
+  menu.style.gridArea='1 / 3';
+  menu.style.justifySelf='end';
+  sheet.querySelector('.sheet-head').append(menu);
 }
 
 export function renderAddendumCard(project,addendum,onChanged,finance=false,approval,{nested=false,openStageSheet=openWbsSheet}={}){

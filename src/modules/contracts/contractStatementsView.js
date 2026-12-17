@@ -18,7 +18,7 @@ import { numericValue, rowAmount } from './contractPricing.js';
 import { ftAmountSummary, ftNumberRow, ftSelectRow } from './realContractFormModule.js';
 import { openStaticChoicePicker } from './contractPickers.js';
 import { saveContractHandoff } from './contractHandoffApi.js';
-import { contractProjectPath, contractRowData, renderContractCardHeading } from './contractsModule.js';
+import { contractProjectPath, setContractSheetIdentity, renderContractCardHeading } from './contractsModule.js';
 import { contractProgressSteps, documentStageSelection, mountDocumentStageFooter, renderContractWorkflowPanel, renderContractProgressCircle } from './contractProgressView.js';
 import { openContractHistory, appendDocumentStageHistory, appendDocumentStageStatus } from './contractHistoryView.js';
 import { contractDisplayTitle } from './contractTitle.js';
@@ -231,11 +231,8 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
     return false;
   };
   const sheet=openWbsSheet({
-    title:correction?'اصلاح صورت‌وضعیت':label,historyKey:'statement-form:'+contract.id,autoFocus:statementType!=='advance',
+    title:correction?'اصلاح صورت‌وضعیت':label,presentation:'stage-create',historyKey:'statement-form:'+contract.id,autoFocus:statementType!=='advance',
     body(root){
-      const contractInfo=contractRowData(project.id,contract);
-      const identity=element('div','contract-statement-identity');
-      identity.append(element('strong','',contractInfo.title),element('div','',contractInfo.number));
       const dateField=element('div','form-template');
       const paintDate=()=>{
         dateField.replaceChildren();
@@ -439,7 +436,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         const reason=element('textarea','wbs-input');reason.name='reason';reason.maxLength=2000;
         root.append(fieldRow('دلیل اصلاح (الزامی)',reason));
       }
-      root.append(identity,...(statementType==='advance'?[]:[fieldRow('مربوط به',target)]),dateField,fields,fieldRow('توضیحات اختیاری',note),calculation);
+      root.append(...(statementType==='advance'?[]:[fieldRow('مربوط به',target)]),dateField,fields,fieldRow('توضیحات اختیاری',note),calculation);
       if(!correction && statementType!=='final'){
         const destination=element('div');
         const renderDestination=()=>{
@@ -512,6 +509,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
     },
   });
   sheet.classList.add('contract-addendum-form');
+  setContractSheetIdentity(sheet,project,contract);
 }
 
 function paymentAccountCard(account,remove){
@@ -1138,7 +1136,7 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
         .then(()=>{onChanged();toast(title+(record.addendumNo?' ('+record.addendumNo+')':'')+' حذف شد.');})
         .catch(error=>toast(error.message)),'بله',{cancelLabel:'خیر'});
     }:undefined,
-  },{onHistory:()=>openContractHistory(record,{finance}),onPreview:trigger=>openContractPreview(project,contract,{trigger,documentPreview:{title:'پیش‌نمایش '+title,content:buildDocument()}}),progress});
+  },{showPath:false,onHistory:()=>openContractHistory(record,{finance}),onPreview:trigger=>openContractPreview(project,contract,{trigger,documentPreview:{title:'پیش‌نمایش '+title,content:buildDocument()}}),progress});
   heading.className+=' contract-card-heading--nested-addendum';
   const main=heading.children[0];
   main.children[0].textContent=title;
