@@ -394,3 +394,13 @@
   transform: rotate(45deg);
 }
 .task-info[open] > summary::after { transform: rotate(225deg); }
+
+.sheet-caption:has(> .wbs-sheet-path){min-width:0;max-width:100%;display:flex;flex-direction:column;align-items:center;}
+.sheet-caption > .wbs-sheet-path{
+  display:block;width:100%;white-space:nowrap;overflow-x:auto;scrollbar-width:none;
+  color:#747880;font-size:11px;font-weight:400;line-height:1.55;text-align:center;
+}
+.wbs-work-profile .task-panel-fields{display:grid;gap:2px;min-width:0;grid-template-columns:minmax(0,1fr);}
+.wbs-work-profile .task-panel-fields .wbs-contract-approver{padding:0 6px;margin-bottom:2px;}
+.wbs-work-profile .task-panel-fields .wbs-contract-approver > button{min-width:26px;min-height:26px;font-size:17px;padding:0;}
+.wbs-work-profile .task-panel-fields .wbs-field-label{font-size:11px;}
