@@ -105,5 +105,20 @@ for(const [mode,depth] of [['base',1],['none',2],['single',3],['multiple',4]]){
     await page.locator('.wbs-timescale-toggle').click();
     await expect(target.locator('.wbs-gantt-detail-actual')).toHaveText('٪۵۰');
     await expect(target.locator('.wbs-gantt-detail-title')).toBeVisible();
+    if(mode==='base'){
+      await target.locator('.wbs-gantt-bar.is-task').first().click();
+      const form=page.locator('#wbsSheetOverlay .wbs-gantt-task-form');
+      const opened=form.locator(':scope > details[open]');
+      await expect(opened).toHaveCount(1);
+      await expect(opened.locator('summary').first()).toContainText('زمان‌بندی');
+      await expect(form.locator('.task-schedule-panel')).toHaveCount(1);
+      await form.locator('.task-type-panel > summary').click();
+      await expect(opened).toHaveCount(1);
+      await expect(opened.locator('[name="taskWeight"]')).toBeVisible();
+      await expect(form.locator('.task-schedule-panel')).not.toHaveAttribute('open','');
+      await form.locator('.task-schedule-panel > summary').click();
+      await expect(opened).toHaveCount(1);
+      await expect(opened.locator('summary').first()).toContainText('زمان‌بندی');
+    }
   });
 }
