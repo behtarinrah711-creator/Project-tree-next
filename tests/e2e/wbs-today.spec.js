@@ -259,3 +259,23 @@ test('stop is a separate card action and a stopped day still accepts a report no
   await card.getByRole('button',{name:'مشاهدهٔ توقف'}).click();
   await expect(sheet).toContainText('شرح توقف امروز');
 });
+
+test('execution cover renders the newest readable photo when the last upload is broken',async({page})=>{
+  const list=page.locator('.wbs-today-frame[data-view="today"]');
+  await page.route('**/files/reports/today-task/**',route=>{
+    if(route.request().url().includes('broken'))return route.fulfill({status:404,json:{error:'file_not_found'}});
+    return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')});
+  });
+  await page.evaluate(day=>{
+    const task=window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0].workTasks[0];
+    const file={projectId:'e2e-today',category:'reports',recordId:task.id,mime:'image/gif'};
+    task.executionReports=[{id:'sample',reportDay:day,description:'گزارش تصویری',photos:[
+      {...file,id:'working',createdAt:1},{...file,id:'broken',createdAt:2,hasThumbnail:true},
+    ]}];
+  },today);
+  await list.getByRole('tab',{name:'همه',exact:true}).click();
+  const cover=list.locator('.today-task-card[data-entity-id="today-task"] .execution-cover');
+  await expect(cover.locator('img.loaded')).toBeVisible();
+  await expect(cover.locator('svg')).toHaveCount(0);
+  expect(await cover.locator('img').evaluate(img=>img.naturalWidth)).toBe(1);
+});

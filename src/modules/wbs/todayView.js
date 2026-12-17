@@ -1,3 +1,4 @@
+import {coverPhotos,loadCoverPhoto} from './reportCover.js';
 import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import {flattenDependencyCandidates,recordedExecutionStart} from '../../domain/wbs/scheduling.js';
 import {executionApproverIds} from "../../domain/wbs/workTaskModel.js";
@@ -820,11 +821,7 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
 }
 
 function reportCover(doc,reports,interactive){
-  const dated=reports.flatMap(report=>(report.photos||[]).slice().reverse()
-    .filter(photo=>photo && !photo.trashed && (photo.hasThumbnail || photo.mimeType?.startsWith?.('image/') ||
-      photo.type?.startsWith?.('image/') || /^data:image\//.test(photo) || /\.(png|jpe?g|webp|gif)$/i.test(photo.name||'')))
-    .map(photo=>({photo,day:executionReportDay(report),at:new Date(photo.uploadedAt||photo.createdAt||report.createdAt||0).getTime()||0})))
-    .sort((a,b)=>b.at-a.at);
+  const dated=coverPhotos(reports,executionReportDay);
   const cover=doc.createElement(interactive && dated.length?'button':'div');
   cover.className='execution-cover';
   cover.innerHTML='<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 81h80M16 81V32L53 14l27 17v50M53 14v67M16 48l37-12 27 11M16 64l37-6 27 6M28 26v55m12-61v61m26-59v59M8 85h80"/></svg>';
@@ -833,33 +830,35 @@ function reportCover(doc,reports,interactive){
     cover.setAttribute('aria-label','بدون عکس گزارش');
     return cover;
   }
-  const {photo,day}=dated[0];
-  if(interactive){
-    cover.type='button';
-    cover.setAttribute('aria-label','مشاهده عکس گزارش '+(day?formatDate(day):''));
-    cover.onclick=()=>openFileViewer(photo,{compactImageHeader:true,gallery:dated.map(entry=>entry.photo),
+  if(interactive)cover.type='button';
+  else cover.setAttribute('role','img');
+  function select({photo,day}){
+    cover.setAttribute('aria-label',(interactive?'مشاهده عکس گزارش ':'عکس گزارش ')+(day?formatDate(day):''));
+    if(interactive)cover.onclick=()=>openFileViewer(photo,{compactImageHeader:true,gallery:dated.map(entry=>entry.photo),
       onError:message=>window.KarhaUI?.showToast?.(message)});
-  }else{
-    cover.setAttribute('role','img');
-    cover.setAttribute('aria-label','عکس گزارش '+(day?formatDate(day):''));
   }
+  select(dated[0]);
   const image=doc.createElement('img');
   image.alt='';
   image.decoding='async';
   cover.append(image);
-  if(day && day!==executionReportDay(reports[0])){
-    const stamp=doc.createElement('span');
-    stamp.className='cover-date';
-    stamp.textContent=formatScheduleEndpoint(day);
-    cover.append(stamp);
-  }
-  const load=()=>fetchFile(photo,Boolean(photo.hasThumbnail)).then(blob=>{
-    if(!image.isConnected)return;
-    const url=URL.createObjectURL(blob);
-    image.onload=()=>{URL.revokeObjectURL(url);image.classList.add('loaded');};
-    image.onerror=()=>URL.revokeObjectURL(url);
-    image.src=url;
-  }).catch(()=>image.remove());
+  const load=async()=>{
+    const entry=await loadCoverPhoto(dated,fetchFile,image);
+    if(!entry){
+      image.remove();
+      cover.setAttribute('aria-label','دریافت عکس گزارش ناموفق بود');
+      return;
+    }
+    select(entry);
+    cover.querySelector('svg')?.remove();
+    image.classList.add('loaded');
+    if(entry.day && entry.day!==executionReportDay(reports[0])){
+      const stamp=doc.createElement('span');
+      stamp.className='cover-date';
+      stamp.textContent=formatScheduleEndpoint(entry.day);
+      cover.append(stamp);
+    }
+  };
   const Observer=doc.defaultView?.IntersectionObserver;
   if(Observer){
     const observer=new Observer(entries=>{
@@ -868,7 +867,7 @@ function reportCover(doc,reports,interactive){
       load();
     });
     observer.observe(cover);
-  }else load();
+  }else queueMicrotask(load);
   return cover;
 }
 
