@@ -23,7 +23,7 @@ import { closeWbsSheet, fieldRow, openWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { currentExecutionActor, isExecutionAssignee } from './executionActor.js';
 import { appendReportPhotos, openDailyExecutionReport, progressCircle, todayReportOf } from './dailyExecutionReport.js';
-import { fetchFile } from '../files/fileApi.js';
+import { fetchFile, fetchCardPhoto } from '../files/fileApi.js';
 import { openFileViewer } from '../files/fileViewer.js';
 
 export const TODAY_ICON = 'M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-80h80v80h320v-80h80v80h40q33 0 56.5 23.5T840-720v255l-80 80v-175H200v400h248l80 80H200Zm0-560h560v-80H200v80Zm0 0v-80 80ZM662-60 520-202l56-56 85 85 170-170 56 57L662-60Z';
@@ -705,7 +705,9 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   progress.max=100;
   progress.value=percent;
   progress.setAttribute('aria-label','پیشرفت کار');
-  heading.append(titles,make('strong','execution-percent',toPersianDigits(percent)+'٪'),progress);
+  const percentage=make('strong','execution-percent');
+  percentage.append(make('span','','٪'),make('span','',toPersianDigits(percent)));
+  heading.append(titles,percentage,progress);
   if(item.kind==='standalone' && entity.oddJobType && !approval && canWriteProjectModule(project.id,'execution:today')){
     const canDelete=projectPermissionState(project.id,['execution:today']).levels['execution:today']==='full';
     const menu=contractActionsMenu({
@@ -816,29 +818,32 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     .sort((a,b)=>executionReportDay(b).localeCompare(executionReportDay(a)));
   const latest=reports[0];
   const day=latest && executionReportDay(latest);
-  const time=latest?.createdAt && new Date(latest.createdAt);
-  const caption=day===today && time && Number.isFinite(time.getTime())
-    ? new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'}).format(time)
-    :day?formatScheduleEndpoint(day):'';
   const description=String(latest?.description||'').trim();
   const summary=make('div','execution-summary');
   const state=executionStatus(entity);
   const label=state==='approved'||entity.completed?'تکمیل شده':state==='pending_approval'?'در انتظار تأیید':
     stopReport?(stopReport.type==='planned_pause'?'انتظار':'متوقف'):
-    status==='holiday'?'تعطیل رسمی':status==='active'?'فعال':status==='inactive'?'غیرفعال':
+    status==='holiday'?'تعطیل رسمی':status==='active'?'فعال':status==='inactive'?'امروز غیرفعال':
     saved?'گزارش ثبت شده':!latest && recordedExecutionStart(entity)===null?'شروع نشده':'بدون گزارش روز';
   const info=make('div','execution-state');
   const badge=make('span',approval?.action?'today-report-circle execution-badge':'execution-badge',label);
   badge.setAttribute('aria-label',label+'، '+reportLabel);
   badge.dataset.status=stopReport?'stopped':status;
   const remaining=heroRemaining(entity,today);
-  info.append(badge,make('span','',state==='approved'||entity.completed?scheduleStatus(entity,today)?.text||'تکمیل شده':
-    remaining==='امروز'?'موعد امروز':remaining.replace('باقی‌مانده','مانده')||'بی‌زمان'));
+  const overdue=state!=='approved' && !entity.completed && remaining?.includes('از موعد گذشته');
+  info.append(badge,make('span',overdue?'is-overdue':'',state==='approved'||entity.completed?scheduleStatus(entity,today)?.text||'تکمیل شده':
+    remaining==='امروز'?'موعد امروز':overdue?remaining+' است':remaining.replace('باقی‌مانده','مانده')||'بی‌زمان'));
   const excerpt=make('div','execution-excerpt');
-  excerpt.append(make('span','',latest?[caption,description||'گزارش ثبت شده'].filter(Boolean).join(' · '):'هنوز گزارشی ثبت نشده است'));
+  const excerptLine=make('span','');
+  if(day)excerptLine.append(make('time','execution-report-date',formatScheduleEndpoint(day)),' ');
+  excerptLine.append(latest?description||'گزارش ثبت شده':'هنوز گزارشی ثبت نشده است');
+  excerpt.append(excerptLine);
   summary.append(heading,info,excerpt);
   const main=make('div','execution-card-main');
-  main.append(summary,reportCover(documentRef,reports,!approval?.action,entity,today,project.id));
+  main.append(summary,reportCover(documentRef,reports,entity,today,project.id));
+  card.addEventListener('click',event=>{
+    if(!event.target.closest('button,a,input,select,textarea,summary,[role="button"]'))titles.click();
+  });
   card.append(main);
   if(approval?.action){
     const actions=make('div','today-card-approval-actions');
@@ -869,9 +874,9 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
   return card;
 }
 
-function reportCover(doc,reports,interactive,entity,today,projectId){
+function reportCover(doc,reports,entity,today,projectId){
   const dated=cardPhotoEntries(entity,reports,executionReportDay,today,projectId);
-  const cover=doc.createElement(interactive && dated.length?'button':'div');
+  const cover=doc.createElement('div');
   cover.className='execution-cover';
   cover.innerHTML='<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 81h80M16 81V32L53 14l27 17v50M53 14v67M16 48l37-12 27 11M16 64l37-6 27 6M28 26v55m12-61v61m26-59v59M8 85h80"/></svg>';
   if(!dated.length){
@@ -879,12 +884,9 @@ function reportCover(doc,reports,interactive,entity,today,projectId){
     cover.setAttribute('aria-label','بدون عکس گزارش');
     return cover;
   }
-  if(interactive)cover.type='button';
-  else cover.setAttribute('role','img');
-  function select({photo,day}){
-    cover.setAttribute('aria-label',(interactive?'مشاهده عکس گزارش ':'عکس گزارش ')+(day?formatDate(day):''));
-    if(interactive)cover.onclick=()=>openFileViewer(photo,{compactImageHeader:true,gallery:dated.map(entry=>entry.photo),
-      onError:message=>window.KarhaUI?.showToast?.(message)});
+  cover.setAttribute('role','img');
+  function select({day}){
+    cover.setAttribute('aria-label','عکس گزارش '+(day?formatDate(day):''));
   }
   select(dated[0]);
   const image=doc.createElement('img');
@@ -892,20 +894,14 @@ function reportCover(doc,reports,interactive,entity,today,projectId){
   image.decoding='async';
   cover.append(image);
   const load=async()=>{
-    if(interactive)cover.onclick=null;
     let message='دریافت عکس گزارش ناموفق بود';
-    const entry=await loadCoverPhoto(dated,fetchFile,image,reason=>{message=reason;});
+    const entry=await loadCoverPhoto(dated,fetchCardPhoto,image,reason=>{message=reason;});
     if(!entry){
       if(!cover.isConnected)return;
       const hint=doc.createElement('span');
-      hint.textContent=interactive?'تلاش دوباره برای عکس':'عکس دریافت نشد';
+      hint.textContent='عکس دریافت نشد';
       cover.replaceChildren(hint);
       cover.setAttribute('aria-label',message);
-      if(interactive)cover.onclick=()=>{
-        window.KarhaUI?.showToast?.(message);
-        cover.replaceChildren(image);
-        load();
-      };
       return;
     }
     select(entry);
