@@ -25,7 +25,7 @@ export function appendTaskPanel(root,title,fields){
 }
 
 
-export function appendTaskInformation(root,{project,work,task,projected,contacts,canSee}){
+export function appendTaskInformation(root,{project,work,task,projected,contacts,canSee,includeSchedule=true}){
   const doc=root.ownerDocument;
   function panel(title,brief,rows){
     const details=doc.createElement('details');
@@ -47,7 +47,7 @@ export function appendTaskInformation(root,{project,work,task,projected,contacts
     }
     root.append(details);
   }
-  if(canSee('planning:timeline')){
+  if(includeSchedule && canSee('planning:timeline')){
     const {scheduleStart:start,scheduleEnd:end}=projected||task;
     const days=start && end?jalaliDayNumber(end)-jalaliDayNumber(start)+1:0;
     const ids=task.dependencies?.length?task.dependencies.map(d=>d.predecessorId):task.predecessorIds||[];
