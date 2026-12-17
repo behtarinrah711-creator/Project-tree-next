@@ -1,3 +1,5 @@
+import {confirmSaosaWorkspaceSave,isSaosaHost,saosaWorkspaceSaveDiagnostic} from '../../cloud/saosaWorkspaceSync.js';
+import {TodayRepository} from '../../data/todayRepository.js';
 import {isProjectClosed} from '../../domain/wbs/projectCalendar.js';
 import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import { canManageExecutionReports } from '../roleManagement/permissionState.js';
@@ -235,13 +237,30 @@ function dailyWorkFields(root,{project,item,day,current}){
   }};
 }
 
+function reportWasSaved(snapshot,projectId,ref,day,expected,statusOnly,checkStatus){
+  const project=snapshot?.projects?.find(row=>String(row.id)===String(projectId));
+  if(!project)return false;
+  const actual=new TodayRepository({find:()=>project}).get(projectId,ref);
+  if(!actual)return false;
+  if(checkStatus){
+    const status=dailyExecutionStatus(actual,day);
+    const wanted=dailyExecutionStatus(expected,day);
+    if(!wanted.id || status.id!==wanted.id || status.status!==wanted.status || status.reasonId!==wanted.reasonId)return false;
+  }
+  if(statusOnly)return true;
+  const report=todayReportOf(actual,day);
+  const wanted=todayReportOf(expected,day);
+  return Boolean(report && wanted && report.id===wanted.id && report.description===wanted.description &&
+    report.updatedAt===wanted.updatedAt && report.createdAt===wanted.createdAt);
+}
+
 export function openDailyExecutionReport({ projectId, item, actor, onChanged, onSubmitted, onReturn, statusControls=false, day=tehranTodayJalali(), subject='کار' }){
   let current=todayReportOf(item.entity,day);
   let photos=[...(current?.photos||[])];
   const purchaseReport=item.entity.type==='خرید';
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   let uploader,dailyStatus,workFields;
-  let saved=false;
+  let saved=false,closeReport;
   const manager=canManageExecutionReports(projectId,purchaseReport && item.kind!=='standalone'?'execution:shopping':'execution:today');
   const finalized=['approved','pending_approval'].includes(executionStatus(item.entity));
   const isNote=()=>{
@@ -258,7 +277,8 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
     reuseHistoryOnReplace:true,
     keepParent:!!onReturn,
     onClose:()=>{if(saved)onReturn?.();},
-    body(root){
+    body(root,dismiss){
+      closeReport=dismiss;
       const date=document.createElement('button');
       date.type='button';
       date.className='wbs-input';
@@ -343,10 +363,32 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');
         return false;
       }
-      if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && reportedProgress===100 && ['approved','pending_approval'].includes(result.entity.completionState)) onSubmitted?.(result.entity);
-      onChanged?.();
-      saved=true;
-      return true;
+      const finish=()=>{
+        if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && reportedProgress===100 && ['approved','pending_approval'].includes(result.entity.completionState)) onSubmitted?.(result.entity);
+        onChanged?.();
+        saved=true;
+        return true;
+      };
+      if(!statusControls || !isSaosaHost())return finish();
+      const save=sheet.querySelector('.wbs-sheet-save');
+      save.disabled=true;
+      save.textContent='در حال ذخیره…';
+      root.inert=true;
+      confirmSaosaWorkspaceSave().then(snapshot=>{
+        if(!sheet.isConnected)return;
+        if(!reportWasSaved(snapshot,projectId,ref,day,result.entity,statusOnly,!noteOnly)){
+          const reason=saosaWorkspaceSaveDiagnostic();
+          toast('ثبت گزارش روی سرور تأیید نشد. دوباره تلاش کنید.'+(reason?' '+reason:''));
+          return;
+        }
+        finish();
+        closeReport();
+      }).catch(()=>toast('تأیید ذخیره گزارش انجام نشد. دوباره تلاش کنید.')).finally(()=>{
+        root.inert=false;
+        save.disabled=false;
+        save.textContent='ذخیره';
+      });
+      return false;
     },
   });
   sheet.classList.add('today-report-sheet');

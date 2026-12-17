@@ -262,7 +262,10 @@ test('stop is a separate card action and a stopped day still accepts a report no
 
 test('execution cover renders the newest readable photo when the last upload is broken',async({page})=>{
   const list=page.locator('.wbs-today-frame[data-view="today"]');
+  const coverRequests=[];
   await page.route('**/files/reports/today-task/**',route=>{
+    const url=new URL(route.request().url());
+    if(url.searchParams.get('variant')==='card')coverRequests.push(url.pathname.split('/').at(-1));
     if(route.request().url().includes('broken'))return route.fulfill({status:404,json:{error:'file_not_found'}});
     return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')});
   });
@@ -275,10 +278,21 @@ test('execution cover renders the newest readable photo when the last upload is 
   },today);
   await list.getByRole('tab',{name:'همه',exact:true}).click();
   const cover=list.locator('.today-task-card[data-entity-id="today-task"] .execution-cover');
+  // Covers load only when visible. Earlier rows can fill the desktop viewport.
+  await cover.scrollIntoViewIfNeeded();
+  await expect(cover).toBeInViewport();
   await expect(cover.locator('img.loaded')).toBeVisible();
+  expect(coverRequests).toEqual(expect.arrayContaining(['broken','working']));
   await expect(cover.locator('svg')).toHaveCount(0);
   expect(await cover.locator('img').evaluate(img=>img.naturalWidth)).toBe(1);
-  const sheet=await openTaskDetails(page,list.locator('.today-task-card[data-entity-id="today-task"]'));
+  const task=list.locator('.today-task-card[data-entity-id="today-task"]');
+  await expect(task.locator('.execution-report-date')).toHaveText(/^[۰-۹]+ .+/);
+  await expect(task.locator('.execution-percent > span').first()).toHaveText('٪');
+  await cover.click();
+  const sheet=page.locator('#wbsSheetOverlay');
+  await expect(sheet).toHaveAttribute('aria-label','قالب‌بندی');
+  await expect(sheet.locator('.sheet-caption')).toHaveText('قالب‌بندیسازه · فونداسیون');
+  await expect(sheet.locator('.sheet-caption .today-detail-path')).toHaveText('سازه · فونداسیون');
   const report=sheet.locator('.today-detail > .today-detail-report:first-child');
   await expect(report.locator('.today-detail-thumbs + .today-detail-copy')).toHaveText('گزارش تصویری');
   await expect(report.locator('.today-photo-slide')).toHaveCount(2);

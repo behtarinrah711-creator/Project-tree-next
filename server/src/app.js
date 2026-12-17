@@ -395,7 +395,10 @@ function canWriteExecutionItem(permissions,item){
   return ['edit','create','full'].includes(modules[scope]);
 }
 
-export function hasDeniedExecutionChanges(current,incoming,permissions,phone,accountId,contactIds=executionContactIds(current,phone)){
+export function hasDeniedExecutionChanges(current,incoming,permissions,phone,accountId,contactIds=executionContactIds(current,phone),role=''){
+  const modules=modulePermissions(permissions);
+  const manageDaily=role==='owner' || ((role==='admin' || permissions?.adminAccess===true) &&
+    (modules?modules['execution:today']==='full':permissions?.edit===true));
   const restrictedHistory=new Set(['start_delayed','daily_status','planned_pause','execution_obstacle','progress_updated']);
   const deniedDailyHistory=(previous,item)=>{
     const prior=new Map((previous?.executionHistory||[])
@@ -403,7 +406,9 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     return (item.executionHistory||[]).some(entry=>{
       if(!restrictedHistory.has(entry?.type) || JSON.stringify(prior.get(entry.id))===JSON.stringify(entry))return false;
       const at=new Date(entry.at);
-      if(item.type==='خرید' || !executionFollowUpIds(previous).some(id=>contactIds.has(id))
+      const managerStatus=previous && manageDaily && entry.type==='daily_status' &&
+        (!prior.has(entry.id) || prior.get(entry.id).type==='daily_status');
+      if(item.type==='خرید' || (!managerStatus && !executionFollowUpIds(previous).some(id=>contactIds.has(id)))
         || !Number.isFinite(at.getTime()) || !canWriteExecutionItem(permissions,item))return true;
       if(entry.type==='planned_pause'||entry.type==='execution_obstacle'){
         const date=validExecutionDay;
@@ -496,7 +501,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       || item.expenseApprovedAt!==previous?.expenseApprovedAt))return true;
     if(deniedDailyHistory(previous,scopeItem) || deniedCommentEdit(previous,item))return true;
     const reportsChanged=JSON.stringify(comparable(previous,'executionReports'))!==JSON.stringify(comparable(item,'executionReports'));
-    return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || !executionFollowUpIds(previous).some(id=>contactIds.has(id)));
+    return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || (!manageDaily && !executionFollowUpIds(previous).some(id=>contactIds.has(id))));
   });
   return deniedStandalone || check(current?.tasks||[],incoming?.tasks||[]);
 }
@@ -926,7 +931,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         );
       }else{
         const membership = await client.query(
-          `SELECT r.permissions,a.phone
+          `SELECT r.permissions,a.phone,r.role_key
              FROM project_memberships m
              JOIN project_roles r ON r.id = m.role_id AND r.project_id = m.project_id
              JOIN projects p ON p.id=m.project_id
@@ -1093,7 +1098,7 @@ async function saveWorkspace(pool, accountId, snapshot){
           }
           continue;
         }
-        if(hasDeniedExecutionChanges(currentPayload,project,permissions,membership.rows[0].phone,accountId)){
+        if(hasDeniedExecutionChanges(currentPayload,project,permissions,membership.rows[0].phone,accountId,undefined,membership.rows[0].role_key)){
           const error=new Error('forbidden_execution_write');error.statusCode=403;throw error;
         }
         const assignedExecution=!canMutateSharedProject(permissions)
