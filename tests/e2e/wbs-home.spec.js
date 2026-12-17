@@ -262,6 +262,13 @@ test('Work Task create, edit, connector and modes share one persisted model', as
   })).toEqual({ workId:'w1', weight:1 });
 
   await page.locator('.wbs-tab[aria-label="برآورد هزینه"]').click();
+  const ledger=page.locator('.wbs-costline');
+  await expect(ledger.locator('.wbs-costline-results table')).toBeVisible();
+  await expect(ledger.getByRole('button',{name:'ویرایش برآورد تحویل آهن',exact:true})).toBeVisible();
+  await ledger.getByRole('button',{name:'نیاز به تأمین',exact:true}).click();
+  await expect(ledger.locator('.estimate-request')).toBeVisible();
+  await expect(ledger.getByText('درخواست از کارفرما',{exact:true})).toBeVisible();
+  await ledger.getByRole('button',{name:'ریز برآورد',exact:true}).click();
   await page.getByRole('button',{name:'ثبت یا ویرایش برآورد'}).click();
   await sheet.locator('.execution-branch-search').fill('تحویل آهن');
   await sheet.getByRole('checkbox',{name:'تحویل آهن'}).check();

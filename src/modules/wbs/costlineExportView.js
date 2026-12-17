@@ -1,3 +1,4 @@
+import {estimateRows,fundingRequest} from '../../domain/wbs/estimateLedger.js';
 import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource } from '../../domain/wbs/baseline.js';
 import { openExecutionBranchFilter, selectableWbsTree, selectedWbsBranches } from './executionBranchFilter.js';
@@ -104,9 +105,24 @@ function routeAllocation(work,bucket,covered,route){
   return 0;
 }
 
-export function costlineDocument(project,{rangeId,originWeekday,start,end,overview=true,packages=true,showAllocation=false,details,receipts,branchId,route=null,source}){
+export function costlineDocument(project,{rangeId,originWeekday,start,end,overview=true,packages=true,showAllocation=false,details,receipts,branchId,route=null,source,request=false,query='',type=''}){
   const branch=selectedWbsBranches(selectableWbsTree(project),branchId);
-  const works=worksInBranch(costlineWorksForSource(project,source,{includeUndated:true}),branch);
+  const all=costlineWorksForSource(project,source,{includeUndated:true});
+  const term=query.trim().toLocaleLowerCase('fa');
+  const works=worksInBranch(request?estimateRows(project,all):all,branch).filter(work=>
+    (!type || work.type===type) && (!term || (work.text+' '+work.path).toLocaleLowerCase('fa').includes(term)));
+  if(request && source==='actual' && Number.isFinite(start) && Number.isFinite(end)){
+    const scoped=!!(branch.length || term || type);
+    const need=fundingRequest(project,works,{startDay:start,endDay:end},scoped);
+    const scope=[...branch.map(({path})=>path.join(' ← ')),type,term].filter(Boolean).join('، ');
+    return `<article class="nb-export-document cost-report"><h1>درخواست تأمین بودجه | ${esc(project.name)}</h1>
+      <p>${reportDateRange(start,end)} · تومان · ${esc(scope)}</p>
+      ${table(['کار','کسری قبل','این دوره','تأمین دوره','مانده'],need.lines.map(line=>[
+        [line.work.path,line.work.text].filter(Boolean).join(' ← '),money(line.overdue),money(line.scheduled),money(line.covered),money(line.remaining)]))}
+      ${table(['کسری قبل','برآورد دوره','تأمین دوره','کسر موجودی آزاد','درخواست از کارفرما'],
+        [[need.overdue,need.scheduled,need.covered,need.free,need.total].map(money)])}
+      ${scoped?'<p>موجودی آزاد کل پروژه از این گزارش کسر نشده است.</p>':''}</article>`;
+  }
   const dated=works.filter(work=>jalaliDayNumber(work.start)!=null || scheduledPayments(work).length);
   const buckets=selectedReportBuckets(dated,{rangeId,originWeekday,start,end,route});
   const coveredIn=fundingCoverage(project,source==='actual'?dated:undefined);
@@ -127,6 +143,8 @@ export function costlineDocument(project,{rangeId,originWeekday,start,end,overvi
   const allocated=buckets.reduce((sum,bucket)=>sum+bucket.allocated,0);
   const range=ranges.find(item=>item.id===rangeId);
   const scope=[branch.map(({path})=>path.join(' ← ')).join('، '),route!==null?routeLabel(route):''].filter(Boolean);
+  if(type)scope.push(type);
+  if(term)scope.push('جستجو '+term);
   const sourceLabel=source==='actual'?'اجرا و پیش‌بینی':source?'بیس‌لاین '+toPersianDigits(source):'';
   const title=`<h1>گزارش برآورد هزینه و تأمین بودجه ${esc(project.name)}</h1>
 <div class="cost-meta"><p>تاریخ تهیه ${esc(formatJalaliDisplay(todayJalaliStr()))} | ${rangeId==='week2'?'دوره‌های دوهفته‌ای':esc(range?.label)}${range?.days>1 ? ` | مبدأ ${WEEKDAYS[originWeekday]}` : ''}</p>
@@ -185,7 +203,7 @@ ${table(['مجموع دریافتی (تومان)','ماندهٔ تخصیص‌ن�
 
 let view, controls;
 
-export async function openCostlineExport(project,{rangeId,originWeekday,trigger,branch:initialBranch,source}){
+export async function openCostlineExport(project,{rangeId,originWeekday,trigger,branch:initialBranch,source,bounds,query,type,request=false}){
   const { getContractPageStyles }=await import('../contracts/contractTemplateFormModule.js');
   if(!view){
     const source=document.getElementById('notebookExportPage');
@@ -199,7 +217,8 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
     }
     const options=page.querySelector('.export-options');
     const sections=document.createElement('template');
-    sections.innerHTML=`<label><input type="checkbox" data-overview> خلاصه و جدول بودجه‌بندی</label>
+    sections.innerHTML=`<label><input type="checkbox" data-request> فقط درخواست تأمین بودجه</label>
+<label><input type="checkbox" data-overview> خلاصه و جدول بودجه‌بندی</label>
 <label><input type="checkbox" data-packages> تفکیک بسته های کاری <small data-package-hint>اطلاعات این دوره در جدول جمع بازه آمده است.</small></label>
 <label><input type="checkbox" data-allocation> نمایش تخصیص‌یافته و کسری</label>
 <label><input type="checkbox" data-details> لیست کارها</label>
@@ -238,6 +257,10 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
   route.value='all';
   route.onchange=()=>paint();
   const options=controls.previousElementSibling;
+  const requestOnly=options.querySelector('[data-request]');
+  requestOnly.parentElement.hidden=!request;
+  requestOnly.checked=request;
+  requestOnly.onchange=()=>paint();
   const overview=options.querySelector('[data-overview]');
   const packages=options.querySelector('[data-packages]');
   const allocation=options.querySelector('[data-allocation]');
@@ -246,9 +269,12 @@ export async function openCostlineExport(project,{rangeId,originWeekday,trigger,
   const packageHint=options.querySelector('[data-package-hint]');
   let packagePreference=true;
   packages.onchange=()=>{packagePreference=packages.checked;};
-  let start=full[0]?.startDay ?? -Infinity, end=full.at(-1)?.endDay ?? Infinity;
-  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),source,start,end,overview:overview.checked,branchId:branch.map(({node})=>node.id),route:route.value==='all'?null:route.value});
+  let start=bounds?.startDay ?? full[0]?.startDay ?? -Infinity, end=bounds?.endDay ?? full.at(-1)?.endDay ?? Infinity;
+  const selection=()=>({rangeId:range.value,originWeekday:Number(origin.value),source,start,end,query,type,request:requestOnly.checked,overview:overview.checked,branchId:branch.map(({node})=>node.id),route:route.value==='all'?null:route.value});
   const paint=()=>{
+    for(const input of [range,origin,route,overview,allocation,packages,details,receipts]){
+      input.parentElement.hidden=requestOnly.checked;
+    }
     startButton.textContent=Number.isFinite(start)?date(start):'انتخاب کنید';
     endButton.textContent=Number.isFinite(end)?date(end):'انتخاب کنید';
     origin.disabled=!(ranges.find(item=>item.id===range.value)?.days>1);

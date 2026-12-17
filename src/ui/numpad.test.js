@@ -32,4 +32,14 @@ test('optional decimal quantity keypad shows unit and does not leak decimal mode
   assert.match(nodes.get('numpadError').textContent,/فقط شماره/);
   nodes.get('numpadDoneBtn').onclick();
   assert.equal(saved,'1234');
+  nodes.get('numpadDoneBtn').closest=()=>element();
+  const values=[];
+  openNumpadGeneric('12',number=>{values.push(number);},{
+    estimateTitle:'اول',next:()=>openNumpadGeneric('20',number=>{values.push(number);},{estimateTitle:'دوم'},env)
+  },env);
+  nodes.get('estimateNext').onclick();
+  assert.equal(nodes.get('estimateTitle').textContent,'دوم');
+  assert.equal(nodes.get('estimateNext').hidden,true);
+  nodes.get('numpadDoneBtn').onclick();
+  assert.deepEqual(values,['12','20']);
 });

@@ -1,3 +1,4 @@
+import {allocationTotals,estimateRows,estimateGroups,budgetPeriod,fundingRequest} from '../../domain/wbs/estimateLedger.js';
 import { paintOverview } from './periodOverview.js';
 import { tehranTodayDayNumber } from '../../domain/wbs/scheduling.js';
 import { costlineWorksForSource, visibleBaselineVersions } from '../../domain/wbs/baseline.js';
@@ -13,7 +14,7 @@ import { createViewToolbar } from './viewHeader.js';
 import { uid } from '../../data/projectFactories.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { markDirty, persist } from '../../sync/persistAdapter.js';
-import { firstFundingShortage, fundingCoverage, fundingNeedForPeriod, fundingSummaryPeriod, planUnfundedCost, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
+import { firstFundingShortage, fundingCoverage, planUnfundedCost, allocatedForBucket, allocatedForTask, fundingReceiptsOf, placeCardFunding, poolReceived, poolRemaining, receiptTotalAllowed, setBucketFunding, setTaskFunding } from '../../domain/wbs/fundingReceipts.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
 import { contactRepository } from '../../data/contactRepository.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
@@ -29,8 +30,11 @@ const BAR_RADIUS = 5;
 const TIMESCALE_ICON = 'M120-240q-33 0-56.5-23.5T40-320q0-33 23.5-56.5T120-400h10.5q4.5 0 9.5 2l182-182q-2-5-2-9.5V-600q0-33 23.5-56.5T400-680q33 0 56.5 23.5T480-600q0 2-2 20l102 102q5-2 9.5-2h21q4.5 0 9.5 2l142-142q-2-5-2-9.5V-640q0-33 23.5-56.5T840-720q33 0 56.5 23.5T920-640q0 33-23.5 56.5T840-560h-10.5q-4.5 0-9.5-2L678-420q2 5 2 9.5v10.5q0 33-23.5 56.5T600-320q-33 0-56.5-23.5T520-400v-10.5q0-4.5 2-9.5L420-522q-5 2-9.5 2H400q-2 0-20-2L198-340q2 5 2 9.5v10.5q0 33-23.5 56.5T120-240Z';
 const ORIGIN_ICON = 'M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm112-192 56-56-128-128v-184h-80v216l152 152Z';
 
-let rangeIndex = 1;
-let originWeekday = 4;
+const periods=[...COSTLINE_RANGES.slice(0,4),{id:'month2',label:'۲ ماهه',shade:.9},...COSTLINE_RANGES.slice(4)];
+function projectPeriod(project){
+  const filters=estimateFilters.get(project.id);
+  return {range:periods[filters?.rangeIndex??1],originWeekday:filters?.originWeekday??4};
+}
 const estimateFilters = new Map();
 
 const widePlanning = globalThis.matchMedia?.('(min-width:768px)');
@@ -44,29 +48,42 @@ export function renderCostline(project, access = {}){
   const permissions = { canWrite:access.canWrite !== false, canDelete:access.canDelete !== false };
   const root = document.createElement('section');
   root.className = 'wbs-costline';
-  const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
+  const {range,originWeekday}=projectPeriod(project);
   const filters = estimateFilters.get(project.id) || { query:'', branch:'', type:'', dates:null };
   estimateFilters.set(project.id, filters);
   const baselines=visibleBaselineVersions(project);
   if(!baselines.some(version=>String(version.number)===filters.source))filters.source='actual';
   const historical=filters.source!=='actual';
   const workPermissions=historical?{canWrite:false,canDelete:false}:permissions;
-  const sourceWorks=costlineWorksForSource(project,filters.source);
+  const allRows=estimateRows(project,costlineWorksForSource(project,filters.source,{includeUndated:true}),historical);
+  const sourceWorks=allRows.filter(work=>work.amount && (work.start || work.paymentPlan?.length));
+  const funding=!!filters.funding;
+  const today=tehranTodayDayNumber();
+  const basePeriod=budgetPeriod(range.id,originWeekday,filters.dates?.startDay??filters.dates?.endDay??filters.day??today);
+  const period={startDay:filters.dates?.startDay??basePeriod.startDay,endDay:filters.dates?.endDay??basePeriod.endDay};
   const coveredIn=fundingCoverage(project,historical?undefined:sourceWorks);
   const tree = selectableWbsTree(project);
   const chartFrame = document.createElement('section');
   chartFrame.className = 'wbs-costline-frame wbs-view-frame is-costline-frame';
   const refresh = () => {
-    const scroll = root.querySelector('.wbs-costline-results')?.scrollLeft || 0;
+    const previous=root.querySelector('.wbs-costline-results');
     const next = renderCostline(projectRepository.getActiveProject(project.id) || project, permissions);
     root.replaceWith(next);
     const results = next.querySelector('.wbs-costline-results');
-    if(results)results.scrollLeft=scroll;
+    if(results && previous){
+      results.scrollLeft=previous.scrollLeft;
+      results.scrollTop=previous.scrollTop;
+    }
+    return next;
   };
-  const toolbar = renderToolbar(refresh);
+  const toolbar = renderToolbar(project,()=>{
+    if(funding){filters.day=period.startDay;filters.dates=null;}
+    refresh();
+  });
   const exportButton = toolbar.querySelector('.wbs-export-tool');
   exportButton.onclick = () => openCostlineExport(projectRepository.getActiveProject(project.id) || project, {
     rangeId:range.id, originWeekday, trigger:exportButton, branch:filters.branch, source:filters.source,
+    bounds:funding?period:filters.dates,query:filters.query,type:filters.type,request:funding && !historical,
   });
   const results = document.createElement('div');
   const fundingSummary=document.createElement('div');
@@ -80,34 +97,25 @@ export function renderCostline(project, access = {}){
     const include = node => { matchingNodes.add(node.id); node.children.forEach(include); };
     const branches=selectedWbsBranches(tree,filters.branch);
     branches.forEach(({node})=>include(node));
-    const active = !!(query || branches.length || filters.type || filters.dates);
-    const model = plannedCostline(project.tasks || [], {
-      rangeId:range.id, originWeekday, bounds:filters.dates, works:sourceWorks,
-      filter:active ? work => (!query || `${work.text} ${work.path}`.toLocaleLowerCase('fa').includes(query)) &&
-        (!filters.type || work.type === filters.type) && (!branches.length ||
-          matchingNodes.has('branch:'+work.itemId) || matchingNodes.has('task:'+work.itemId+':'+work.id)) : undefined,
+    const matches=work=>(!query || (work.text+' '+work.path).toLocaleLowerCase('fa').includes(query)) &&
+      (!filters.type || work.type===filters.type) && (!branches.length ||
+      matchingNodes.has('branch:'+work.itemId) || matchingNodes.has('task:'+work.itemId+':'+work.id));
+    const rows=allRows.filter(matches);
+    const model=plannedCostline([],{
+      rangeId:range.id,originWeekday,bounds:funding?period:filters.dates,works:sourceWorks,filter:matches
     });
-    const today=tehranTodayDayNumber();
-    const period=!historical && fundingSummaryPeriod({rangeId:range.id,originWeekday,day:today,
-      start:filters.dates?.startDay ?? undefined,end:filters.dates?.endDay ?? undefined});
     fundingSummary.replaceChildren();
-    fundingSummary.hidden=!period || !model.works.length;
-    if(period && model.works.length){
-      const need=fundingNeedForPeriod(model.works,period,today,(work,bucket)=>coveredIn(work.id,bucket));
-      const heading=document.createElement('strong');
-      heading.textContent='نیاز به تأمین بودجه · '+rangeText(period);
-      fundingSummary.append(heading);
-      for(const [label,value] of [
-        ['کسری دوره‌های قبل',need.overdue],
-        ['برآورد این دوره',need.scheduled],
-        ['تأمین‌شدهٔ این دوره',need.covered],
-        ['جمع نیاز به تأمین',need.total],
-      ])fundingSummary.append(costlineDetailRow(label,money(value)+' تومان'));
+    fundingSummary.hidden=!funding || historical;
+    let request;
+    if(funding && !historical){
+      const scoped=!!(query || branches.length || filters.type);
+      const need=fundingRequest(project,rows,period,scoped);
+      request=need;
+      renderRequest(fundingSummary,need,scoped);
     }
     const selectPeriod = bucket => {
       filters.dates = { startDay:bucket.startDay, endDay:bucket.endDay };
-      paint();
-      results.scrollIntoView?.({block:'nearest'});
+      refresh();
     };
     const nextChart = renderChart(model, coveredIn, selectPeriod);
     updateOverview.set(overview,()=>{
@@ -120,7 +128,11 @@ export function renderCostline(project, access = {}){
     else chartFrame.append(nextChart);
     chart = nextChart;
     results.replaceChildren();
-    if(active || historical)results.append(renderEstimateTable(project, model.buckets, workPermissions, refresh, coveredIn, filters.source));
+    const ledger=!funding && !filters.dates;
+    const groups=ledger?estimateGroups(rows,filters.order==='time'):model.buckets;
+    results.append(renderEstimateTable(project,groups,workPermissions,refresh,coveredIn,filters.source));
+    csv.onclick=()=>downloadEstimate(groups,project,coveredIn,request,period);
+    order.hidden=!ledger;
     selections.replaceChildren();
     for(const [key,label,value] of [
       ['branch','مرحله',branches.map(({node})=>node.title).join('، ')],
@@ -140,6 +152,7 @@ export function renderCostline(project, access = {}){
       clear.setAttribute('aria-label','حذف فیلتر '+label);
       clear.onclick = () => {
         filters[key] = key === 'dates' ? null : '';
+        if(key==='dates'){filters.day=null;refresh();return;}
         paint();
         ({branch:stages,dates, type:types})[key].focus();
       };
@@ -158,14 +171,30 @@ export function renderCostline(project, access = {}){
     refresh();
   });
   const selectedBaseline=baselines.find(version=>String(version.number)===filters.source);
-  controls.append(source);
+  const tabs=document.createElement('div');
+  tabs.className='estimate-tabs';
+  for(const [label,value] of [['ریز برآورد',false],['نیاز به تأمین',true]]){
+    const tab=budgetButtonFor(label,()=>{filters.funding=value;refresh();});
+    tab.setAttribute('aria-pressed',String(funding===value));
+    tabs.append(tab);
+  }
+  const tools=document.createElement('div');
+  tools.className='estimate-tools';
+  const order=estimateSelect([['tree','درخت پروژه'],['time','زمان شروع گانت']],filters.order||'tree','ترتیب نمایش',true,value=>{
+    filters.order=value;refresh();
+  });
+  const csv=budgetButtonFor('CSV');
+  csv.setAttribute('aria-label','خروجی CSV برای اکسل');
+  tools.append(order,csv);
+  if(baselines.length)tools.prepend(source);
+  controls.append(tabs,tools);
   if(workPermissions.canWrite && canWriteProjectModule(project.id,'planning:costline')){
     const edit=document.createElement('button');
     edit.type='button';
-    edit.className='wbs-input';
+    edit.className='estimate-edit';
     edit.textContent='ثبت یا ویرایش برآورد';
     edit.onclick=()=>chooseEstimateTask(project,refresh);
-    controls.append(edit);
+    tools.append(edit);
   }
   if(selectedBaseline && !Array.isArray(selectedBaseline.costWorks)){
     const note=document.createElement('small');
@@ -183,7 +212,7 @@ export function renderCostline(project, access = {}){
   const stages = cycleButton({ label:'همه مراحل', ariaLabel:'انتخاب مرحله', shade:0, icon:TIMESCALE_ICON,
     onClick:() => openExecutionBranchFilter(project, tree, value => { filters.branch = value; paint(); }, null,{selectedIds:filters.branch}) });
   const dates = cycleButton({ label:'بازهٔ زمانی', ariaLabel:'انتخاب بازهٔ زمانی', shade:0, icon:ORIGIN_ICON,
-    onClick:() => openEstimateDates(filters.dates, value => { filters.dates = value; paint(); }) });
+    onClick:() => openEstimateDates(filters.dates, value => { filters.dates = value; filters.day=null; refresh(); }) });
   const types = cycleButton({ label:'نوع کار', ariaLabel:'انتخاب نوع کار', shade:0, icon:TIMESCALE_ICON,
     onClick:() => openWbsSheet({
       title:'نوع کار', showSave:false, autoFocus:false,
@@ -207,8 +236,35 @@ export function renderCostline(project, access = {}){
   selections.className = 'wbs-costline-filter-selections today-task-secondary';
   selections.setAttribute('aria-label','فیلترهای انتخاب‌شده');
   controls.append(search, buttons, selections);
-  chartFrame.append(toolbar,fundingSummary);
-  root.append(controls, overview, chartFrame, results, renderFundingPanel(project, refresh, permissions));
+  root.append(controls);
+  if(funding){
+    const nav=document.createElement('div');
+    nav.className='estimate-period';
+    const move=day=>{filters.dates=null;filters.day=day;refresh();};
+    nav.append(budgetButtonFor('قبلی',()=>move(period.startDay-(range.days||1))),
+      budgetButtonFor(rangeText(period),()=>dates.click()),budgetButtonFor('بعدی',()=>move(period.endDay+1)));
+    toolbar.querySelector('.wbs-costline-title').textContent='دوره تأمین';
+    root.append(toolbar,nav,fundingSummary);
+  }else tools.append(exportButton);
+  if(funding && !historical){
+    const preview=budgetButtonFor('خروجی درخواست تأمین بودجه',()=>exportButton.click());
+    preview.className='estimate-preview';
+    root.append(preview);
+  }
+  const deposits=budgetDisclosure('دریافتی‌های کارفرما · مانده کل '+money(poolRemaining(project))+' تومان',renderFundingPanel(project,refresh,permissions));
+  deposits.open=!!filters.deposits;
+  deposits.ontoggle=()=>{if(deposits.isConnected)filters.deposits=deposits.open;};
+  chartFrame.append(overview);
+  const charts=budgetDisclosure('نمودار و پیش‌بینی',chartFrame);
+  if(!funding)chartFrame.prepend(toolbar);
+  charts.open=!!filters.charts;
+  charts.ontoggle=()=>{if(charts.isConnected)filters.charts=charts.open;};
+  const ledger=funding?budgetDisclosure('جدول دوره و تخصیص‌ها',results):results;
+  if(funding){
+    ledger.open=!!filters.periodRows;
+    ledger.ontoggle=()=>{if(ledger.isConnected)filters.periodRows=ledger.open;};
+  }
+  root.append(deposits,charts,ledger);
   paint();
   return root;
 }
@@ -234,7 +290,7 @@ function chooseEstimateTask(project,refresh){
   },null,{selectionMode:true,canSelect:node=>choices.has(node.id)});
 }
 
-function editEstimate(projectId,workId,taskId,refresh){
+function editEstimate(projectId,workId,taskId,refresh,nextTask){
   if(!canWriteProjectModule(projectId,'planning:costline'))return;
   const task=workTaskApi.get(projectId,workId,taskId);
   if(!task)return;
@@ -246,6 +302,10 @@ function editEstimate(projectId,workId,taskId,refresh){
     if(!canEstimate(owner,live))return false;
     const amount=Number(raw);
     if(raw==='' || !Number.isSafeInteger(amount) || amount<0)return false;
+    if(amount<(live.costPaymentPlan||[]).reduce((sum,item)=>sum+(Number(item.amount)||0),0)){
+      window.KarhaUI?.showToast?.('ابتدا مبلغ برنامه پرداخت را اصلاح کنید');
+      return false;
+    }
     if(amount<allocatedForTask(current,taskId)){
       window.KarhaUI?.showToast?.('برآورد نمی‌تواند کمتر از مبلغ تخصیص‌یافته باشد');
       return false;
@@ -255,10 +315,15 @@ function editEstimate(projectId,workId,taskId,refresh){
       window.KarhaUI?.showToast?.('ذخیره برآورد انجام نشد');
       return false;
     }
-    refresh();
+    const next=refresh();
+    if(nextTask)nextTask.root=next;
     window.KarhaUI?.showToast?.('برآورد '+live.title+' ثبت شد');
     return true;
-  },{group:true,suffix:' تومان',maxLen:15});
+  },{group:true,suffix:' تومان',maxLen:15,estimateTitle:task.title,next:nextTask?()=>{
+    const button=[...nextTask.root.querySelectorAll('.estimate-amount')].find(el=>el.dataset.id===nextTask.id);
+    button?.scrollIntoView({block:'center'});
+    button?.click();
+  }:null});
 }
 
 function rangeText({startDay,endDay}){
@@ -485,7 +550,7 @@ function savePaymentClassification(project,work,index,field,value,refresh){
 function addEstimatePaymentCells(row,project,work,bucket,access,refresh){
   const payments=scheduledPayments(work,{withIndex:true}).filter(payment=>payment.day>=bucket.startDay && payment.day<=bucket.endDay);
   const remainder=work.sliceAmount-payments.reduce((sum,payment)=>sum+payment.amount,0);
-  if(remainder>0)payments.push({amount:remainder,route:work.fundingRoute,method:work.paymentMethod});
+  if(remainder>0 || (bucket.whole && !work.amount))payments.push({amount:remainder,route:work.fundingRoute,method:work.paymentMethod});
   for(const [field,options,label] of [['route',FUNDING_ROUTES,'مسیر تأمین'],['method',PAYMENT_METHODS,'روش پرداخت']]){
     const cell=row.insertCell();
     for(const payment of payments){
@@ -505,10 +570,13 @@ function addEstimatePaymentCells(row,project,work,bucket,access,refresh){
 function renderEstimateTable(project, buckets, access, refresh, coverage, source){
   const frame = document.createElement('section');
   frame.className = 'wbs-costline-frame wbs-costline-results';
+  const allocations=allocationTotals(project);
   const visible = buckets.filter(bucket => bucket.works.length);
   const table = document.createElement('table');
   const head = table.createTHead().insertRow();
-  const headers=['کار و مسیر','نوع کار','برآورد (تومان)','تأمین‌شده (تومان)','مسیر تأمین','روش پرداخت','زمان تأمین','مبلغ تخصیص (تومان)'];
+  const headers=['کار','برآورد (تومان)','زمان تأمین','تأمین‌شده (تومان)','مسیر تأمین','روش پرداخت','مبلغ تخصیص (تومان)','نوع کار'];
+  const editable=visible.flatMap(group=>group.whole?group.works.filter(w=>w.editable):[]);
+  const nextIds=new Map(editable.slice(1).map((w,i)=>[editable[i].id,String(w.id)]));
   for(const title of headers){
     const cell = document.createElement('th');
     cell.scope = 'col';
@@ -526,39 +594,64 @@ function renderEstimateTable(project, buckets, access, refresh, coverage, source
     group.className = 'wbs-costline-result-period';
     const heading = document.createElement('th');
     heading.colSpan = headers.length;
-    heading.textContent = rangeText(bucket)+' · جمع '+money(bucket.total)+' تومان';
+    heading.textContent = (bucket.whole?bucket.label:rangeText(bucket))+' · جمع '+money(bucket.total)+' تومان';
+    const groupLabel=heading.textContent;
+    const items=[];
+    const toggle=budgetButtonFor('⌄ '+groupLabel,()=>{
+      const open=toggle.getAttribute('aria-expanded')==='true';
+      for(const row of items)row.hidden=open;
+      toggle.setAttribute('aria-expanded',String(!open));
+      toggle.textContent=(open?'‹ ':'⌄ ')+groupLabel;
+    });
+    toggle.setAttribute('aria-expanded','true');
+    heading.replaceChildren(toggle);
     group.append(heading);
-    const works = [...bucket.works].sort((a,b) => a.path.localeCompare(b.path,'fa'));
+    const works = bucket.whole?bucket.works:[...bucket.works].sort((a,b) => a.path.localeCompare(b.path,'fa'));
     for(const work of works){
       const row = body.insertRow();
+      items.push(row);
       const title = document.createElement('button');
       title.type = 'button';
       title.className = 'wbs-costline-mode';
       title.textContent = work.text || work.path || '—';
       title.onclick = () => openBucketSheet(project, {...bucket, works:[work], total:work.sliceAmount}, refresh, access, source);
+      if(bucket.whole){
+        title.disabled=!access.canWrite || !work.amount;
+        title.onclick=()=>openCostPaymentPlan(project,work,refresh);
+      }
       const name = row.insertCell();
       name.append(title);
-      if(work.path && work.path !== work.text){
+      if(work.path && work.path !== work.text && work.path!==bucket.label){
         const path = document.createElement('small');
         path.textContent = work.path;
         name.append(path);
       }
-      row.insertCell().textContent = work.type || '—';
-      row.insertCell().textContent = money(work.sliceAmount);
-      row.insertCell().textContent = money(Math.min(work.sliceAmount, coverage(work.id,bucket)));
-      addEstimatePaymentCells(row,project,work,bucket,access,refresh);
+      const price=row.insertCell();
+      if(bucket.whole && work.editable && access.canWrite){
+        const nextId=nextIds.get(work.id);
+        const edit=budgetButtonFor(work.unpriced?'+ ثبت مبلغ':money(work.amount),
+          ()=>editEstimate(project.id,work.itemId,work.id,refresh,nextId?{id:nextId}:null));
+        edit.className='estimate-amount';
+        edit.dataset.id=work.id;
+        edit.setAttribute('aria-label','ویرایش برآورد '+work.text);
+        price.append(edit);
+      }else price.textContent=work.unpriced?'—':money(work.sliceAmount);
       row.insertCell().append(estimateSelect(FUNDING_ACCRUAL,work.accrual,'زمان تأمین '+work.text,access.canWrite,
         value=>changeAccrual(project,work,value,refresh)));
-      const fundingBucket=work.paymentPlan.length || work.accrual==='spread'?null:bucket;
+      const fundingBucket=bucket.whole || work.paymentPlan?.length || work.accrual==='spread'?null:bucket;
+      const assigned=allocations.get(String(work.id))||0;
+      row.insertCell().textContent=money(bucket.whole?assigned:Math.min(work.sliceAmount,coverage(work.id,bucket)));
+      addEstimatePaymentCells(row,project,work,bucket,access,refresh);
       const allocation=document.createElement('button');
       allocation.type='button';
       allocation.className='wbs-input';
-      allocation.disabled=!access.canWrite;
-      const amount=fundingBucket?allocatedForBucket(project,work.id,bucket):allocatedForTask(project,work.id);
+      allocation.disabled=!access.canWrite || !work.amount || (!work.start && !scheduledPayments(work).length);
+      const amount=fundingBucket?allocatedForBucket(project,work.id,bucket):assigned;
       allocation.textContent=amount?money(amount):'وارد کردن مبلغ';
       allocation.setAttribute('aria-label','مبلغ تخصیص '+work.text+(fundingBucket?' در این دوره':' برای کل کار'));
       allocation.onclick=()=>openEstimateAllocation(project,work,fundingBucket,refresh);
       row.insertCell().append(allocation);
+      row.insertCell().textContent=work.type || "—";
     }
   }
   const totals = {estimate:0,owner:0,petty:0,check:0};
@@ -567,6 +660,11 @@ function renderEstimateTable(project, buckets, access, refresh, coverage, source
     for(const work of bucket.works){
       totals.owner+=sliceShare(work,bucket,'owner');
       totals.petty+=sliceShare(work,bucket,'petty');
+      if(bucket.whole && !work.start){
+        const undated=work.amount-scheduledPayments(work).reduce((sum,p)=>sum+p.amount,0);
+        if(work.fundingRoute==='owner')totals.owner+=undated;
+        if(work.fundingRoute==='petty')totals.petty+=undated;
+      }
       let installments=0;
       for(const payment of scheduledPayments(work)){
         if(payment.day < bucket.startDay || payment.day > bucket.endDay)continue;
@@ -583,7 +681,7 @@ function renderEstimateTable(project, buckets, access, refresh, coverage, source
     ['شارژ تنخواه',totals.petty],['مسیر تأمین مشخص نشده',totals.estimate-totals.owner-totals.petty],
     ['از جمع برآورد، چک',totals.check],
   ])summary.append(costlineDetailRow(label,money(value)+' تومان'));
-  frame.append(summary,table);
+  frame.append(budgetDisclosure('جمع برآورد · '+money(totals.estimate)+' تومان',summary),table);
   return frame;
 }
 
@@ -602,10 +700,11 @@ function cycleButton({ label, ariaLabel, shade, icon, onClick }){
   return button;
 }
 
-function renderToolbar(refresh){
+function renderToolbar(project,refresh){
+  const filters=estimateFilters.get(project.id);
   const controls = document.createElement('div');
   controls.className = 'wbs-costline-controls wbs-view-actions';
-  const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
+  const {range,originWeekday}=projectPeriod(project);
   controls.append(
     cycleButton({
       label: range.label,
@@ -613,7 +712,7 @@ function renderToolbar(refresh){
       shade: range.shade,
       icon: TIMESCALE_ICON,
       onClick: () => {
-        rangeIndex = (rangeIndex + 1) % COSTLINE_RANGES.length;
+        filters.rangeIndex=((filters.rangeIndex??1)+1)%periods.length;
         refresh();
       },
     }),
@@ -623,7 +722,7 @@ function renderToolbar(refresh){
       shade: (originWeekday + 1) / WEEKDAYS.length,
       icon: ORIGIN_ICON,
       onClick: () => {
-        originWeekday = (originWeekday + 1) % WEEKDAYS.length;
+        filters.originWeekday=(originWeekday+1)%WEEKDAYS.length;
         refresh();
       },
     }),
@@ -1022,7 +1121,7 @@ function openBucketSheet(project, initialBucket, refresh, access, source){
         heading.append(parent, stage);
         const dateRow = costlineDetailRow('تاریخ', `${slashDate(work.start)} تا ${slashDate(work.end)}`);
         const totalRow = costlineDetailRow('برآورد کل', `${money(work.amount)} تومان`);
-        const needRow = costlineDetailRow(sliceNeedLabel(), `${money(slice)} تومان`);
+        const needRow = costlineDetailRow(sliceNeedLabel(project), `${money(slice)} تومان`);
         const accrualOptions = FUNDING_ACCRUAL.map(([id,name])=>({id,name}));
         const modeRow = document.createElement('div');
         modeRow.className = 'wbs-costline-control-row';
@@ -1047,7 +1146,7 @@ function openBucketSheet(project, initialBucket, refresh, access, source){
             modeMenu.hidden = true;
             changeAccrual(project,work,option.id,()=>{
               const updated = projectRepository.getActiveProject(project.id) || project;
-              const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
+              const {range,originWeekday}=projectPeriod(project);
               const model = plannedCostline(updated.tasks || [], {
                 rangeId:range.id, originWeekday, works:costlineWorksForSource(updated, source),
               });
@@ -1136,8 +1235,8 @@ function slashDate(value){
   return parts.slice(0, 3).map(part => toPersianDigits(String(Number(part)))).join('/');
 }
 
-function sliceNeedLabel(){
-  const range = COSTLINE_RANGES[rangeIndex] || COSTLINE_RANGES[1];
+function sliceNeedLabel(project){
+  const {range}=projectPeriod(project);
   const period = { day:'این تاریخ', week:'این هفته', week2:'این دوهفته', month:'این ماه', quarter:'این فصل', year:'این سال' }[range.id] || 'این بازه';
   return `وجه مورد نیاز ${period}`;
 }
@@ -1224,8 +1323,83 @@ function setAccrual(project, taskId, accrual){
 }
 
 export function resetCostlineState(){
-  rangeIndex = 1;
-  originWeekday = 4;
   estimateFilters.clear();
   closeWbsSheet();
+}
+
+function budgetButtonFor(label,action){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=label;
+  if(action)button.onclick=action;
+  return button;
+}
+
+function budgetDisclosure(label,content){
+  const panel=document.createElement('details');
+  panel.className='estimate-panel';
+  const heading=document.createElement('summary');
+  heading.textContent=label;
+  panel.append(heading,content);
+  return panel;
+}
+
+function renderRequest(host,need,scoped){
+  host.classList.add('estimate-request');
+  const table=document.createElement('table');
+  const head=table.createTHead().insertRow();
+  for(const name of ['کار','کسری قبل','این دوره','تأمین دوره','مانده']){
+    const th=document.createElement('th');
+    th.textContent=name;
+    head.append(th);
+  }
+  const body=table.createTBody();
+  for(const line of need.lines){
+    const row=body.insertRow();
+    const cell=row.insertCell();
+    cell.textContent=line.work.text;
+    cell.title=line.work.path;
+    for(const key of ['overdue','scheduled','covered','remaining'])row.insertCell().textContent=money(line[key]);
+  }
+  host.append(costlineDetailRow('نیاز به تأمین بودجه','تومان'));
+  if(need.lines.length)host.append(table);
+  for(const [label,value] of [['کسری دوره‌های قبل',need.overdue],['برآورد این دوره',need.scheduled],
+    ['تأمین‌شدهٔ این دوره',need.covered],['موجودی آزاد قابل کسر',need.free],['درخواست از کارفرما',need.total]]){
+    host.append(costlineDetailRow(label,money(value)));
+  }
+  if(scoped)host.append('مانده آزاد کل پروژه از گزارش فیلترشده کم نشده است.');
+  for(const [title,items] of [['بدون تاریخ تأمین',need.undated],['تکمیل‌شده با مانده تخصیص · نیازمند بررسی',need.review]]){
+    if(!items.length)continue;
+    const list=document.createElement('div');
+    for(const work of items)list.append(costlineDetailRow(work.text,work.path));
+    host.append(budgetDisclosure(title+' ('+money(items.length)+')',list));
+  }
+}
+
+function downloadEstimate(groups,project,coverage,request,period){
+  if(request){
+    const rows=[[rangeText(period),'تومان'],['کار','کسری قبل','این دوره','تأمین دوره','مانده']];
+    for(const line of request.lines)rows.push([line.work.text,line.overdue,line.scheduled,line.covered,line.remaining]);
+    rows.push(['کسری قبل',request.overdue],['برآورد دوره',request.scheduled],['تأمین دوره',request.covered],
+      ['موجودی آزاد قابل کسر',request.free],['درخواست از کارفرما',request.total]);
+    return saveCsv(rows,project);
+  }
+  const allocations=allocationTotals(project);
+  const rows=[['مرحله','کار','نوع','شروع','پایان','برآورد (تومان)','تخصیص (تومان)','مسیر تأمین','روش پرداخت','زمان تأمین']];
+  const label=(options,key)=>options.find(([value])=>value===key)?.[1]||'';
+  for(const group of groups)for(const w of group.works)rows.push([
+    w.path,w.text,w.type,group.whole?w.start:jalaliFromDay(group.startDay),group.whole?w.end:jalaliFromDay(group.endDay),
+    w.unpriced?'':w.sliceAmount,group.whole?(allocations.get(String(w.id))||0):Math.min(w.sliceAmount,coverage(w.id,group)),
+    label(FUNDING_ROUTES,w.fundingRoute),label(PAYMENT_METHODS,w.paymentMethod),label(FUNDING_ACCRUAL,w.accrual)]);
+  saveCsv(rows,project);
+}
+
+function saveCsv(rows,project){
+  const quote=value=>'"'+String(value??'').replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+  const csv=rows.map(row=>row.map(quote).join(',')).join('\r\n');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  link.download='برآورد '+project.name+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
