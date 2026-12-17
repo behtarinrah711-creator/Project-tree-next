@@ -21,13 +21,15 @@ export function saveStatement(project,parent,current,id,body,actor,at){
   const records=accountStatements(project,account).filter(record=>record.id!==id);
   if(['interim','final'].includes(statementType) && records.some(record=>record.statementType==='final' && approvedStatement(record)))return fail('صورت‌وضعیت قطعی قبلاً تأیید شده است');
   if(records.some(record=>record.statementType && record.statementType!=='advance' && statementType!=='advance' && !approvedStatement(record) && record.status!=='draft' && record.approvalStatus!=='rejected'))return fail('ابتدا صورت‌وضعیت در جریان را تعیین تکلیف کنید');
-  const totals=contractStatementTotals(project,account);
+  const basisProject=current?.accountingStatus==='accepted'
+    ? {...project,contractStatusReports:project.contractStatusReports.filter(item=>item.id!==id)}:project;
   const final=statementType==='final'?finalStatementSummary(project,account):null;
   if(final && !final.ready)return fail('صدور صورت‌وضعیت قطعی پس از پوشش کامل مبلغ قرارداد در صورت‌وضعیت‌های موقت تأییدشده امکان‌پذیر است');
   const workRows=statementType==='interim'?statementWorkRows(account,records.filter(approvedStatement)):[];
   const linked=statementType==='interim' && (body.workEntries!==undefined || workRows.some(row=>row.description));
   const resolved=linked?resolveStatementWork(workRows,body.workEntries):null;
   if(linked && !resolved)return fail('کارکرد عملیات قرارداد را در محدوده مانده هر ردیف وارد کنید');
+  const totals=contractStatementTotals(basisProject,account,{pending:resolved||[]});
   const operations=final?.operations || resolved || [];
   if(!final && !linked && body.operations!==undefined){
     if(!Array.isArray(body.operations) || !body.operations.length || body.operations.length>40)return fail('بین یک تا چهل عملیات وارد کنید');
@@ -43,7 +45,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
     }
   }
   const entered=final?.gross ?? (!linked && body.operations===undefined?body.amount:operations.reduce((sum,row)=>sum+rowAmount(row),0));
-  if(!Number.isSafeInteger(entered) || entered<0 || (['interim','advance'].includes(statementType) && entered===0))return fail('مبلغ صورت‌وضعیت نامعتبر است');
+  if(!Number.isSafeInteger(entered) || entered<0 || ((statementType==='advance' || (statementType==='interim' && !linked)) && entered===0))return fail('مبلغ صورت‌وضعیت نامعتبر است');
   const advanceRow=statementType==='advance' && !onAccount
     ? contractAdvanceRows(project,parent,id).find(row=>row.key===body.advanceRowKey)
     : null;
@@ -101,9 +103,28 @@ export function saveStatement(project,parent,current,id,body,actor,at){
     ...(onAccount?{paymentPurpose:'on-account'}:{}),
     ...(ledger?{retentionLedger:ledger}:{}),
     onAccountDeduction,
+    ...(linked?{statementBasis:totals.total}:{}),
     operations,advanceRow:advanceRow?{key:advanceRow.key,number:advanceRow.number,description:advanceRow.description,dueText:advanceRow.dueText,total:advanceRow.total}:undefined,advanceDeduction,advanceDeductionPercent,workEntries:linked?body.workEntries:undefined,statementAmount:entered,...(final?{stageAmount:0,cumulativeAmount:final.gross,retentionAmount:0,netAmount:0,finalTotals:{gross:final.gross,retention:final.retention,net:final.net}}:{...amounts,netAmount:amounts.netAmount-advanceDeduction-onAccountDeduction}),status:statementType==='advance'?'draft':'final',isDraft:statementType==='advance',approvalStatus:statementType==='advance'?null:approvers.length?'pending':'approved',
     approvalContactIds:approvers,approvedContactIds:[],approvalRejectionReason:'',submittedAt:statementType==='advance'?null:at,submittedBy:statementType==='advance'?null:actor,
     accountingStatus:null,signedAt:null,signedBy:null,signedFiles:[],signedFilesUpdatedAt:at,createdAt:current?.createdAt ?? at,updatedAt:at}};
+}
+
+// Recheck the financial basis before accepting a document if an earlier approval changed.
+export function currentStatementBasis(project,parent,record){
+  if(record.statementType!=='interim' || record.statementBasis===undefined)return true;
+  const addendum=record.addendumId && statementAddenda(project,parent).find(item=>item.id===record.addendumId);
+  if(record.addendumId && !addendum)return false;
+  const account=statementAccount(parent,addendum);
+  const approved=accountStatements(project,account).filter(approvedStatement);
+  const rows=statementWorkRows(account,approved);
+  const operations=resolveStatementWork(rows,record.workEntries);
+  if(!operations)return false;
+  const totals=contractStatementTotals(project,account,{pending:operations});
+  const gross=operations.reduce((sum,row)=>sum+rowAmount(row),0);
+  const result=statementAmounts(totals,account,gross,'interim');
+  return totals.total===record.statementBasis && gross===record.stageAmount &&
+    result.retentionAmount===record.retentionAmount && result.cumulativeAmount===record.cumulativeAmount &&
+    operations.every((op,i)=>op.statementProgress.cumulative===record.operations?.[i]?.statementProgress?.cumulative);
 }
 
 export function recordStatementPayment(statement,value,actor,at,receipts=[]){
@@ -120,7 +141,7 @@ export function recordStatementPayment(statement,value,actor,at,receipts=[]){
 }
 
 const correctionFields=['date','note','operations','workEntries','statementAmount','stageAmount',
-  'cumulativeAmount','retentionAmount','netAmount','advanceDeduction','advanceDeductionPercent','onAccountDeduction'];
+  'cumulativeAmount','statementBasis','retentionAmount','netAmount','advanceDeduction','advanceDeductionPercent','onAccountDeduction'];
 const statementRevision=record=>Object.fromEntries(correctionFields.filter(key=>record[key]!==undefined).map(key=>[key,record[key]]));
 
 export function changePaidStatement(project,parent,statement,body,actor,at){
