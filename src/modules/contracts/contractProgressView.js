@@ -33,8 +33,7 @@ export function renderContractProgressCircle(documentRef,contract,project,onClic
   return circle;
 }
 
-export function renderContractProgress(documentRef,contract,project,onOpen,openCompleted=false){
-  const steps=contractProgressSteps(contract,project);
+export function renderContractProgress(documentRef,contract,project,onOpen,openCompleted=false,steps=contractProgressSteps(contract,project)){
   const list=documentRef.createElement('ol');list.className='contract-progress'+(contract.statementType?' contract-progress--horizontal':'');list.dir='rtl';
   list.setAttribute('aria-label',contract.statementType?'مراحل صورت‌وضعیت':contract.parentContractId?'مراحل الحاقیه':'مراحل قرارداد');
   const current=steps.findIndex(step=>!step.done);
@@ -76,8 +75,21 @@ export function renderContractWorkflowPanel(documentRef,record,project,{onOpen,e
   const state=contractApprovalState(record);
   const reason=record.accountingStatus==='rejected'?record.financeRejection?.reason:['incomplete','unapproved','returned'].includes(state)?record.approvalRejectionReason:null;
   if(reason)panel.className+=' is-rejected';
+  const steps=contractProgressSteps(record,project);
+  let toggle;
+  if(!reason && steps.length && steps.every(step=>step.done && !step.rejected)){
+    expanded=false;
+    toggle=documentRef.createElement('button');
+    toggle.type='button';
+    toggle.className='contract-workflow-toggle';
+    const name=record.statementType?'سند':record.parentContractId?'الحاقیه':'قرارداد';
+    toggle.textContent='✓ مراحل '+name+' تکمیل شد';
+    toggle.onclick=event=>{event.stopPropagation();expanded=!expanded;paint();};
+    panel.append(toggle);
+  }
   const paint=()=>{
     body.hidden=!expanded;
+    toggle?.setAttribute('aria-expanded',String(expanded));
     heading?.children[0]?.setAttribute('aria-expanded',String(expanded));
     if(expanded && record.statementType && list.scrollWidth>list.clientWidth){
       const active=list.querySelector('[aria-current="step"]')||list.lastElementChild;
@@ -92,7 +104,7 @@ export function renderContractWorkflowPanel(documentRef,record,project,{onOpen,e
     main.setAttribute('aria-label','نمایش یا بستن مراحل سند');
     main.onkeydown=event=>{if(event.target && event.target!==main)return;if(event.key==='Enter' || event.key===' '){event.preventDefault();expanded=!expanded;paint();}};
   }
-  const list=renderContractProgress(documentRef,record,project,onOpen,openCompleted);
+  const list=renderContractProgress(documentRef,record,project,onOpen,openCompleted,steps);
   body.append(list);
   if(reason){const message=documentRef.createElement('p');message.className='contract-rejection-reason';message.textContent=record.statementType==='advance'
     ? (record.accountingStatus==='rejected'?'رد شده توسط مالی':'برگشت از تأیید')+' · '+reason
