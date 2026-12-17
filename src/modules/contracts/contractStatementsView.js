@@ -9,7 +9,7 @@ import {statementWorkRows,resolveStatementWork,statementLineProgress} from '../.
 import { contactApi } from '../../domain/contactApi.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { canReviewContract, canRevokeContractApproval, canWithdrawAdvanceRequest, canWithdrawPendingStatement, restoreRejectedStatement, canEditAdvanceRequest, hasAdvanceSubmission, contractApproverIds } from '../../domain/contractApproval.js';
-import { retentionLedger, statementReceipts, accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
+import { statementDue, retentionLedger, statementReceipts, accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { currentExecutionActor } from '../wbs/executionActor.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from '../wbs/wbsSheet.js';
@@ -110,6 +110,9 @@ export function renderContractFinancialSummary(project,contract){
     ['خالص کل در صورت تکمیل',totals.total===null?null:totals.total-totals.estimatedRetention],
   ]);
   const onAccount=contractOnAccountBalance(project,contract.id);
+  const outstanding=statementsFor(project,contract.id).filter(approvedStatement)
+    .filter(item=>!item.statementType || item.statementType==='interim')
+    .reduce((sum,item)=>sum+statementDue(item),0);
   group('صورت‌وضعیت‌ها و پرداخت‌ها',[
     ['کارکرد تأییدشده',totals.gross],
     ['مانده حسن انجام کار',totals.retained],
@@ -117,7 +120,8 @@ export function renderContractFinancialSummary(project,contract){
     ['پرداخت ثبت‌شده',totals.paid],
     ...(onAccount.paid?[['علی‌الحساب واریزشده',onAccount.paid],['مانده علی‌الحساب قابل کسر',onAccount.available]]:[]),
     ['مانده برای صورت‌وضعیت',totals.remaining],
-    ['مانده پرداخت پیمانکار',totals.payable],
+    ['مانده پرداخت صورت‌وضعیت‌ها',outstanding],
+    ['مانده حساب پیمانکار',totals.payable],
   ]);
   return summary;
 }
@@ -918,7 +922,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
   const paid=Number(record.paidAmount||0);
   const remaining=Math.max(0,Number(record.netAmount)-paid);
   const overpayment=Math.max(0,paid-Number(record.netAmount));
-  const paymentStatus=paid===0 && record.netAmount===0?'بدون مبلغ قابل پرداخت':paid===0?'پرداخت‌نشده':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
+  const paymentStatus=paid===0 && record.netAmount===0?'بدون مبلغ قابل پرداخت':paid===0?'در انتظار پرداخت':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
   let pending=false;
   const run=async(action,options={})=>{
     if(pending)return false;
@@ -1144,6 +1148,11 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
       document.createTextNode(' | '+formatJalaliDisplay(record.date)));
   }else main.children[1].textContent=[record.addendumNo,Number(record.statementAmount??record.stageAmount)?money(record.statementAmount??record.stageAmount):'',formatJalaliDisplay(record.date)].filter(Boolean).join(' | ');
 
+  if(record.accountingStatus==='sent')main.children[1].append(' | در انتظار تأیید مالی');
+  if(approvedStatement(record) && record.netAmount>0){
+    const due=statementDue(record);
+    main.children[1].append(due?' | در انتظار پرداخت '+money(due):' | پرداخت‌شده');
+  }
   heading.children[2].hidden=true;
   row.append(heading,renderContractWorkflowPanel(document,record,project,{onOpen:open,expanded:true,heading,openCompleted:true}));
   if(approval?.action && record.approvalStatus==='pending' && (record.statementType!=='advance' || hasAdvanceSubmission(record))){
