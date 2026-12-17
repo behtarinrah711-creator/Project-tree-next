@@ -8,9 +8,25 @@ import {formatJalaliWithWeekday} from '../../ui/jalali.js';
 const number=value=>new Intl.NumberFormat('fa-IR').format(value);
 const money=value=>number(value)+' تومان';
 
+export function appendTaskPanel(root,title,fields){
+  const doc=root.ownerDocument;
+  const details=doc.createElement('details');
+  details.className='task-info';
+  const summary=doc.createElement('summary');
+  const label=doc.createElement('span');
+  label.textContent=title;
+  summary.append(label,doc.createElement('span'));
+  const body=doc.createElement('section');
+  body.className='task-panel-fields';
+  body.append(...fields);
+  details.append(summary,body);
+  root.append(details);
+  return details;
+}
+
+
 export function appendTaskInformation(root,{project,work,task,projected,contacts,canSee}){
   const doc=root.ownerDocument;
-  const panels=[];
   function panel(title,brief,rows){
     const details=doc.createElement('details');
     details.className='task-info';
@@ -29,10 +45,6 @@ export function appendTaskInformation(root,{project,work,task,projected,contacts
       pair(line,label,value);
       details.append(line);
     }
-    details.ontoggle=()=>{
-      if(details.open)for(const other of panels)if(other!==details)other.open=false;
-    };
-    panels.push(details);
     root.append(details);
   }
   if(canSee('planning:timeline')){
