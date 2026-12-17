@@ -1,3 +1,4 @@
+import {statementWorkRows} from './statementWork.js';
 import {hasPaymentRowData,rowAmount} from '../modules/contracts/contractPricing.js';
 
 export const statementsFor=(project,id)=>(project.contractStatusReports||[]).filter(record=>!record.trashed && String(record.contractId)===String(id));
@@ -66,11 +67,32 @@ export function advanceDeductionFromPercent(paid,percent){
     : null;
 }
 
-export function contractStatementTotals(project,contract,{combined=false}={}){
+// Rebuild the current scope from accepted interim documents, without editing the signed contract.
+function scopeAmount(project,account,pending=[]){
+  const original=account.amount==null || account.amount===''?null:amount(account.amount);
+  const records=accountStatements(project,account).filter(approvedStatement);
+  const operations=[...records.filter(item=>!item.statementType || item.statementType==='interim')
+    .flatMap(item=>item.operations||[]),...pending];
+  if(!operations.some(op=>op.completed===true))return original;
+  const rows=statementWorkRows(account,[]);
+  let total=original??0;
+  for(const row of rows){
+    const work=operations.filter(op=>op.contractRowId===row.key);
+    const closed=work.some(op=>op.completed===true);
+    if(!closed && row.limit===null)return null;
+    const initial=rowAmount(row);
+    const final=closed?work.reduce((sum,op)=>sum+rowAmount(op),0):initial;
+    total+=original===null?final:final-initial;
+  }
+  return total;
+}
+
+export function contractStatementTotals(project,contract,{combined=false,pending=[]}={}){
   const original=contract.amount==null || contract.amount===''?null:amount(contract.amount);
   const adjustments=combined?statementAddenda(project,contract)
-    .reduce((sum,record)=>sum+amount(record.accountingPackage?.contract?.amount ?? record.amount),0):0;
-  const total=original===null?null:original+adjustments;
+    .reduce((sum,record)=>sum+scopeAmount(project,statementAccount(contract,record)),0):0;
+  const current=scopeAmount(project,contract,pending);
+  const total=current===null?null:current+adjustments;
   const rate=Math.max(0,Math.min(100,amount(contract.retentionPercent)));
   const approved=(combined?statementsFor(project,contract.id):accountStatements(project,contract)).filter(approvedStatement);
   const gross=approved.reduce((sum,record)=>sum+amount(record.approvedAmount ?? record.stageAmount),0);
@@ -89,7 +111,8 @@ export function statementAmounts(totals,contract,gross,type){
   const target=contract.retentionMethod==='first' && totals.estimatedRetention!==null
     ? Math.min(nextGross,totals.estimatedRetention)
     : Math.round(nextGross*totals.rate/100);
-  const retentionAmount=Math.max(0,target-totals.retained-(totals.released||0));
+  // A regular release must never be collected again or refunded twice.
+  const retentionAmount=Math.max(-Math.max(0,totals.retained),target-totals.retained-(totals.released||0));
   return {stageAmount:gross,cumulativeAmount:nextGross,retentionAmount,netAmount:gross-retentionAmount};
 }
 
@@ -107,7 +130,8 @@ export function finalStatementSummary(project,contract){
     ];
     return rows.map(row=>({...row,sourceStatementId:record.id,sourceSequence:record.sequence,sourceDate:record.date}));
   });
-  const target=totals.total===null?null:totals.total-totals.estimatedRetention;
+  // Amounts already released cannot be recovered as a second deduction at closeout.
+  const target=totals.total===null?null:totals.total-Math.max(totals.estimatedRetention,totals.released);
   const ready=interim.length>0 && totals.total!==null && gross===totals.total && net===target;
   return {operations,gross,retention,net,target,ready};
 }
@@ -128,7 +152,7 @@ export function retentionLedger(project,account,excludeId){
     if((excludeId && item.id===excludeId) || !approvedStatement(item))continue;
     const release=item.statementType==='retention-release';
     const work=!item.statementType || item.statementType==='interim';
-    const deduction=work?Math.max(0,amount(item.retentionAmount)):0;
+    const deduction=work?amount(item.retentionAmount):0;
     const credit=release?Math.max(0,amount(item.netAmount??item.statementAmount??-item.retentionAmount)):0;
     const payments=statementReceipts(item);
     const received=payments.reduce((sum,p)=>sum+p.amount,0);

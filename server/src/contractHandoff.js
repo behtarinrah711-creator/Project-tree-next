@@ -5,7 +5,7 @@ import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractR
 import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import {retentionLedger,availableContractAdvance,contractStatementTotals,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
-import {saveStatement,recordStatementPayment,changePaidStatement} from './contractStatement.js';
+import {saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 import {saveAddendumDraft} from './contractAddendum.js';
@@ -121,6 +121,10 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }
       if(Number(body.version)!==Number(contract?.handoffVersion||0) || Number(body.updatedAt)!==Number(contract?.updatedAt||0)){
         sendJson(response,409,{message:'قرارداد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
+      }
+      if(statement && ['send_finance','approve_finance'].includes(body.action) &&
+        !currentStatementBasis(row.payload,statementParent,contract)){
+        sendJson(response,409,{message:'مبنای صورت‌وضعیت تغییر کرده است. کارکرد و حسن انجام کار را دوباره بررسی کنید'});return true;
       }
       if(statement && body.action==='send_finance' && contract.netAmount>0 &&
         Object.hasOwn(contract,'paymentDestination') && !contract.paymentDestination){
