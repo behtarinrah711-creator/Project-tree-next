@@ -50,7 +50,14 @@ test('finance contracts use the report card header with only financial decision 
     assert.deepEqual(main.children.map(n=>n.textContent),['قرارداد پیمانکاری جواد قریشی | بستن میلگرد ستون','CTR-1']);
     assert.ok(progress.className.split(' ').includes('today-progress-circle'));
     assert.equal(details.className,'contract-heading-details');
-    assert.equal(details.children[0].textContent,'سوله موجود ← اجرای ستون‌ها');
+    const related=details.children[0];
+    assert.equal(related.tag,'details');
+    assert.equal(related.children[0].tag,'summary');
+    assert.equal(related.children[0].textContent,'۱ کار مرتبط');
+    assert.equal(related.children[1].textContent,'سوله موجود ← اجرای ستون‌ها ← بستن میلگرد ستون');
+    let stopped=false;
+    related.onclick({stopPropagation(){stopped=true;}});
+    assert.ok(stopped);
     const {time,date}=contractCreatedParts(c.createdAt);
     assert.equal(details.children[1].dir,'rtl');
     assert.deepEqual(details.children[1].children.map(part=>part.textContent),[time,'|',date]);

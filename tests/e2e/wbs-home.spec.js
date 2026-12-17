@@ -376,8 +376,11 @@ test('Planning contains tree, timeline and estimate while Execution and Reports 
   await expect(choice.locator('.stpl-row-detail')).toHaveText(['CTR-TEST-0001 | آرماتوربندی','فونداسیون']);
   await choice.click();
   const form=page.getByRole('dialog',{name:'ثبت الحاقیه'});
-  await expect(form.locator('.contract-card-heading .contract-title')).toHaveText('قرارداد پیمانکاری مهندس احمدی | اجرای ریشه دیوار برشی');
-  await expect(form.locator('.contract-created-time')).toBeVisible();
+  const caption=form.locator('.sheet-head .sheet-caption');
+  await expect(caption).toContainText('ثبت الحاقیه');
+  await expect(caption.locator('.wbs-sheet-path')).toHaveText('قرارداد پیمانکاری مهندس احمدی · CTR-TEST-0001');
+  await expect(caption.locator('.wbs-sheet-path')).toHaveCSS('white-space','nowrap');
+  await expect(form.locator('.contract-card-heading, .contract-created-time')).toHaveCount(0);
   await form.getByRole('button',{name:'عملیات قرارداد'}).click();
   await expect(form.getByRole('menuitem')).toHaveCount(1);
   await expect(form.getByRole('menuitem',{name:'خروجی'})).toBeVisible();
