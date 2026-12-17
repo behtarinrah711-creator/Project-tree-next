@@ -262,7 +262,10 @@ test('stop is a separate card action and a stopped day still accepts a report no
 
 test('execution cover renders the newest readable photo when the last upload is broken',async({page})=>{
   const list=page.locator('.wbs-today-frame[data-view="today"]');
+  const coverRequests=[];
   await page.route('**/files/reports/today-task/**',route=>{
+    const url=new URL(route.request().url());
+    if(url.searchParams.get('variant')==='card')coverRequests.push(url.pathname.split('/').at(-1));
     if(route.request().url().includes('broken'))return route.fulfill({status:404,json:{error:'file_not_found'}});
     return route.fulfill({contentType:'image/gif',body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')});
   });
@@ -275,7 +278,11 @@ test('execution cover renders the newest readable photo when the last upload is 
   },today);
   await list.getByRole('tab',{name:'همه',exact:true}).click();
   const cover=list.locator('.today-task-card[data-entity-id="today-task"] .execution-cover');
+  // Covers load only when visible. Earlier rows can fill the desktop viewport.
+  await cover.scrollIntoViewIfNeeded();
+  await expect(cover).toBeInViewport();
   await expect(cover.locator('img.loaded')).toBeVisible();
+  expect(coverRequests).toEqual(expect.arrayContaining(['broken','working']));
   await expect(cover.locator('svg')).toHaveCount(0);
   expect(await cover.locator('img').evaluate(img=>img.naturalWidth)).toBe(1);
   const task=list.locator('.today-task-card[data-entity-id="today-task"]');
