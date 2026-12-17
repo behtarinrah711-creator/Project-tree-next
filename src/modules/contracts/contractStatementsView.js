@@ -155,7 +155,7 @@ function retentionHistory(ledger){
     const label=[names[entry.type]||'سند',entry.sequence && format.format(entry.sequence),formatJalaliDisplay(entry.date)].filter(Boolean).join(' · ');
     const amounts=[];
     if(entry.stage)amounts.push('کارکرد '+money(entry.stage));
-    if(entry.deduction)amounts.push('کسور '+money(entry.deduction));
+    if(entry.deduction)amounts.push((entry.deduction<0?'استرداد مازاد حسن انجام کار ':'کسور ')+money(Math.abs(entry.deduction)));
     if(entry.advanceDeduction)amounts.push('کسر پیش‌پرداخت '+money(entry.advanceDeduction));
     if(entry.onAccountDeduction)amounts.push('کسر علی‌الحساب '+money(entry.onAccountDeduction));
     if(entry.credit)amounts.push('آزادسازی '+money(entry.credit));
@@ -185,9 +185,15 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
     entries=workRows.map(row=>({...record?.workEntries?.find(item=>item.key===row.key),key:row.key}));
   }
   selectAccount();
-  const workEntries=()=>entries.filter(entry=>entry.raw?.trim() || entry.value!=null).map(({key,method,raw,value})=>({
-    key,method,value:raw===undefined?value:/^[\d۰-۹٠-٩,٬.٫]+$/.test(raw.trim())?numericValue(raw):null,
+  const readWorkValue=raw=>{
+    const normalized=String(raw).trim().replace(/[,٬]/g,'');
+    return /^[\d۰-۹٠-٩]+(?:[.٫][\d۰-۹٠-٩]+)?$/.test(normalized)?numericValue(normalized):null;
+  };
+  const workEntries=()=>entries.filter(entry=>entry.raw?.trim() || entry.value!=null || entry.complete).map(({key,method,raw,value,complete})=>({
+    key,method,...(complete?{complete:true}:{}),
+    value:complete && !raw?.trim() && value==null?0:raw===undefined?value:readWorkValue(raw),
   }));
+  const projected=operations=>contractStatementTotals(calculationProject,account,{pending:operations||[]});
   let saving=false;
   let paymentDestination=record?.paymentDestination ?? null;
   let legacyCorrectionAmount=record?.statementAmount ?? record?.stageAmount ?? 0;
@@ -294,11 +300,15 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
           const update=()=>{
             const resolved=resolveStatementWork(workRows,workEntries());
             const gross=correction && !workRows.length?numericValue(legacyCorrectionAmount):(resolved||[]).reduce((sum,row)=>sum+rowAmount(row),0);
-            const result=statementAmounts(totals,account,gross,'interim');
+            const estimate=projected(resolved);
+            const result=statementAmounts(estimate,account,gross,'interim');
             const deduction=deductionAmount();
             const valid=deduction!==null && deduction<=availableAdvance && onAccountDeduction<=availableOnAccount && deduction+onAccountDeduction<=result.netAmount;
             calculation.replaceChildren(table([
-              ['جمع کارکرد عملیات',money(gross)],['حسن انجام کار',money(result.retentionAmount)],
+              ['جمع کارکرد عملیات',money(gross)],
+              ['مبلغ به‌روز پس از تأیید',money(estimate.total)],
+              ...(estimate.estimatedRetention!==null?[['حسن انجام کار به‌روز',money(estimate.estimatedRetention)]]:[]),
+              [result.retentionAmount<0?'استرداد مازاد حسن انجام کار':'کسر حسن انجام کار',money(Math.abs(result.retentionAmount))],
               ...(!addendumId && paidAdvance?[
                 ['پیش‌پرداخت واریزشده',money(paidAdvance)],['مانده قابل کسر',money(availableAdvance)],
               ]:[]),
@@ -323,7 +333,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
               ['خالص قابل پرداخت',valid?money(result.netAmount-deduction-onAccountDeduction):'—'],
             ]));
             if(!valid)calculation.append(element('p','wbs-note','مبلغ کسر باید در محدوده مانده پرداخت قبلی و مبلغ قابل پرداخت باشد.'));
-            if(workEntries().length && !resolved)calculation.append(element('p','wbs-note','کارکرد را در محدوده مانده هر ردیف وارد کنید.'));
+            if(workEntries().length && !resolved)calculation.append(element('p','wbs-note','کارکرد نباید بیشتر از مانده ردیف باشد. برای افزایش، الحاقیه لازم است.'));
           };
           for(const [index,row] of workRows.entries()){
             const entry=entries[index];
@@ -334,15 +344,17 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
             const item=workEntries().find(item=>item.key===row.key);
             const operation=item && resolveStatementWork([row],[item])?.[0];
             const cumulative=operation?.statementProgress.cumulative ?? row.previous;
+            const finished=row.closed || operation?.completed===true;
             card.append(table([
               [row.measured?'مقدار قرارداد':'مبلغ توافقی قرارداد',row.limit===null?'تعیین نشده':display(row.limit)],
               ...(row.measured?[['بهای واحد قرارداد',money(numericValue(row.unitPrice))]]:[]),
               ['کارکرد قبلی',display(row.previous)],
               ['کارکرد تجمیعی با این دوره',display(cumulative)],
-              ['مانده پس از این دوره',row.limit===null?'تعیین نشده':display(Math.max(0,row.limit-cumulative))],
+              [finished?(row.measured?'مقدار نهایی':'مبلغ نهایی'):'مانده پس از این دوره',finished?display(cumulative):row.limit===null?'تعیین نشده':display(Math.max(0,row.limit-cumulative))],
             ]));
-            if(row.limit!==null && row.previous>=row.limit && !item){
-              card.append(element('p','wbs-note','کارکرد این ردیف در دوره‌های قبل تکمیل شده است.'));
+            if(row.closed){
+              card.classList.add('is-closed');
+              card.append(element('p','operation-closed',row.previous?'✓ اتمام عملیات · کارکرد این ردیف در دوره‌های قبل تکمیل شده است.':'✓ منتفی شده'));
               fields.append(card);
               continue;
             }
@@ -355,21 +367,32 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
                 const choice=element('label');
                 const radio=element('input');radio.type='radio';radio.name='statement-method-'+index;
                 radio.checked=entry.method===method;
-                radio.onchange=()=>{entry.method=method;entry.raw='';entry.value=null;refresh();};
+                radio.onchange=()=>{entry.method=method;entry.raw='';entry.value=null;entry.complete=false;refresh();};
                 choice.append(radio,document.createTextNode(label));choices.append(choice);
               }
               card.append(choices);
             }
             const percent=entry.method==='percent';
             ftNumberRow(card,percent?'درصد این دوره از کل ردیف':'کارکرد این دوره',entry.raw??entry.value??'',raw=>{
-              entry.raw=raw;entry.value=null;
+              entry.raw=String(raw??'');entry.value=null;
             },{
               suffix:percent?'٪':row.measured?row.unit:'تومان',
               allowDecimal:row.measured,
               placeholder:percent?'درصد انجام‌شده':row.measured?'مقدار انجام‌شده':'مبلغ کار انجام‌شده',
               onCommit:refresh,
             });
-            card.append(equivalent);fields.append(card);
+            const close=element('label','operation-completion');
+            const check=element('input');
+            check.type='checkbox';
+            check.checked=finished || !!entry.complete;
+            check.disabled=row.limit!==null && cumulative>=row.limit;
+            check.onchange=()=>{entry.complete=check.checked;refresh();};
+            close.append(check,document.createTextNode('اتمام عملیات'));
+            equivalent.prepend(close);
+            card.append(equivalent);
+            if(finished && !check.disabled)card.append(element('p','operation-close-note',
+              cumulative===0?'پس از تأیید، این عملیات با مبلغ صفر بسته می‌شود.':'پس از تأیید، کارکرد تجمیعی مبنای نهایی این ردیف می‌شود.'));
+            fields.append(card);
           }
           if(correction && !workRows.length){
             ftNumberRow(fields,'مبلغ کارکرد این دوره',legacyCorrectionAmount,value=>{legacyCorrectionAmount=value;},
@@ -462,8 +485,8 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       if(type==='interim' && !metadataOnly){
         const resolved=resolveStatementWork(workRows,workEntries());
         const gross=correction && !workRows.length?numericValue(legacyCorrectionAmount):resolved?.reduce((sum,row)=>sum+rowAmount(row),0);
-        if(!Number.isSafeInteger(gross) || gross<=0){return showSaveError('کارکرد عملیات قرارداد را معتبر وارد کنید');}
-        const net=statementAmounts(totals,account,gross,'interim').netAmount;
+        if(!Number.isSafeInteger(gross) || gross<0 || (gross===0 && !resolved)){return showSaveError('کارکرد عملیات قرارداد را معتبر وارد کنید');}
+        const net=statementAmounts(projected(resolved),account,gross,'interim').netAmount;
         const deduction=deductionAmount();
         if(deduction===null || deduction>availableAdvance || !Number.isSafeInteger(onAccountDeduction) || onAccountDeduction<0 || onAccountDeduction>availableOnAccount || deduction+onAccountDeduction>net){
           return showSaveError('مبلغ کسورات را در محدوده مانده و مبلغ قابل پرداخت وارد کنید');
@@ -579,7 +602,7 @@ function statementPreviewContent(project,contract,record,signature=null){
       documentNode.dataset.documentKind='advance';
 
       const detail=table([
-        ['مبلغ کل قرارداد',money(contract.remeasurement || contract.amount==null || contract.amount==='' ? null : Number(contract.amount))],
+        ['مبلغ کل قرارداد',money(contractStatementTotals(project,contract).total)],
         ...(row?[
           ['ردیف پیش‌پرداخت در قرارداد',format.format(row.number)],['شرح پیش‌پرداخت',row.description||'—'],
           ['موعد یا شرط پرداخت',row.dueText||'—'],['مبلغ پیش‌پرداخت طبق قرارداد',money(row.total)],
@@ -607,7 +630,10 @@ function statementPreviewContent(project,contract,record,signature=null){
     const account=record.addendumId
       ? statementAccount(contract,statementAddenda(project,contract).find(item=>item.id===record.addendumId))
       : contract;
-    const basis=record.addendumId && !account.statementAddendumId ? null : contractStatementTotals(project,account).total;
+    // Legacy interim documents predate scope closures. Preserve their original basis.
+    const basis=record.statementBasis!==undefined ? record.statementBasis
+      :record.addendumId && !account.statementAddendumId ? null
+      :contractStatementTotals(record.statementType==='interim'?{...project,contractStatusReports:[]}:project,account).total;
     const progressFormat=new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1});
     const progress=(amount,total=basis)=>total>0 && Number.isFinite(Number(amount)) ? progressFormat.format(Number(amount)/total) : '—';
     const summaryMoney=value=>{
@@ -670,8 +696,8 @@ function statementPreviewContent(project,contract,record,signature=null){
     const priorGross=sum(previousWork,item=>item.approvedAmount??item.stageAmount??item.statementAmount);
     const priorNet=sum(previousWork,item=>item.netAmount??(Number(item.approvedAmount??item.stageAmount??0)-Number(item.retentionAmount||0)));
     const priorPaid=sum(previousWork,item=>item.paidAmount);
-    const retainedBefore=sum(previousWork,item=>Math.max(0,Number(item.retentionAmount||0)));
-    const retainedNow=Math.max(0,Number(record.retentionAmount||0));
+    const retainedBefore=sum(previousWork,item=>Number(item.retentionAmount||0));
+    const retainedNow=Number(record.retentionAmount||0);
     const released=sum(earlier.filter(item=>item.statementType==='retention-release'),item=>item.netAmount??item.statementAmount??-item.retentionAmount);
     const retentionBalance=Math.max(0,retainedBefore+retainedNow-released);
     const retentionValue=element('div');
@@ -712,6 +738,8 @@ function statementPreviewContent(project,contract,record,signature=null){
       : summaryMoney(basis);
     const totals=table([
       [record.addendumId?'مبلغ کل الحاقیه':'مبلغ کل قرارداد',totalAmountLabel],
+      ...(basis!==null && account.amount!=null && account.amount!=='' && Number(account.amount)!==basis
+        ? [[record.addendumId?'مبلغ اولیه الحاقیه':'مبلغ اولیه قرارداد',summaryMoney(Number(account.amount))]]:[]),
       ...(priorGross>0?[['کارکرد تأییدشدهٔ دوره‌های قبل',summaryMoney(priorGross)]]:[]),
       ['کارکرد این دوره',summaryMoney(currentWork)],
       ['کارکرد تجمیعی تا این صورت‌وضعیت',summaryMoney(cumulative)],
@@ -722,7 +750,7 @@ function statementPreviewContent(project,contract,record,signature=null){
       ...(remainingWork!==0?[['ماندهٔ کارکرد قرارداد',summaryMoney(remainingWork)]]:[]),
       ...(priorRemaining>0?[['ماندهٔ پرداخت دوره‌های قبل',summaryMoney(priorRemaining)]]:[]),
       ...(progressStatement?[['حسن انجام کار قرارداد',progressFormat.format(contractStatementTotals(project,account).rate/100)],
-        ['کسر حسن انجام کار این دوره',summaryMoney(retainedNow)]]:[]),
+        [retainedNow<0?'استرداد مازاد حسن انجام کار':'کسر حسن انجام کار این دوره',summaryMoney(Math.abs(retainedNow))]]:[]),
       ...(Number(record.advanceDeduction)?[['کسر پیش‌پرداخت این دوره',summaryMoney(record.advanceDeduction)]]:[]),
       ...(Number(record.onAccountDeduction)?[['کسر علی‌الحساب این دوره',summaryMoney(record.onAccountDeduction)]]:[]),
       ...(currentPaid>0?[
@@ -745,7 +773,7 @@ function statementPreviewContent(project,contract,record,signature=null){
       const template=element('template');
       template.innerHTML=quantityTable(record.operations.map(row=>{
         const source=row.sourceSequence?'موقت '+format.format(row.sourceSequence):formatJalaliDisplay(row.sourceDate);
-        return {...row,description:[source,row.description].filter(Boolean).join(' · ')};
+        return {...row,description:[source,row.description,row.completed?(row.statementProgress?.cumulative?'اتمام عملیات':'منتفی شده'):''].filter(Boolean).join(' · ')};
       }),true);
       if(progressStatement){
         const operations=template.content.querySelector('table');
@@ -890,7 +918,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
   const paid=Number(record.paidAmount||0);
   const remaining=Math.max(0,Number(record.netAmount)-paid);
   const overpayment=Math.max(0,paid-Number(record.netAmount));
-  const paymentStatus=paid===0?'پرداخت‌نشده':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
+  const paymentStatus=paid===0 && record.netAmount===0?'بدون مبلغ قابل پرداخت':paid===0?'پرداخت‌نشده':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
   let pending=false;
   const run=async(action,options={})=>{
     if(pending)return false;
