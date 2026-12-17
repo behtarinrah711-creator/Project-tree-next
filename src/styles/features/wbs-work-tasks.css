@@ -404,3 +404,10 @@
 .wbs-work-profile .task-panel-fields .wbs-contract-approver{padding:0 6px;margin-bottom:2px;}
 .wbs-work-profile .task-panel-fields .wbs-contract-approver > button{min-width:26px;min-height:26px;font-size:17px;padding:0;}
 .wbs-work-profile .task-panel-fields .wbs-field-label{font-size:11px;}
+
+.planning-task-accordion.wbs-compact-task-form > .wbs-task-delete {font-size:calc(1em - 2px)}
+.planning-task-accordion .task-info > summary span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.planning-task-accordion :is(.task-type-panel,.task-schedule-panel,.task-roles-panel)[open] > summary span:last-child {visibility:hidden}
+.planning-task-accordion .task-info > summary {cursor:pointer}
+.planning-task-accordion .task-info > summary:not(:has(span)) {grid-template-columns:1fr 12px}
+.planning-task-accordion .task-info > p {margin:4px 8px}
