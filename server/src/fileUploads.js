@@ -204,7 +204,10 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
         if(purchaseQuote && !attachedQuote && String(metadata.uploadedBy)!==String(accountId)){sendJson(response,403,{error:'forbidden_project_files'});return true;}
         if(invoice && !invoiceAttached && String(metadata.uploadedBy)!==String(accountId)){sendJson(response,403,{error:'forbidden_project_files'});return true;}
         const thumbnail=url.searchParams.get('variant')==='thumbnail' && metadata.hasThumbnail;
-        const bytes=await storage.read(prefix+id,thumbnail);
+        const card=category==='reports' && url.searchParams.get('variant')==='card' && metadata.mime==='image/jpeg';
+        const generate=async()=>sharp(await storage.read(prefix+id))
+          .resize(400,400,{fit:'cover',position:'centre'}).jpeg({quality:86,mozjpeg:true}).toBuffer();
+        const bytes=card ? await (storage.card?storage.card(prefix+id,generate):generate()) : await storage.read(prefix+id,thumbnail);
         response.writeHead(200,{'content-type':thumbnail?'image/jpeg':metadata.mime,'content-length':bytes.length,
           'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",
           'content-disposition':`attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(metadata.name)}`});
