@@ -4,7 +4,7 @@ import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
 import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {retentionLedger,availableContractAdvance,contractStatementTotals,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
+import {retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
 import {saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
@@ -194,10 +194,6 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         if(statementParent.accountingStatus!=='accepted' && statementParent.approvalHistory?.some(event=>event.action==='edit_contract')){
           sendJson(response,409,{message:'قرارداد ویرایش شده است؛ ابتدا تأیید مالی قرارداد را تکمیل کنید'});return true;
         }
-        const original=contractStatementTotals(row.payload,statementParent);
-        if(contract.addendumId && (original.payable!==0 || original.remaining>0)){
-          sendJson(response,409,{message:'ابتدا کارکرد و پرداخت قرارداد اصلی را تکمیل کنید'});return true;
-        }
         const receipts=[];
         if(body.receipts!==undefined){
           if(contract.statementType!=='advance' || !Array.isArray(body.receipts) || body.receipts.length>10){
@@ -288,6 +284,16 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=transitionContractHandoff(source,body.action,actor,{files,reason:body.reason,allowFinanceReviewerReturn:body.action==='revoke_finance',projectName:row.payload.name||row.payload.title||'',activityName:activity?.name||activity?.title||''});
       }
       if(!transition.ok){sendJson(response,400,{message:transition.message});return true;}
+      if(contract?.accountingStatus==='accepted' && transition.contract.accountingStatus!=='accepted'){
+        const dependent=statement
+          ? contract.statementType!=='advance' && hasDependentStatement(row.payload,contract)
+          : (row.payload.contractStatusReports||[]).some(item=>!item.trashed &&
+            (addendum?item.addendumId===contract.id:item.contractId===contract.id) &&
+            (item.accountingStatus==='accepted' || item.accountingStatus==='sent'));
+        if(dependent){
+          sendJson(response,409,{message:'ابتدا سند وابسته را تعیین تکلیف کنید'});return true;
+        }
+      }
       if(statement && contract?.statementType==='retention-release' &&
         ['send_finance','approve_finance','record_payment'].includes(body.action)){
         const account={...statementParent,statementAddendumId:contract.addendumId||null};

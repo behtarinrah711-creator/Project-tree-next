@@ -723,3 +723,39 @@ test('workspace saves cannot manufacture purchase quote approval or bypass the o
   assert.throws(()=>preservePurchaseQuoteApprovals(current,withTask({...forged,purchaseOrder})),{statusCode:409});
   assert.doesNotThrow(()=>preservePurchaseQuoteApprovals(current,withTask({...task,purchaseOrder,hasPreInvoice:false})));
 });
+
+test('finance acceptance unlocks new work before payment and protects dependent approvals',async()=>{
+  const f=fixture();
+  const paymentDestination=addStatementDestination(f);
+  Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+  f.payload.contractAddenda=[{id:'a',parentContractId:'c',amount:20,accountingStatus:'accepted'}];
+  const act=async(n,action,options={})=>{
+    const id='statement-00000000-0000-4000-8000-00000000000'+n;
+    const record=f.payload.contractStatusReports?.find(item=>item.id===id);
+    f.setPermissions({modules:{contracts:'create','accounting-contracts':'create'}});
+    return f.call({action,version:record?.handoffVersion||0,updatedAt:record?.updatedAt||0,...options},
+      '/api/v1/projects/p/statements/'+id+'/handoff');
+  };
+  const create={contractId:'c',statementType:'interim',date:'1405/08/26',amount:30,paymentDestination};
+  const approve=async n=>{
+    assert.equal((await act(n,'send_finance')).status,200);
+    assert.equal((await act(n,'approve_finance')).status,200);
+  };
+  assert.equal((await act(1,'save_statement',create)).status,200);
+  assert.equal((await act(2,'save_statement',create)).status,400);
+  await approve(1);
+  const second=await act(2,'save_statement',{...create,amount:20});
+  assert.equal(second.result.contract.netAmount,20);
+  assert.equal(second.result.contract.cumulativeAmount,50);
+  assert.equal((await act(1,'revoke_finance',{reason:'اصلاح'})).status,409);
+  await approve(2);
+  assert.equal((await act(3,'save_statement',{...create,amount:20,addendumId:'a'})).status,200);
+  await approve(3);
+  assert.equal((await act(3,'record_payment',{amount:20})).status,200);
+  assert.equal((await act(1,'record_payment',{amount:10})).status,200);
+  const {contractStatementTotals,statementDue}=await import('../../src/domain/contractStatements.js');
+  const totals=contractStatementTotals(f.payload,f.payload.contracts[0],{combined:true});
+  assert.equal(totals.remaining,50);
+  assert.equal(totals.payable,40);
+  assert.deepEqual(f.payload.contractStatusReports.map(statementDue),[20,20,0]);
+});

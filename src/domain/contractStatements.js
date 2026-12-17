@@ -22,6 +22,19 @@ export function statementAccount(contract,addendum){
 export const accountStatements=(project,contract)=>statementsFor(project,contract.id)
   .filter(record=>(record.addendumId||null)===(contract.statementAddendumId||null));
 
+export function hasDependentStatement(project,record){
+  return statementsFor(project,record.contractId).some(item=>
+    item.id!==record.id && item.statementType && item.statementType!=='advance' &&
+    (item.addendumId||null)===(record.addendumId||null) &&
+    item.status!=='draft' && item.approvalStatus!=='rejected' && item.accountingStatus!=='rejected' &&
+    (Number(item.sequence)>Number(record.sequence) || (!item.sequence && item.createdAt>record.createdAt)));
+}
+
+export function statementDue(record){
+  const net=record.netAmount??(amount(record.approvedAmount??record.stageAmount)-amount(record.retentionAmount));
+  return Math.max(0,amount(net)-amount(record.paidAmount));
+}
+
 export function contractAdvanceRows(project,contract,excludeId){
   const requests=statementsFor(project,contract.id).filter(record=>record.statementType==='advance' && !isOnAccountPayment(record) && record.id!==excludeId);
   const reserved=record=>record.status!=='draft' && record.approvalStatus!=='rejected' &&
