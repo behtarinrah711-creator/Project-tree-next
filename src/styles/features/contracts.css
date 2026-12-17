@@ -2204,3 +2204,33 @@ textarea.contract-project-item-input{
 .statement-payment-account-card .contract-financial-table{margin:0;width:100%;table-layout:auto}
 .statement-payment-account-card td{overflow-wrap:anywhere}
 .statement-payment-account-remove{display:block;margin-inline-start:auto;border:0;background:transparent;color:var(--danger);min-width:44px;min-height:44px;font-size:24px;cursor:pointer}
+
+/* Operation editors only. Keep the document and printed tables at their own scale. */
+.contract-form-body .contract-operations-compact {padding-top:4px}
+.contract-form-body .contract-operations-compact .contract-quantity-row.form-template,
+.contract-statement-form .contract-form-body .contract-statement-operation.form-template {
+  margin:0 0 7px!important;border-radius:7px;font-size:12px;line-height:1.55
+}
+.contract-operations-compact .contract-quantity-heading {padding:4px 9px;font-size:13px}
+.contract-operations-compact .contract-quantity-description {padding:4px 9px}
+.contract-operations-compact .contract-quantity-description>span {margin-bottom:2px;font-size:12px}
+.contract-operations-compact .contract-growing-text::after,
+.contract-operations-compact .contract-growing-text textarea {
+  min-height:30px!important;padding:4px 7px!important;font-size:13px!important;line-height:1.55!important
+}
+.contract-form-body :is(.contract-operations-compact .contract-quantity-row,.contract-statement-operation.form-template) > .ft-row {
+  min-height:30px!important;padding-block:3px!important;margin:0 9px!important;width:calc(100% - 18px)!important;
+  font-size:12px!important;line-height:1.5;gap:6px;flex-wrap:wrap
+}
+.contract-form-body :is(.contract-operations-compact,.contract-statement-operation) :is(.ft-label,.ft-value,.ft-input,.contract-operation-method label) {
+  font-size:12px!important;line-height:1.55!important;min-height:0!important;padding-block:1px!important
+}
+.contract-operations-compact .contract-quantity-add {min-height:32px;padding:4px 8px;font-size:13px}
+.contract-statement-form .contract-statement-operation-title {margin:0;padding:5px 8px;background:#f3f4f6}
+.contract-statement-form .contract-statement-operation .contract-financial-table {margin:0;font-size:12px}
+.contract-statement-form .contract-statement-operation .contract-financial-table :is(th,td) {padding:2px 8px;line-height:1.55}
+.contract-statement-operation .contract-statement-operation-result {display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:2px 8px;font-size:12px}
+.operation-completion {display:flex;align-items:center;gap:5px;min-height:30px;margin-inline-end:auto;cursor:pointer}
+.operation-completion input {accent-color:#147447;width:16px;height:16px}
+.contract-statement-operation.is-closed {background:#f4f5f6;color:#62676c}
+.operation-closed,.operation-close-note {margin:0;padding:3px 8px;font-size:12px;color:#18653e}
