@@ -278,4 +278,12 @@ test('execution cover renders the newest readable photo when the last upload is 
   await expect(cover.locator('img.loaded')).toBeVisible();
   await expect(cover.locator('svg')).toHaveCount(0);
   expect(await cover.locator('img').evaluate(img=>img.naturalWidth)).toBe(1);
+  const sheet=await openTaskDetails(page,list.locator('.today-task-card[data-entity-id="today-task"]'));
+  const report=sheet.locator('.today-detail > .today-detail-report:first-child');
+  await expect(report.locator('.today-detail-thumbs + .today-detail-copy')).toHaveText('گزارش تصویری');
+  await expect(report.locator('.today-photo-slide')).toHaveCount(2);
+  await report.locator('.today-detail-thumb').first().click();
+  const viewer=page.locator('dialog.saosa-file-viewer[open]');
+  await expect(viewer.getByRole('button',{name:'دانلود'})).toBeEnabled();
+  await expect(viewer.getByRole('button',{name:'اشتراک‌گذاری'})).toBeEnabled();
 });
