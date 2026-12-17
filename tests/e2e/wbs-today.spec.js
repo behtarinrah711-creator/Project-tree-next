@@ -278,7 +278,14 @@ test('execution cover renders the newest readable photo when the last upload is 
   await expect(cover.locator('img.loaded')).toBeVisible();
   await expect(cover.locator('svg')).toHaveCount(0);
   expect(await cover.locator('img').evaluate(img=>img.naturalWidth)).toBe(1);
-  const sheet=await openTaskDetails(page,list.locator('.today-task-card[data-entity-id="today-task"]'));
+  const task=list.locator('.today-task-card[data-entity-id="today-task"]');
+  await expect(task.locator('.execution-report-date')).toHaveText(/^[۰-۹]+ .+/);
+  await expect(task.locator('.execution-percent > span').first()).toHaveText('٪');
+  await cover.click();
+  const sheet=page.locator('#wbsSheetOverlay');
+  await expect(sheet).toHaveAttribute('aria-label','قالب‌بندی');
+  await expect(sheet.locator('.sheet-caption')).toHaveText('قالب‌بندیسازه · فونداسیون');
+  await expect(sheet.locator('.sheet-caption .today-detail-path')).toHaveText('سازه · فونداسیون');
   const report=sheet.locator('.today-detail > .today-detail-report:first-child');
   await expect(report.locator('.today-detail-thumbs + .today-detail-copy')).toHaveText('گزارش تصویری');
   await expect(report.locator('.today-photo-slide')).toHaveCount(2);
