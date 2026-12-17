@@ -109,8 +109,6 @@ const contractToolbarIcons={receipt:'<svg viewBox="0 0 24 24" fill="none" stroke
 export function setContractSheetIdentity(sheet,project,contract){
   const {title,number}=contractRowData(project.id,contract);
   appendSheetPath(sheet,title+' · '+number);
-  const line=sheet.querySelector('.sheet-caption > .wbs-sheet-path');
-  line.style.pointerEvents='auto';
 }
 
 export function renderContractCardHeading(project, contract, menu, {titlePrefix="",showPath=true,onPreview,onDocumentPreview,onSummary,onHistory,progress}={}){
@@ -130,8 +128,9 @@ export function renderContractCardHeading(project, contract, menu, {titlePrefix=
     const summary=document.createElement('summary');
     const count=contract.wbsLinks?.length || 1;
     summary.textContent=count.toLocaleString('fa-IR')+' کار مرتبط';
-    summary.style.cursor='pointer';
-    pathRow.append(summary,document.createTextNode(path));
+    const value=document.createElement('span');
+    value.textContent=path;
+    pathRow.append(summary,value);
     pathRow.onclick=event=>event.stopPropagation();
   }
   const actions=document.createElement('div'); actions.className='contract-actions';

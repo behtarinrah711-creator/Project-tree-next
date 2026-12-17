@@ -201,8 +201,6 @@ function openAddendumForm(project,parent,record,onChanged){
   sheet.classList.add('contract-addendum-form');
   setContractSheetIdentity(sheet,project,parent);
   const menu=contractActionsMenu({onExport:trigger=>openContractExport(project,parent,{trigger})});
-  menu.style.gridArea='1 / 3';
-  menu.style.justifySelf='end';
   sheet.querySelector('.sheet-head').append(menu);
 }
 
