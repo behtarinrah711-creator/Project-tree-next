@@ -1,3 +1,4 @@
+import {hasReportPhoto} from '../../src/domain/reportPhotoSources.js';
 import {executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import { isWork } from '../../src/domain/wbs/normalize.js';
@@ -149,8 +150,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const scope=!standalone && work?.type==='خرید'?'execution:shopping':'execution:today';
     const canUploadReport=work && !work.completed && !['approved','pending_approval'].includes(work.completionState)
       && canAccessFiles(row,accountId,true,scope) && isReportAssignee(row,work);
-    const attachedReportPhoto=work && !write && (work.executionReports||[]).some(report=>
-      report && !report.trashed && (report.photos||[]).some(photo=>String(photo?.id)===id));
+    const attachedReportPhoto=work && !write && hasReportPhoto(work,id);
     const canReadReport=attachedReportPhoto && (canAccessFiles(row,accountId,false,scope)
       || (scope==='execution:today' && canAccessFiles(row,accountId,false,'reports:reports')));
     const receipt=category==='advance-receipts';
