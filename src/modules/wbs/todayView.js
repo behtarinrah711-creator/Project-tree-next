@@ -835,8 +835,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     remaining==='امروز'?'موعد امروز':overdue?remaining+' است':remaining.replace('باقی‌مانده','مانده')||'بی‌زمان'));
   const excerpt=make('div','execution-excerpt');
   const excerptLine=make('span','');
-  if(day)excerptLine.append(make('time','execution-report-date',formatScheduleEndpoint(day)),' ');
-  excerptLine.append(latest?description||'گزارش ثبت شده':'هنوز گزارشی ثبت نشده است');
+  if(day)excerptLine.append(make('time','execution-report-date',formatScheduleEndpoint(day)));
+  excerptLine.append(make('span','',latest?' '+(description||'گزارش ثبت شده'):'هنوز گزارشی ثبت نشده است'));
   excerpt.append(excerptLine);
   summary.append(heading,info,excerpt);
   const main=make('div','execution-card-main');
