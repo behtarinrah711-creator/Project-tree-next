@@ -1,3 +1,4 @@
+import {purchaseParties,purchaseReviews,reasonsForPurchase} from './purchaseHold.js';
 import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
 import { baselineRange } from './baseline.js';
@@ -53,7 +54,9 @@ function mutate(projectId, ref, updater, { completion, updateProject } = {}){
 
 function recordStopRevision(project,ref,before,after,entry,at,actor){
   if(ref.kind==='standalone' || !project || !entry.multiday)return entry;
-  const beforeProject=projectWithInterruptionEntity(project,ref,before);
+  const comparison=entry.purchaseHold && entry.resumedOn
+    ? {...before,executionHistory:(before.executionHistory||[]).filter(row=>row.id!==entry.id)} : before;
+  const beforeProject=projectWithInterruptionEntity(project,ref,comparison);
   const afterProject=projectWithInterruptionEntity(project,ref,after);
   const snapshot=interruptionImpact(beforeProject,afterProject,ref.id);
   const ids=new Set([String(ref.id),...snapshot.affectedRows.map(row=>row.id)]);
@@ -66,7 +69,7 @@ function recordStopRevision(project,ref,before,after,entry,at,actor){
   const available=previous ? previous.after : Math.max(0,previousAccount?.before??snapshot.float??0);
   const beforeEnd=jalaliDayNumber(snapshot.before?.scheduleEnd),afterEnd=jalaliDayNumber(snapshot.after?.scheduleEnd);
   const shift=beforeEnd!==null && afterEnd!==null?afterEnd-beforeEnd:0;
-  const attributableDelay=Math.max(0,(previousAccount?.delay||0)+shift);
+  const attributableDelay=Math.max(0,(comparison===before ? previousAccount?.delay||0 : 0)+shift);
   const used=entry.floatPolicy==='protect'?0:Math.min(available,attributableDelay);
   const scheduleImpact={...snapshot,at,actor,baselineNumber:entry.baselineNumber,
     floatAccount:{at,before:available,used,after:available-used,delay:attributableDelay}};
@@ -106,7 +109,11 @@ export const todayApi = {
   saveInterruption(projectId,ref,draft,actor,clock=Date.now){
     const entity=todayRepository.get(projectId,ref);
     const by=actorValue(actor);
-    if(!entity || entity.trashed || !by.contactId || String(entity.assigneeContactId)!==by.contactId)return {ok:false,code:'forbidden'};
+    const buying=entity?.type==='خرید';
+    const reviewHold=buying && draft.eligibility && !draft.resume && !draft.review;
+    if(buying && (!canWriteProjectModule(projectId,'execution:shopping') || draft.type==='planned_pause' ||
+      (reviewHold && !canManageExecutionReports(projectId,'execution:shopping'))))return {ok:false,code:'forbidden'};
+    if(!entity || entity.trashed || (!reviewHold && (!by.contactId || String(entity.assigneeContactId)!==by.contactId)))return {ok:false,code:'forbidden'};
     if(!draft.review && !draft.eligibility && (entity.completed || ['approved','pending_approval'].includes(entity.completionState)))return {ok:false,code:'locked'};
     const at=clock(), day=tehranTodayJalali(new Date(at));
     const project=projectRepository.find(projectId);
@@ -121,6 +128,11 @@ export const todayApi = {
     const entries=entity.executionHistory||[];
     const previous=entries.find(entry=>entry?.id && entry.id===draft.id && ['planned_pause','execution_obstacle'].includes(entry.type));
     const date=value=>typeof value==='string' && /^\d{4}\/\d{2}\/\d{2}$/.test(value);
+    if(reviewHold){
+      if(!previous?.purchaseHold || !Object.hasOwn(purchaseReviews,draft.eligibility))return {ok:false,code:'invalid_interruption'};
+      return mutate(projectId,ref,current=>({...current,updatedAt:at,executionHistory:current.executionHistory.map(entry=>
+        entry.id===previous.id?{...entry,eligibility:draft.eligibility,eligibilityBy:by,eligibilityAt:at}:entry)}));
+    }
     if(draft.resume){
       if(!previous || previous.resumedOn || previous.day>day)return {ok:false,code:'invalid_interruption'};
       if(previous.type==='planned_pause' && previous.resumePredecessorId){
@@ -214,7 +226,13 @@ export const todayApi = {
     const reason=String(draft.reason||'').trim(),description=String(draft.description||'').trim();
     const contact=(projectRepository.find(projectId)?.contacts||[]).find(person=>person && !person.trashed && String(person.id)===draft.contactId);
     if(!reason)return {ok:false,code:'reason_required'};
-    if(!description)return {ok:false,code:'description_required'};
+    if(buying){
+      if(draft.id || planned || !draft.isDailyReport || !draft.multiday || resumeOn || !validExecutionDay(start) || start>day ||
+        (draft.expectedOn && (!validExecutionDay(draft.expectedOn) || draft.expectedOn<start)) ||
+        !purchaseParties.includes(draft.party) || !reasonsForPurchase(project.settings).includes(reason))
+        return {ok:false,code:'invalid_interruption'};
+      if(entries.some(entry=>entry.purchaseHold && (!entry.resumedOn || entry.resumedOn>start)))return {ok:false,code:'interruption_exists'};
+    }else if(!description)return {ok:false,code:'description_required'};
     if((planned && !date(resumeOn)) || (resumeOn && (!date(resumeOn)||resumeOn<start||planned && resumeOn===start)))
       return {ok:false,code:'invalid_resume'};
     if(draft.durationHours!=null && !(Number.isFinite(draft.durationHours)&&draft.durationHours>0&&draft.durationHours<=24))
@@ -223,7 +241,7 @@ export const todayApi = {
     const contacts=(projectRepository.find(projectId)?.contacts||[]).filter(person=>person && !person.trashed);
     const contactIds=[...new Set(draft.contactIds||[])];
     if(draft.isDailyReport && contactIds.some(id=>!contacts.some(person=>String(person.id)===id)))return {ok:false,code:'contact_required'};
-    if(draft.isDailyReport && !(previous?.reason===reason && previous.reasonId===draft.reasonId) && (!Object.hasOwn(INACTIVE_REASONS,draft.reasonId) || INACTIVE_REASONS[draft.reasonId]!==reason))
+    if(!buying && draft.isDailyReport && !(previous?.reason===reason && previous.reasonId===draft.reasonId) && (!Object.hasOwn(INACTIVE_REASONS,draft.reasonId) || INACTIVE_REASONS[draft.reasonId]!==reason))
       return {ok:false,code:'reason_required'};
     const existingReport=interruptionReportOf(entity,start);
     if(!previous && draft.isDailyReport && (!planned || !range) && (executionInterruption(entity,day) || (existingReport && !existingReport.resumedOn)
@@ -236,7 +254,8 @@ export const todayApi = {
     const policyKey=planned?'planned_pause':'execution_obstacle';
     const floatPolicy=['consume','protect'].includes(draft.floatPolicy)?draft.floatPolicy:
       previous?.floatPolicy || (project?.settings?.delayFloatPolicy?.[policyKey]==='protect'?'protect':'consume');
-    const details={day:start,reason,description,resumeOn,floatPolicy,baselineNumber:previous?.baselineNumber??version,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays,resumeDurationOverride:draft.resumeDurationOverride!==false}:{}),multiday:!!draft.multiday,
+    const details={day:start,reason,description,resumeOn,floatPolicy,
+      ...(buying?{purchaseHold:true,party:draft.party,expectedOn:draft.expectedOn||'',eligibility:'pending'}:{}),baselineNumber:previous?.baselineNumber??version,...(planned?{resumePredecessorId,resumeMode,resumeLagDays,resumeRelationType,resumeDurationDays,resumeDurationOverride:draft.resumeDurationOverride!==false}:{}),multiday:!!draft.multiday,
       ...(draft.isDailyReport?{isDailyReport:true,reasonId:draft.reasonId,attributedContacts}:{}),
       role:planned?'':draft.role,contactId:planned?'':String(contact?.id||''),
       contactName:planned?'':String(contact?.name||contact?.title||''),

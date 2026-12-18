@@ -58,3 +58,16 @@ for(const field of ['tasks','standaloneWorks']){
     }
   });
 }
+
+test('only shopping management can classify a hold without changing its facts',()=>{
+  const event={id:'x',purchaseHold:true,type:'execution_obstacle',eligibility:'pending',day:'1404/01/01',
+    reason:'عدم تأمین وجه',description:'',party:'کارفرما',role:'unknown',at:10,isDailyReport:true,multiday:true,attributedContacts:[]};
+  const held={...original,executionHistory:[event]};
+  const changed={...event,eligibility:'eligible',eligibilityAt:20,eligibilityBy:{id:'manager'}};
+  const denied=(role,level,update)=>hasDeniedExecutionChanges({tasks:[held]},
+    {tasks:[{...held,executionHistory:[update]}]},{modules:{[scope]:level,'execution:today':'full'}},null,'manager',new Set(['person']),role);
+  assert.equal(denied('admin','full',changed),false);
+  assert.equal(denied('admin','view',changed),true);
+  assert.equal(denied('member','full',changed),true);
+  assert.equal(denied('admin','full',{...changed,reason:'تغییر'}),true);
+});

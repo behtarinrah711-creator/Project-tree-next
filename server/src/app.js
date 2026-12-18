@@ -1,3 +1,4 @@
+import {purchaseParties,purchaseReviews,reasonsForPurchase} from '../../src/domain/wbs/purchaseHold.js';
 import {flattenProjectTasks,validTaskLinks,contractLinks,canEditTaskLinks,taskEstimateChanged} from '../../src/domain/wbs/taskLinks.js';
 import {policyOf,purchaseIssue,validRules} from '../../src/domain/wbs/purchasePolicy.js';
 import {purchaseOrderApprovalRequired,validatePurchaseOrder} from '../../src/domain/wbs/purchaseOrder.js';
@@ -439,8 +440,15 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       const at=new Date(entry.at);
       const managerStatus=previous && manageDaily && entry.type==='daily_status' &&
         (!prior.has(entry.id) || prior.get(entry.id).type==='daily_status');
+      const oldHold=prior.get(entry.id);
+      if(item.type==='خرید' && oldHold?.purchaseHold && entry.eligibility!==oldHold.eligibility){
+        if(!manageShopping || !canWriteExecutionItem(permissions,item) || previous?.type!=='خرید' ||
+          !Object.hasOwn(purchaseReviews,entry.eligibility) || !Number.isFinite(entry.eligibilityAt))return true;
+        const {eligibility,eligibilityBy,eligibilityAt}=entry;
+        return !isDeepStrictEqual(entry,{...oldHold,eligibility,eligibilityBy,eligibilityAt});
+      }
       if(item.type==='خرید' && (previous?.type!=='خرید' || !entry.isDailyReport ||
-        !['planned_pause','execution_obstacle'].includes(entry.type) || previous.completed ||
+        (entry.type!=='execution_obstacle' && oldHold?.type!=='planned_pause') || previous.completed ||
         ['approved','pending_approval'].includes(previous.completionState)))return true;
       if((!managerStatus && !executionFollowUpIds(previous).some(id=>contactIds.has(id)))
         || !Number.isFinite(at.getTime()) || !canWriteExecutionItem(permissions,item))return true;
@@ -448,7 +456,18 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
         const date=validExecutionDay;
         const original=prior.get(entry.id);
         if(original && (original.type!==entry.type || original.day!==entry.day))return true;
-        if(!date(entry.day)||typeof entry.reason!=='string'||!entry.reason.trim()||typeof entry.description!=='string'||!entry.description.trim())return true;
+        const buying=item.type==='خرید' && entry.purchaseHold===true;
+        if(original?.purchaseHold && !buying)return true;
+        if(buying){
+          if(entry.type!=='execution_obstacle' || entry.resumeOn || entry.day>tehranTodayJalali() ||
+            !purchaseParties.includes(entry.party) || (entry.expectedOn && (!date(entry.expectedOn)||entry.expectedOn<entry.day)))return true;
+          if(!original){
+            if(entry.eligibility!=='pending' || entry.eligibilityBy || entry.eligibilityAt ||
+              !reasonsForPurchase(current.settings).includes(entry.reason))return true;
+          }else if(!original.purchaseHold || original.reason!==entry.reason || original.party!==entry.party ||
+            !isDeepStrictEqual(original.eligibilityBy,entry.eligibilityBy) || original.eligibilityAt!==entry.eligibilityAt)return true;
+        }
+        if(!date(entry.day)||typeof entry.reason!=='string'||!entry.reason.trim()||typeof entry.description!=='string'||(!buying && !entry.description.trim()))return true;
         if(entry.resumedOn && (!date(entry.resumedOn)||entry.resumedOn<entry.day))return true;
         if(entry.type==='planned_pause' && (!date(entry.resumeOn)||entry.resumeOn<=entry.day))return true;
         if(entry.type==='execution_obstacle' && !['unknown','external'].includes(entry.role)
@@ -456,7 +475,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
         if(entry.isDailyReport!=null && entry.isDailyReport!==true)return true;
         if(original?.isDailyReport && !entry.isDailyReport)return true;
         if(entry.isDailyReport){
-          if(!entry.multiday || !Object.hasOwn(INACTIVE_REASONS,entry.reasonId) || INACTIVE_REASONS[entry.reasonId]!==entry.reason
+          if(!entry.multiday || (!buying && (!Object.hasOwn(INACTIVE_REASONS,entry.reasonId) || INACTIVE_REASONS[entry.reasonId]!==entry.reason))
             || !Array.isArray(entry.attributedContacts) || (entry.type==='planned_pause' && entry.attributedContacts.length))return true;
           const priorParties=new Set((original?.attributedContacts||[]).map(person=>person.id));
           const ids=new Set();

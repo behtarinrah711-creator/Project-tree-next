@@ -1,4 +1,4 @@
-import {openExecutionInterruption} from './executionInterruption.js';
+import {openPurchaseStop,showPurchaseStops,holdDuration} from './purchaseStopSheet.js';
 import {itemTable,purchaseLines,purchaseNotes,exportPurchases} from './purchaseList.js';
 import {purchaseSteps} from '../../domain/wbs/purchaseSteps.js';
 import {needsQuoteReview,policyOf} from '../../domain/wbs/purchasePolicy.js';
@@ -148,7 +148,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const overview=`
     <strong>${esc(title)}</strong>
     <small>${esc(item.path.join(' ← '))}</small>
-    <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${stop?esc((stop.type==='planned_pause'?'در انتظار':'متوقف')+' · '+stop.reason):label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
+    <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${stop?esc('متوقف · '+stop.reason+' · '+holdDuration(stop)):label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
     <span class="purchase-line"><span>${assignee?'مسئول پیگیری: '+esc(contactName(assignee)):'بدون مسئول پیگیری'}</span>
       <span>${entity.purchaseRecord?.total?'فاکتور: '+formatMoney(entity.purchaseRecord.total):entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
   card.innerHTML=approval?'<div class="purchase-summary">'+overview+'</div>':
@@ -234,13 +234,13 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   if(!stop && (assigned && !entity.completed || manager && !pending))actions.prepend(complete);
   if(!pending && assigned && currentActor.contactId && String(entity.assigneeContactId)===String(currentActor.contactId)){
     if(stop){
-      link(actions,'مشاهده توقف',()=>openExecutionInterruption(project,item,currentActor,onChanged,null,{editing:stop}));
+      link(actions,'مشاهده توقف',()=>openDetail('holds'));
       link(actions,'ازسرگیری خرید',()=>{
         const result=todayApi.saveInterruption(project.id,refOf(item),{id:stop.id,resume:true},currentActor);
         if(!result.ok)return window.KarhaUI?.showToast?.(result.resumeOn?'تاریخ مجاز ازسرگیری '+formatDate(result.resumeOn):'شرایط شروع مجدد را بررسی کنید');
         activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();
       });
-    }else link(actions,'ثبت توقف',()=>openExecutionInterruption(project,item,currentActor,onChanged));
+    }else link(actions,'ثبت توقف',()=>openPurchaseStop(project,item,currentActor,onChanged));
   }
   actions.classList.add('buy-links');
   operations.append(actions);
@@ -267,6 +267,8 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
         }
         if(stop)appendText(timeline,[stop.reason,stop.description,formatDate(stop.day)].filter(Boolean).join(' · '));
         else if(pending || entity.completed)timeline.append(label);
+        const holds=(entity.executionHistory||[]).filter(entry=>entry.type==='execution_obstacle').reverse();
+        if(holds.length)showPurchaseStops(block(root,'توقف‌های خرید',section==='holds'||!!stop),holds,project,item,currentActor,manager,onChanged);
         const docs=block(root,'اسناد خرید');
         appendPurchaseDocuments(docs,documentRef,project,entity);
         if(!docs.querySelector('details'))docs.append('سندی ثبت نشده است.');
@@ -281,7 +283,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       }
     });
     overlay.classList.add('today-detail-overlay','buy-overlay');
-    if(section)overlay.querySelector(section==='reports'?'.today-comments':'.today-history')?.scrollIntoView?.({block:'center'});
+    if(section && section!=='holds')overlay.querySelector(section==='reports'?'.today-comments':'.today-history')?.scrollIntoView?.({block:'center'});
   };
   let editItems;
   const menu=block(card,'•••');
