@@ -3,6 +3,7 @@ import { fieldRow } from './wbsSheet.js';
 
 export function purchaseItemsField(documentRef, items, {readOnly, numericButton}){
   const element=documentRef.createElement('section');
+  element.className='buy-editor';
   const heading=documentRef.createElement('h3');
   heading.className='wbs-task-form-section';
   heading.textContent='اقلام خرید';
@@ -38,6 +39,7 @@ export function purchaseItemsField(documentRef, items, {readOnly, numericButton}
     quantity.setAttribute('aria-label','مقدار موردنیاز');
     row.append(fieldRow('مقدار موردنیاز',quantity));
     const entry={id:item.id || uid(),row,title,name,specification,unit,quantity};
+    row.dataset.lineId=entry.id;
     rows.push(entry);
     if(!readOnly){
       const remove=documentRef.createElement('button');

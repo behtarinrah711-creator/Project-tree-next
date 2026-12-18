@@ -9,7 +9,7 @@ import {canDeletePlanning,canWritePlanning,planningAccessLevel} from '../roleMan
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {openStageEditSheet} from './stageEditSheet.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
-import {openIndependentPurchase,openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
+import {numericButton,openIndependentPurchase,openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
 import {createStandaloneWork,updateStandaloneWork,deleteStandaloneWork} from '../../domain/wbs/workTaskApi.js';
 import {contractActionsMenu} from '../contracts/contractActionsMenu.js';
 import {openConfirm} from '../../ui/confirm.js';
@@ -579,7 +579,7 @@ function openTodayDetails(documentRef,project,item,today,onChanged,returnToCalen
   if(path.textContent)sheet.querySelector('.sheet-caption').appendChild(path);
 }
 
-function planningTaskActions(documentRef,project,item,onChanged){
+function planningTaskActions(documentRef,project,item,onChanged,purchaseNumber){
   const level=planningAccessLevel(project.id,'tree',documentRef.defaultView);
   if(!canWritePlanning(level) || item.entity.completed || item.entity.completionState==='approved' ||
     executionStatus(item.entity)==='approved')return null;
@@ -591,7 +591,7 @@ function planningTaskActions(documentRef,project,item,onChanged){
   return {
     onEdit:()=>item.kind==='task'
       ? openCreateWorkTaskSheet({projectId,work:item.work,task:item.entity,onChanged,canDelete})
-      : openStageEditSheet({projectId,stage:wbsApi.get(projectId,item.id)||item.entity,onChanged,
+      : openStageEditSheet({projectId,purchaseNumber,stage:wbsApi.get(projectId,item.id)||item.entity,onChanged,
         onDelete:canDelete?()=>requestPlanningItemDelete(projectId,item.entity,()=>{closeWbsSheet();onChanged?.();}):null}),
     onDelete:canDelete?deleteItem:undefined,
   };
@@ -1023,6 +1023,22 @@ function openExecutionDetailsFilter(documentRef,project,items,onApply,activeDeta
   updateCount();
 }
 
+function focusPurchaseSection(doc,section,id){
+  const root=doc.querySelector('#wbsSheetOverlay .sheet-body');
+  if(!section || !root)return;
+  const title={order:'سفارش خرید',quote:'پیش‌فاکتور',invoice:'فاکتور نهایی',delivery:'تحویل کالا'}[section];
+  const target=section==='items'?root.querySelector('.buy-editor'):
+    [...root.querySelectorAll('summary')].find(el=>el.textContent.trim()===title);
+  if(!target)return;
+  for(let parent=target.parentElement;parent && parent!==root;parent=parent.parentElement){
+    if(parent.tagName==='DETAILS')parent.open=true;
+  }
+  if(section==='items'){
+    if(!id)target.querySelector(':scope > button')?.click();
+    else [...target.querySelectorAll('fieldset')].find(el=>el.dataset.lineId===id)?.querySelector('input')?.focus();
+  }else target.scrollIntoView({block:'center'});
+}
+
 export function renderTodayView(project,documentRef=document,onChanged,{standalone=false,shopping=null}={}){
   if(activeProjectId!==String(project?.id||'')){
     activeProjectId=String(project?.id||'');
@@ -1136,7 +1152,17 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       if(shopping)shopping.setMode(mode);else standaloneMode=mode;
       onChanged?.();
     },null,standalone);
-    header.append(add);
+    if(shopping){
+      const tools=documentRef.createElement('div');
+      tools.className='buy-tools';
+      tools.append(add);
+      header.append(tools);
+    }else header.append(add);
+  }
+  if(shopping){
+    const output=linkButton(documentRef,'wbs-tree-mode-tab','خروجی لیست خرید','خروجی لیست خرید');
+    output.onclick=()=>shopping.exportPurchases(project,items);
+    (header.querySelector('.buy-tools')||header).append(output);
   }
   header.append(footer);
   const body=documentRef.createElement('div');
@@ -1145,18 +1171,19 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   else items.forEach(item=>{
     const card=(shopping?.renderCard||renderTodaySummary)(documentRef,project,item,today,onChanged);
     if(shopping && item.kind!=='standalone' && canManageExecutionReports(project.id,'execution:shopping')){
-      const actions=planningTaskActions(documentRef,project,item,onChanged);
-      if(actions){
-        const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
-        edit.onclick=actions.onEdit;
-        card.querySelector('.purchase-operations .today-task-actions').append(edit);
-      }
+      const actions=planningTaskActions(documentRef,project,item,onChanged,numericButton);
+      if(actions)card.bindPurchaseEdit((section,id)=>{
+        actions.onEdit();focusPurchaseSection(documentRef,section,id);
+      },actions.onDelete);
     }
     if(item.kind==='standalone' && item.entity.type==='خرید' && canWriteProjectModule(project.id,'execution:shopping') &&
       (!standalone || canWriteProjectModule(project.id,'execution:today'))){
       const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
       edit.onclick=event=>{event.stopPropagation();openIndependentPurchase(project.id,()=>onChanged?.(),item.entity);};
-      card.append(edit);
+      if(shopping)card.bindPurchaseEdit((section,id)=>{
+        edit.click();focusPurchaseSection(documentRef,section,id);
+      });
+      else card.append(edit);
     }
     body.appendChild(card);
   });
