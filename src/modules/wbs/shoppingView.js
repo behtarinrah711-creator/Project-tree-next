@@ -254,7 +254,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     actions.append(slot);
   }
   const openDetail=(section='')=>{
-    const overlay=openWbsSheet({title,showSave:false,autoFocus:false,historyKey:'shopping:'+project.id+':'+item.kind+':'+item.id,
+    const overlay=openWbsSheet({title,showSave:false,autoFocus:false,reuseHistoryOnReplace:true,historyKey:'shopping:'+project.id+':'+item.kind+':'+item.id,
       body(root){
         root.classList.add('buy-detail');
         const path=documentRef.createElement('small');path.textContent=item.path.join(' ← ');root.append(path);
