@@ -116,7 +116,7 @@ function isReportAssignee(row,work){
 export function createFileUploadHandler({pool,sessionSecret,storage}){
   let active=0;
   return async function handleFiles(request,response,url){
-    const match=/^\/api\/v1\/projects\/([^/]+)\/files\/(contacts|contracts|reports|oddjob-invoices|advance-receipts|purchase-quotes)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    const match=/^\/api\/v1\/projects\/([^/]+)\/files\/(contacts|contracts|reports|oddjob-invoices|advance-receipts|purchase-quotes|purchase-documents)\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
     if(!match)return false;
     let projectId,category,recordId,id;
     try{[projectId,category,recordId,id]=match.slice(1).map(value=>value===undefined?undefined:decodeURIComponent(value));}
@@ -131,7 +131,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     if(assistant && !membership){sendJson(response,403,{error:'assistant_access_denied'});return true;}
     const result=assistant
       ? await pool.query('SELECT owner_account_id,payload FROM projects WHERE id=$1',[projectId])
-      : await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,a.phone
+      : await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,r.role_key,a.phone
       FROM projects p JOIN accounts a ON a.id=$2
       LEFT JOIN project_memberships m ON m.project_id=p.id AND m.account_id=a.id
       LEFT JOIN project_roles r ON r.id=m.role_id AND r.project_id=p.id WHERE p.id=$1`,[projectId,accountId]);
@@ -147,9 +147,14 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
       : canAccessFiles(row,accountId,false,'accounting') || canAccessFiles(row,accountId,false,'accounting-contracts');
     const standalone=category==='reports' && (row?.payload?.standaloneWorks||[]).find(item=>!item.trashed && String(item.id)===recordId);
     const work=category==='reports'?(standalone||reportWork(row?.payload?.tasks,recordId)):null;
-    const scope=!standalone && work?.type==='خرید'?'execution:shopping':'execution:today';
-    const canUploadReport=work && !work.completed && !['approved','pending_approval'].includes(work.completionState)
-      && canAccessFiles(row,accountId,true,scope) && isReportAssignee(row,work);
+    const scope=work?.type==='خرید'?'execution:shopping':'execution:today';
+    const levels=row?.permissions?.modules||row?.permissions||{};
+    const purchaseManager=scope==='execution:shopping' && !row?.assistantAccountId &&
+      (String(row?.owner_account_id)===String(accountId) ||
+        ((row?.role_key==='admin' || row?.permissions?.adminAccess===true) &&
+          (levels[scope]==='full' || (!row?.permissions?.modules && !levels[scope] && row?.permissions?.edit===true))));
+    const canUploadReport=work && canAccessFiles(row,accountId,true,scope) &&
+      (purchaseManager || (!work.completed && !['approved','pending_approval'].includes(work.completionState) && isReportAssignee(row,work)));
     const attachedReportPhoto=work && !write && hasReportPhoto(work,id);
     const canReadReport=attachedReportPhoto && (canAccessFiles(row,accountId,false,scope)
       || (scope==='execution:today' && canAccessFiles(row,accountId,false,'reports:reports')));
@@ -160,11 +165,17 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const invoice=category==='oddjob-invoices';
     const invoiceWork=invoice && (row?.payload?.standaloneWorks||[]).find(item=>!item.trashed && String(item.id)===recordId);
     const invoiceAttached=invoiceWork && (invoiceWork.invoices||[]).some(file=>file.id===id);
-    const purchaseQuote=category==='purchase-quotes';
+    const document=category==='purchase-documents';
+    const purchaseQuote=category==='purchase-quotes' || document;
+    const direct=purchaseQuote && /^oddjob-[a-z0-9]+$/.test(recordId);
+    const independent=direct && row?.payload?.standaloneWorks?.find(item=>!item.trashed && item.id===recordId);
     const purchase=purchaseQuote?reportWork(row?.payload?.tasks,recordId):null;
     const planningAccess=['planning:tree','planning:timeline'].some(module=>canAccessFiles(row,accountId,write,module));
-    const attachedQuote=purchase?.purchaseQuote?.files?.some(file=>file.id===id);
-    const allowed=purchaseQuote ? purchase?.type==='خرید' && (write ? planningAccess
+    const source=direct?independent:purchase;
+    const attachedQuote=document?['invoice','paymentFiles','receipt'].some(key=>source?.purchaseRecord?.[key]?.some(file=>file.id===id))
+      :source?.purchaseQuote?.files?.some(file=>file.id===id);
+    const allowed=direct ? (!independent || independent.type==='خرید') && canAccessFiles(row,accountId,write,'execution:shopping')
+      : purchaseQuote ? purchase?.type==='خرید' && (write ? planningAccess
       : planningAccess || (attachedQuote && canAccessFiles(row,accountId,false,'execution:shopping')))
       : receipt ? !!advance && (write
       ? advance.accountingStatus==='accepted' && advance.netAmount>(advance.paidAmount||0) && canAccessFiles(row,accountId,true,advanceScope)

@@ -126,7 +126,7 @@ export function collectTodayItems(project, today = tehranTodayJalali(), {include
 }
 
 export function collectStandaloneWorks(project,day=tehranTodayJalali()){
-  return (project?.standaloneWorks||[]).filter(entity=>entity && !entity.trashed).map(entity=>({
+  return (project?.standaloneWorks||[]).filter(entity=>entity && !entity.trashed && (entity.type!=='خرید' || entity.fromOddJobs)).map(entity=>({
     id:entity.id,kind:'standalone',entity,work:entity,workId:entity.id,path:[],
     mode:executionStatus(entity)==='approved'?'pending':timeState(entity,day),
   }));

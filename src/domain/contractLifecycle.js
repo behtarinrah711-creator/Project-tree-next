@@ -5,6 +5,10 @@ export function contractCategory(contract){
   return contract.accountingStatus==='accepted'?'active':'preparing';
 }
 
+export function initialContractCategory(categories){
+  return categories.includes('active')?'active':'all';
+}
+
 export function financeCategory(record){
   if(record.accountingStatus==='sent')return 'pending';
   if(record.accountingStatus==='rejected')return 'rejected';

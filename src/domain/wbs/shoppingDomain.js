@@ -28,6 +28,11 @@ export function collectShoppingItems(project, today = tehranTodayJalali(), {incl
     walk(node.subtasks, [...ancestors, title]);
   });
   walk(projectInterruptionForecast(project).project?.tasks || []);
+  for(const entity of project.standaloneWorks||[]){
+    if(entity?.type!=='خرید' || entity.trashed || (!includeApproved && executionStatus(entity)==='approved'))continue;
+    result.push({id:String(entity.id),kind:'standalone',entity,work:entity,workId:entity.id,path:[],
+      mode:timeState(entity,today,{includeInterruptions:false}),amount:entity.amount||0});
+  }
   return result.sort((a,b)=>String(a.entity.scheduleStart||'9999').localeCompare(String(b.entity.scheduleStart||'9999')));
 }
 

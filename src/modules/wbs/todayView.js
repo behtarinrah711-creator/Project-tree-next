@@ -9,7 +9,7 @@ import {canDeletePlanning,canWritePlanning,planningAccessLevel} from '../roleMan
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {openStageEditSheet} from './stageEditSheet.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
-import {openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
+import {openIndependentPurchase,openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
 import {createStandaloneWork,updateStandaloneWork,deleteStandaloneWork} from '../../domain/wbs/workTaskApi.js';
 import {contractActionsMenu} from '../contracts/contractActionsMenu.js';
 import {openConfirm} from '../../ui/confirm.js';
@@ -1128,11 +1128,38 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     });
     footer.append(add);
   }
+  if((shopping || standalone) && ['full','create'].includes(projectPermissionState(project.id,['execution:shopping']).levels['execution:shopping']) &&
+    (!standalone || canWriteProjectModule(project.id,'execution:today'))){
+    const add=linkButton(documentRef,'wbs-tree-mode-tab today-task-filter','+ خرید','ثبت خرید');
+    add.onclick=()=>openIndependentPurchase(project.id,task=>{
+      const mode=timeState(task,tehranTodayJalali());
+      if(shopping)shopping.setMode(mode);else standaloneMode=mode;
+      onChanged?.();
+    },null,standalone);
+    header.append(add);
+  }
   header.append(footer);
   const body=documentRef.createElement('div');
   body.className=shopping?'wbs-view-body wbs-shopping-body':'wbs-view-body wbs-today-body';
   if(!items.length)body.innerHTML='<div class="empty-state">موردی در این بخش وجود ندارد.</div>';
-  else items.forEach(item=>body.appendChild((shopping?.renderCard||renderTodaySummary)(documentRef,project,item,today,onChanged)));
+  else items.forEach(item=>{
+    const card=(shopping?.renderCard||renderTodaySummary)(documentRef,project,item,today,onChanged);
+    if(shopping && item.kind!=='standalone' && canManageExecutionReports(project.id,'execution:shopping')){
+      const actions=planningTaskActions(documentRef,project,item,onChanged);
+      if(actions){
+        const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
+        edit.onclick=actions.onEdit;
+        card.querySelector('.purchase-operations .today-task-actions').append(edit);
+      }
+    }
+    if(item.kind==='standalone' && item.entity.type==='خرید' && canWriteProjectModule(project.id,'execution:shopping') &&
+      (!standalone || canWriteProjectModule(project.id,'execution:today'))){
+      const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
+      edit.onclick=event=>{event.stopPropagation();openIndependentPurchase(project.id,()=>onChanged?.(),item.entity);};
+      card.append(edit);
+    }
+    body.appendChild(card);
+  });
   const stopWatching=()=>{
     clearInterval(timer);
     documentRef.removeEventListener('visibilitychange',refreshDate);

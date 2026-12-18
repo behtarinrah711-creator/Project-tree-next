@@ -1,4 +1,4 @@
-import {contractCategory,closureBlocker} from '../../domain/contractLifecycle.js';
+import {initialContractCategory,contractCategory,closureBlocker} from '../../domain/contractLifecycle.js';
 import {linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
 import { projectPermissionState } from '../roleManagement/permissionState.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
@@ -428,12 +428,12 @@ export const contractsModule={
     const contracts=[];let cursor=0;
     do{const page=contractApi.listPage(id,{cursor,limit:200});contracts.push(...page.items);cursor=page.cursor;}while(cursor!=null);
     const statusOptions=Object.entries(approvalLabels);
-    const view=contractListViews.get(id)||{query:'',category:'active',statuses:statusOptions.map(([value])=>value)};contractListViews.set(id,view);
+    const categories=contracts.map(contractCategory);
+    const view=contractListViews.get(id)||{query:'',category:initialContractCategory(categories),statuses:statusOptions.map(([value])=>value)};contractListViews.set(id,view);
     head.innerHTML=`<span class="title">قراردادهای واقعی پیمانکاران</span><span class="mgmt-count">${new Intl.NumberFormat('fa-IR').format(contracts.length)}</span>`;body.append(head);
     const renderedRows=[];
     const empty=document.createElement('div');empty.className='contract-empty';empty.textContent='قراردادی با این جست‌وجو و وضعیت یافت نشد.';
     const tabs=document.createElement('div');tabs.className='contract-category-tabs';
-    const categories=contracts.map(contractCategory);
     const buttons=[['all','همه'],['preparing','در حال تنظیم'],['active','فعال'],['archive','بایگانی']].map(([key,title])=>{
       const tab=document.createElement('button');tab.type='button';
       const count=key==='all'?categories.length:categories.filter(value=>value===key).length;

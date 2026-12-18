@@ -1,5 +1,6 @@
 import {flattenProjectTasks,validTaskLinks,contractLinks,canEditTaskLinks,taskEstimateChanged} from '../../src/domain/wbs/taskLinks.js';
-import {purchaseOrderApprovalRequired} from '../../src/domain/wbs/purchaseOrder.js';
+import {policyOf,purchaseIssue,validRules} from '../../src/domain/wbs/purchasePolicy.js';
+import {purchaseOrderApprovalRequired,validatePurchaseOrder} from '../../src/domain/wbs/purchaseOrder.js';
 import {validExecutionDay} from '../../src/domain/wbs/todayApi.js';
 import {baselineCostWorks,baselineVersions} from '../../src/domain/wbs/baseline.js';
 import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
@@ -249,12 +250,26 @@ function mergeMemberCatalogue(current=[],incoming=[],level){
   return [...records.values()];
 }
 
-function mergeStandaloneWorks(current,incoming,permissions){
+export function mergeStandaloneWorks(current,incoming,permissions){
   const modules=modulePermissions(permissions);
   const level=modules ? modules['execution:today'] : permissions?.edit?'full':'none';
   const prior=current?.standaloneWorks||[];
-  if(!['edit','create','full'].includes(level))return prior;
-  return mergeMemberCatalogue(prior,Array.isArray(incoming?.standaloneWorks)?incoming.standaloneWorks:[],level);
+  const shopping=modules?modules['execution:shopping']:level;
+  const rows=Array.isArray(incoming?.standaloneWorks)?incoming.standaloneWorks:[];
+  const byId=new Map(prior.map(row=>[row.id,row]));
+  let result=prior;
+  for(const [purchase,access] of [[false,level],[true,shopping]]){
+    if(!['edit','create','full'].includes(access))continue;
+    result=mergeMemberCatalogue(result,rows.filter(row=>{
+      if(!row || (row.type==='خرید')!==purchase)return false;
+      const previous=byId.get(row.id);
+      if(previous && (previous.type==='خرید')!==purchase)return false;
+      if(purchase && previous && Boolean(row.fromOddJobs)!==Boolean(previous.fromOddJobs))return false;
+      if(purchase && row.fromOddJobs && !previous && !['edit','create','full'].includes(level))return false;
+      return true;
+    }),access);
+  }
+  return result;
 }
 
 export function mergeSharedProjectPayload(current,incoming,permissions,actor=null){
@@ -309,6 +324,7 @@ function taskIds(tasks){
 }
 
 export function preservePurchaseQuoteApprovals(current, incoming){
+  const rules=policyOf(incoming.settings);
   const saved=new Map();
   function index(items, parent=''){
     for(const item of items||[]){
@@ -324,9 +340,21 @@ export function preservePurchaseQuoteApprovals(current, incoming){
       if(!item)return item;
       const key=parent+'/'+item.id;
       const prior=saved.get(key);
-      const {purchaseQuoteApproval,...protectedItem}=item;
+      const {purchaseQuoteApproval,purchaseRequestApproval,...protectedItem}=item;
+      if(prior?.purchaseRequestApproval)protectedItem.purchaseRequestApproval=prior.purchaseRequestApproval;
       if(prior?.purchaseQuoteApproval)protectedItem.purchaseQuoteApproval=prior.purchaseQuoteApproval;
-      if(!item.trashed && purchaseOrderApprovalRequired(protectedItem,prior)){
+      if(!item.trashed && item.type==='خرید' && (item.purchaseRecord || incoming.settings?.purchaseRules)){
+        const final=item.completed || item.completionState==='pending_approval' || item.completionState==='approved';
+        const changed=['purchaseRecord','purchaseItems','purchaseOrder','purchaseQuote','executionApproverContactIds',
+          'purchaseFinanceApproval','hasPreInvoice','completionState','completed'].some(k=>!isDeepStrictEqual(prior?.[k],item[k]));
+        if(changed){
+          const issue=purchaseIssue(protectedItem,rules,final,incoming.id) || validatePurchaseOrder(item,incoming.id,item.id);
+          if(issue)throw Object.assign(new Error(issue),{statusCode:409});
+          if(final && rules.review==='required' && !prior?.completed && (item.completed || item.completionState==='approved'))
+            throw Object.assign(new Error('تأیید خرید از صندوق تأیید انجام می‌شود'),{statusCode:403});
+        }
+      }
+      if(!item.trashed && purchaseOrderApprovalRequired(protectedItem,prior,rules)){
         const error=new Error('پیش‌فاکتور باید قبل از ثبت سفارش تأیید شود');
         error.statusCode=409;
         throw error;
@@ -337,9 +365,10 @@ export function preservePurchaseQuoteApprovals(current, incoming){
       return protectedItem;
     });
   }
-  if(!Array.isArray(incoming.tasks))return incoming;
   index(current?.tasks);
-  return {...incoming,tasks:protect(incoming.tasks)};
+  index(current?.standaloneWorks,'standalone');
+  return {...incoming,...(Array.isArray(incoming.tasks)?{tasks:protect(incoming.tasks)}:{}),
+    ...(Array.isArray(incoming.standaloneWorks)?{standaloneWorks:protect(incoming.standaloneWorks,'standalone')}:{})};
 }
 
 export function projectTasksChanged(previous,next){
@@ -399,6 +428,8 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
   const modules=modulePermissions(permissions);
   const manageDaily=role==='owner' || ((role==='admin' || permissions?.adminAccess===true) &&
     (modules?modules['execution:today']==='full':permissions?.edit===true));
+  const manageShopping=role==='owner' || ((role==='admin' || permissions?.adminAccess===true) &&
+    (modules?modules['execution:shopping']==='full':permissions?.edit===true));
   const restrictedHistory=new Set(['start_delayed','daily_status','planned_pause','execution_obstacle','progress_updated']);
   const deniedDailyHistory=(previous,item)=>{
     const prior=new Map((previous?.executionHistory||[])
@@ -478,6 +509,35 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     if((key==='completionState' && value==='incomplete') || (key==='completed' && value===false))return null;
     return meaningful(value)?value:null;
   };
+  const deniedPurchaseReports=(previous,item)=>{
+    if(item.type!=='خرید' && previous?.type!=='خرید')return false;
+    if(isDeepStrictEqual(comparable(previous,'executionReports'),comparable(item,'executionReports')))return false;
+    if(!canWriteExecutionItem(permissions,previous||item) || !canWriteExecutionItem(permissions,item))return true;
+    if(previous?.completed || previous?.done || ['approved','pending_approval'].includes(previous?.completionState)){
+      if(!manageShopping)return true;
+      const updated=new Map((item.executionReports||[]).map(report=>[report.id,report]));
+      const priorEvents=new Set((previous.executionHistory||[]).map(event=>event.id));
+      for(const report of previous.executionReports||[]){
+        if(report.trashed)continue;
+        const next=updated.get(report.id);
+        if(isDeepStrictEqual(report,next))continue;
+        if(!next || next.trashed || next.progress!==report.progress ||
+          !isDeepStrictEqual(next.createdBy,report.createdBy) ||
+          !(item.executionHistory||[]).some(event=>!priorEvents.has(event.id) &&
+            event.type==='report_edited' && event.reportId===report.id && event.reason?.trim()))return true;
+      }
+    }
+    if(manageShopping)return false;
+    if(!executionFollowUpIds(previous).some(id=>contactIds.has(id)))return true;
+    const reports=new Map((item.executionReports||[]).map(report=>[report.id,report]));
+    return (previous.executionReports||[]).some(report=>{
+      const next=reports.get(report.id);
+      if(isDeepStrictEqual(report,next))return false;
+      const author=report.createdBy;
+      return !next || !isDeepStrictEqual(author,next.createdBy) ||
+        (author?.contactId?!contactIds.has(author.contactId):!accountId || String(author?.id)!==String(accountId));
+    });
+  };
   const changed=(previous,next)=>EXECUTION_MUTATION_FIELDS.some(key=>
     JSON.stringify(comparable(previous,key))!==JSON.stringify(comparable(next,key)));
   const check=(before=[],after=[])=>{
@@ -486,7 +546,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       if(!item)return false;
       const previous=records.get(String(item.id));
       return (changed(previous,item) && (!canWriteExecutionItem(permissions,previous||item) || !canWriteExecutionItem(permissions,item)))
-        || deniedDailyHistory(previous,item) || deniedMultipleApprovals(previous,item) || deniedCommentEdit(previous,item)
+        || deniedPurchaseReports(previous,item) || deniedDailyHistory(previous,item) || deniedMultipleApprovals(previous,item) || deniedCommentEdit(previous,item)
         || check(previous?.subtasks||[],item.subtasks||[]) || check(previous?.workTasks||[],item.workTasks||[]);
     });
   };
@@ -494,12 +554,14 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
   const deniedStandalone=(Array.isArray(incoming?.standaloneWorks)?incoming.standaloneWorks:[]).some(item=>{
     if(!item?.id)return false;
     const previous=priorStandalone.get(String(item.id));
-    const scopeItem={...item,type:'اجرا'};
+    const scopeItem=item.type==='خرید'?item:{...item,type:'اجرا'};
     if(previous?.oddJobType && ['oddJobType','amount','expenseApproverContactId','invoices'].some(key=>JSON.stringify(previous[key])!==JSON.stringify(item[key])))return true;
     if(item.oddJobType && (item.expenseApprovalStatus!== (previous?.expenseApprovalStatus ?? (item.expenseApproverContactId?'pending':null))
       || JSON.stringify(item.expenseApprovedBy)!==JSON.stringify(previous?.expenseApprovedBy)
       || item.expenseApprovedAt!==previous?.expenseApprovedAt))return true;
+    if(item.type==='خرید' && deniedMultipleApprovals(previous,item))return true;
     if(deniedDailyHistory(previous,scopeItem) || deniedCommentEdit(previous,item))return true;
+    if(item.type==='خرید' || previous?.type==='خرید')return deniedPurchaseReports(previous,item);
     const reportsChanged=JSON.stringify(comparable(previous,'executionReports'))!==JSON.stringify(comparable(item,'executionReports'));
     return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || (!manageDaily && !executionFollowUpIds(previous).some(id=>contactIds.has(id))));
   });
@@ -669,6 +731,10 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url)
         await client.query('ROLLBACK');
         return sendJson(response,409,{error:'revision_conflict',revision});
       }
+      if(patch.standaloneWorks?.some(item=>item.type==='خرید' || current.standaloneWorks?.some(old=>old.id===item.id && old.type==='خرید'))){
+        await client.query('ROLLBACK');
+        return sendJson(response,403,{error:'assistant_access_denied'});
+      }
       const candidate={...current,...patch};
       if(patch.tasks){
         const edits=new Map(patch.tasks.map(({id,...fields})=>[id,fields]));
@@ -731,6 +797,7 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url)
     for(const [field,key] of Object.entries(assistantWorkspaceFields)){
       if(field!=='tasks' && readable(key))scoped[field]=project[field]||[];
     }
+    if(scoped.standaloneWorks)scoped.standaloneWorks=scoped.standaloneWorks.filter(item=>item.type!=='خرید');
     const contractAccess=readable('contracts');
     const addendumAccess=readable('contract-addenda');
     const financeAccess=['accounting','accounting-contracts','accounting-statements','pending-payments',
@@ -813,8 +880,10 @@ async function readWorkspace(pool, accountId){
           ? ['view','create','edit','full'].includes(modules[key])
           : row.permissions?.view===true || row.permissions?.edit===true);
         const normalized=flattenProjectTasks(row.payload);
-        let project=canRead('execution:today')?normalized:
-          Object.fromEntries(Object.entries(normalized).filter(([key])=>key!=='standaloneWorks'));
+        const visibleWorks=normalized.standaloneWorks?.filter(item=>canRead(item.type==='خرید'?'execution:shopping':'execution:today'));
+        let project=canRead('execution:today') || visibleWorks?.length
+          ? {...normalized,...(visibleWorks?{standaloneWorks:visibleWorks}:{})}
+          : Object.fromEntries(Object.entries(normalized).filter(([key])=>key!=='standaloneWorks'));
         if((!canRead('contracts') || !canRead('planning:tree')) && project.contracts){
           project={...project,contracts:project.contracts.map(({wbsLinks,workTaskId,projectItemId,projectItemPath,...rest})=>rest)};
         }
@@ -1025,6 +1094,10 @@ async function saveWorkspace(pool, accountId, snapshot){
           error.statusCode=403;
           throw error;
         }
+        const purchaseRules=project.settings?.purchaseRules??currentPayload.settings?.purchaseRules;
+        if(!isDeepStrictEqual(purchaseRules,currentPayload.settings?.purchaseRules) &&
+          (String(existing.rows[0].owner_account_id)!==String(accountId) || !validRules(purchaseRules,currentPayload.contacts)))
+          throw Object.assign(new Error('تنظیمات خرید معتبر نیست یا مجوز تغییر ندارید'),{statusCode:403});
         const priorPurchasePolicy=currentPayload.settings?.purchaseFinanceApproval;
         const purchasePolicy=project.settings?.purchaseFinanceApproval ?? priorPurchasePolicy;
         if(purchasePolicy!==priorPurchasePolicy &&
@@ -1126,6 +1199,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
+        if(purchaseRules)savedProject={...savedProject,settings:{...savedProject.settings,purchaseRules}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
         if(deletedBaselineNumbers.length)savedProject.deletedBaselineNumbers=deletedBaselineNumbers;

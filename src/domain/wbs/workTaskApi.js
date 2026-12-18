@@ -1,3 +1,4 @@
+import {policyOf,purchaseIssue,needsQuoteReview} from './purchasePolicy.js';
 import { purchaseOrderApprovalRequired, validatePurchaseOrder } from './purchaseOrder.js';
 import { validatePurchaseItems } from './purchaseItems.js';
 import { workFormHistoryEntry } from './workFormHistory.js';
@@ -63,15 +64,17 @@ function validate(projectId, workId, input, previous, fields=null){
     || (!input.isSubwork && (!input.scheduleStart || !input.scheduleEnd)) || !input.predecessorIds?.length))return {ok:false,code:'automatic_schedule'};
   if(!fields && !validDateRange(input.scheduleStart || '', input.scheduleEnd || '')) return { ok:false, code:'dates' };
   if(!fields && workId && !workTaskRepository.work(projectId, workId)) return { ok:false, code:'work' };
-  const purchaseChanged=check('type','purchaseItems','purchaseQuote','purchaseOrder','counterpartyContactId','hasPreInvoice','executionApproverContactIds');
+  const purchaseChanged=check('type','purchaseRecord','purchaseItems','purchaseQuote','purchaseOrder','counterpartyContactId','hasPreInvoice','executionApproverContactIds');
   const purchaseItems=purchaseChanged && input.type==='خرید' && input.purchaseItems!==undefined
     ? validatePurchaseItems(input.purchaseItems) : null;
   if(purchaseItems && !purchaseItems.ok)return {ok:false,code:'purchase_items'};
   if(purchaseChanged && input.type==='خرید'){
     const code=validatePurchaseOrder(input,projectId,input.id);
     if(code)return {ok:false,code};
-    if(input.hasPreInvoice && input.purchaseQuote && !executionApproverContactIds.length)return {ok:false,code:'purchase_quote_approver'};
-    if(purchaseOrderApprovalRequired(input,previous))return {ok:false,code:'purchase_quote_approval_required'};
+    const rules=policyOf(projectRepository.find(projectId)?.settings);
+    if(input.hasPreInvoice && input.purchaseQuote && needsQuoteReview(input,rules) && !executionApproverContactIds.length)return {ok:false,code:'purchase_quote_approver'};
+    if(purchaseIssue(input,rules))return {ok:false,code:'purchase_required'};
+    if(purchaseOrderApprovalRequired(input,previous,rules))return {ok:false,code:'purchase_quote_approval_required'};
   }
   return { ok:true, value:{ ...input, ...(purchaseItems && {purchaseItems:purchaseItems.items}), title, weight, assigneeContactId, counterpartyContactId, contractorContactId,
     contractTemplateId:input.hasContract ? contractTemplateId : '',
@@ -106,6 +109,35 @@ function oddJobHistory(projectId,work,type,at){
   }
   history.push({id:uid(),type,at,actor});
   return history;
+}
+
+export function saveIndependentPurchase(projectId,draft,existing){
+  if(!canWriteProjectModule(projectId,'execution:shopping'))return {ok:false,code:'forbidden'};
+  const level=projectPermissionState(projectId,['execution:shopping']).levels['execution:shopping'];
+  if((!existing && level==='edit') || (!existing && draft.fromOddJobs && !canWriteProjectModule(projectId,'execution:today')))
+    return {ok:false,code:'forbidden'};
+  const project=projectRepository.find(projectId);
+  const old=project?.standaloneWorks?.find(row=>row.id===draft.id);
+  if(!project || (existing?(!old || old.trashed || old.type!=='خرید' || old.updatedAt!==existing.updatedAt):old))
+    return {ok:false,code:'conflict'};
+  if(draft.type!=='خرید' || !/^oddjob-[a-z0-9]+$/.test(draft.id) ||
+    purchaseIssue(draft,policyOf(project.settings),false,projectId))return {ok:false,code:'purchase_required'};
+  const checked=validate(projectId,null,draft,old);
+  if(!checked.ok)return checked;
+  const now=Date.now();
+  const history=oddJobHistory(projectId,old||{},old?'odd_job_edited':'odd_job_created',now);
+  if(old){
+    const entry=history.at(-1);
+    const change=workFormHistoryEntry(project,old,checked.value,entry.actor,now);
+    if(change)entry.reason=change.reason;
+  }
+  const task=normalizeWorkTask({...old,...checked.value,amount:draft.purchaseRecord?.total||draft.purchaseQuote?.amount||0,
+    createdAt:old?.createdAt||now,updatedAt:now,executionHistory:history});
+  const saved=projectRepository.updateProject(projectId,current=>({...current,standaloneWorks:old
+    ?current.standaloneWorks.map(row=>row.id===task.id?task:row):[...(current.standaloneWorks||[]),task]}));
+  if(!saved)return {ok:false,code:'persist'};
+  publish(projectId);
+  return {ok:true,task};
 }
 
 export function createStandaloneWork(projectId,draft,clock=Date.now){
@@ -176,7 +208,7 @@ const detailKeys=new Set([
   'financeContactIds','executionApproverContactIds','contractApproverContactIds','clearedResponsibilityRoles',
   'activityId','contractTemplateId','counterpartyContactId','contractorContactId','hasContract',
   'hasProgressReport','hasInvoice','hasPreInvoice','hasLaborPayroll','isRental','purchaseFinanceApproval',
-  'purchasePaymentRoute','purchaseCustodianId','purchaseItems','purchaseQuote','purchaseOrder',
+  'purchasePaymentRoute','purchaseCustodianId','purchaseRecord','purchaseItems','purchaseQuote','purchaseOrder',
 ]);
 
 export function workFormChanges(initial,draft){
