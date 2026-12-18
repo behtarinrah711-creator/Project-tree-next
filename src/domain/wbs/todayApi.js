@@ -1,3 +1,4 @@
+import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
 import { baselineRange } from './baseline.js';
 import {interruptionImpact,projectWithInterruptionEntity,dependencyRows,flattenDependencyCandidates,interruptionScheduleLookup,jalaliDayNumber,previewPlannedPause,scheduleDate,scheduleRangeOf,validatePredecessors,recordedExecutionStart} from './scheduling.js';
@@ -39,7 +40,7 @@ function event(type, actor, at, extra = {}){
 function mutate(projectId, ref, updater, { completion, updateProject } = {}){
   const entity = todayRepository.get(projectId, ref);
   if(!entity) return { ok:false, code:'not_found' };
-  const scope = ref.kind!=='standalone' && entity.type === 'خرید' ? 'execution:shopping' : 'execution:today';
+  const scope = entity.type === 'خرید' ? 'execution:shopping' : 'execution:today';
   if(!canWriteProjectModule(projectId, scope)) return { ok:false, code:'forbidden' };
   const saved = todayRepository.update(projectId, ref, updater, updateProject);
   if(!saved) return { ok:false, code:'not_found' };
@@ -74,7 +75,7 @@ function recordStopRevision(project,ref,before,after,entry,at,actor){
 }
 
 function completeExecution(entity,ref,by,at,day){
-  const immediate = !executionApproverIds(entity).length;
+  const immediate = (entity.type==='خرید' && entity.purchaseRecord?.review===false) || !executionApproverIds(entity).length;
   const status = immediate ? 'approved' : 'pending_approval';
   const workProgress = immediate
     ? {progress:100,status:'completed'}
@@ -259,9 +260,10 @@ export const todayApi = {
     const by=actorValue(actor);
     const entity=todayRepository.get(projectId,ref);
     const progress=Number(value);
+    if(progress===100 && entity?.type==='خرید' && purchaseIssue(entity,policyOf(projectRepository.find(projectId)?.settings),true))return {ok:false,code:'purchase_required'};
     if(!Number.isInteger(progress)||progress<0||progress>100)return {ok:false,code:'invalid_progress'};
     if(!entity || entity.trashed)return {ok:false,code:'forbidden'};
-    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    const scope=entity.type==='خرید'?'execution:shopping':'execution:today';
     if(!executionFollowUpIds(entity).includes(by.contactId) && !canManageExecutionReports(projectId,scope))
       return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
@@ -278,7 +280,7 @@ export const todayApi = {
     const entity=todayRepository.get(projectId,ref);
     const by=actorValue(actor);
     if(!entity || entity.trashed)return {ok:false,code:'forbidden'};
-    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    const scope=entity.type==='خرید'?'execution:shopping':'execution:today';
     if(!executionFollowUpIds(entity).includes(by.contactId) && !canManageExecutionReports(projectId,scope))
       return {ok:false,code:'forbidden'};
     if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
@@ -300,7 +302,7 @@ export const todayApi = {
     if(!validExecutionDay(reportDay))return {ok:false,code:'invalid_date'};
     const entity = todayRepository.get(projectId, ref);
     if(!entity || entity.trashed)return {ok:false,code:'not_found'};
-    const scope=ref.kind!=='standalone' && entity.type==='خرید'?'execution:shopping':'execution:today';
+    const scope=entity.type==='خرید'?'execution:shopping':'execution:today';
     if(!canWriteProjectModule(projectId,scope))return {ok:false,code:'forbidden'};
     const manager=canManageExecutionReports(projectId,scope);
     const assigned=executionFollowUpIds(entity).includes(by.contactId);
@@ -341,7 +343,11 @@ export const todayApi = {
         ...(attendance && !contactId?{attendance}:{}),...(contactId?{crewContactId:String(contactId)}:{})};
     }
     if(locked && !isNote)return {ok:false,code:'locked'};
-    const purchaseProgress=ref.kind!=='standalone' && entity?.type==='خرید' && completeAt100 && !dailyStatus;
+    if(completeAt100 && !isNote && Number(progress)===100 && entity?.type==='خرید'){
+      const issue=purchaseIssue(entity,policyOf(projectRepository.find(projectId)?.settings),true);
+      if(issue)return {ok:false,code:'purchase_required',message:issue};
+    }
+    const purchaseProgress=entity?.type==='خرید' && completeAt100 && !dailyStatus;
     if(!purchaseProgress && !isNote){
       const stopReport=interruptionReportOf(entity,reportDay);
       if((stopReport && stopReport.resumedOn!==reportDay) || executionInterruption(entity||{},reportDay))return {ok:false,code:'interruption_exists'};
