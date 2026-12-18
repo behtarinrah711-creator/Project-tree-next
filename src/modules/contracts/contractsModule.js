@@ -1,3 +1,4 @@
+import {initialContractCategory,contractCategory,closureBlocker} from '../../domain/contractLifecycle.js';
 import {linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
 import { projectPermissionState } from '../roleManagement/permissionState.js';
 import {saveContractHandoff} from './contractHandoffApi.js';
@@ -248,10 +249,20 @@ export function renderContractReviewRow(contract,{action,reject,edit,onEdited,on
   return row;
 }
 
-export function renderContractCard(p,c,{onChanged=()=>{},finance=false,approval,approvalDocuments,openStatusSheet=openWbsSheet,openSignedSheet=openContractSignedUpload,showDetails=false}={}){
+export function renderContractCard(p,c,{onChanged=()=>{},finance=false,financeFilter,approval,approvalDocuments,openStatusSheet=openWbsSheet,openSignedSheet=openContractSignedUpload,showDetails=false}={}){
   const preview=trigger=>openContractPreview(p,c,{trigger});
   const id=p.id,actor=currentExecutionActor(p);
-  const writable=!finance && canWriteProjectModule(id,'contracts');
+  const manage=!finance && !approval && canWriteProjectModule(id,'contracts');
+  const writable=manage && !c.closedAt;
+  const actionTitle=c.closedAt?'خروج از بایگانی':'خاتمه قرارداد';
+  const changeClosure=()=>{
+    const message=!c.closedAt && closureBlocker(p,c);
+    if(message){window.KarhaLegacy?.showToast?.(message);return;}
+    openConfirm(c.closedAt?'قرارداد دوباره فعال شود؟':'اتمام همه عملیات و انتقال قرارداد به بایگانی را تأیید می‌کنید؟',()=>{
+      saveContractHandoff(id,c,c.closedAt?'reopen_contract':'close_contract')
+        .then(()=>onChanged()).catch(error=>window.KarhaLegacy?.showToast?.(error.message));
+    },actionTitle,{cancelLabel:'انصراف'});
+  };
       const {title,meta,created}=contractRowData(id,c);
       const path=contractProjectPath(p,c);
       const row=document.createElement('article'); row.className='contract-row';
@@ -289,6 +300,7 @@ export function renderContractCard(p,c,{onChanged=()=>{},finance=false,approval,
           }});
       };
       const heading=renderContractCardHeading(p,c,{
+        extraActions:manage && contractCategory(c)!=='preparing'?[[actionTitle,'',changeClosure]]:[],
         onEdit:approval || !writable?undefined:()=>{
           if(hasPaidContractDocument(p,c)){
             const access=window.KarhaSaosaWorkspaceAccess?.[id];
@@ -385,7 +397,7 @@ export function renderContractCard(p,c,{onChanged=()=>{},finance=false,approval,
       const documents=renderContractDocuments(p,c,{onChanged});
       if(documents)row.appendChild(documents);
       }else{
-        row.appendChild(renderContractDocuments(p,c,{finance:true,onChanged}));
+        row.appendChild(renderContractDocuments(p,c,{finance:true,financeFilter,onChanged}));
         statusSheetBody=(root,step)=>{
           if(step.id==='finance-approved' && c.accountingPackage)root.append(renderContractFinanceReview(p,c,{onChanged}));
         };
@@ -402,7 +414,11 @@ export const contractsModule={
     const add=document.getElementById('contractAddBtn');
     if(add){
       add.hidden=!!p && !canWriteProjectModule(id,'contracts');
-      add.onclick=add.hidden?null:()=>legacy('openContractForm',null);
+      add.onclick=add.hidden?null:()=>{
+        const view=contractListViews.get(id);
+        if(view){view.category='preparing';view.query='';view.statuses=Object.keys(approvalLabels);}
+        legacy('openContractForm',null);
+      };
     }
     closeContractFilter?.();closeContractFilter=null;
     body.innerHTML='';
@@ -412,12 +428,24 @@ export const contractsModule={
     const contracts=[];let cursor=0;
     do{const page=contractApi.listPage(id,{cursor,limit:200});contracts.push(...page.items);cursor=page.cursor;}while(cursor!=null);
     const statusOptions=Object.entries(approvalLabels);
-    const view=contractListViews.get(id)||{query:'',statuses:statusOptions.map(([value])=>value)};contractListViews.set(id,view);
+    const categories=contracts.map(contractCategory);
+    const view=contractListViews.get(id)||{query:'',category:initialContractCategory(categories),statuses:statusOptions.map(([value])=>value)};contractListViews.set(id,view);
     head.innerHTML=`<span class="title">قراردادهای واقعی پیمانکاران</span><span class="mgmt-count">${new Intl.NumberFormat('fa-IR').format(contracts.length)}</span>`;body.append(head);
     const renderedRows=[];
     const empty=document.createElement('div');empty.className='contract-empty';empty.textContent='قراردادی با این جست‌وجو و وضعیت یافت نشد.';
+    const tabs=document.createElement('div');tabs.className='contract-category-tabs';
+    const buttons=[['all','همه'],['preparing','در حال تنظیم'],['active','فعال'],['archive','بایگانی']].map(([key,title])=>{
+      const tab=document.createElement('button');tab.type='button';
+      const count=key==='all'?categories.length:categories.filter(value=>value===key).length;
+      tab.textContent=title+' ('+new Intl.NumberFormat('fa-IR').format(count)+')';
+      tab.onclick=()=>{view.category=key;applyFilters();};
+      tabs.append(tab);return {key,tab};
+    });
+    body.append(tabs);
     const applyFilters=()=>{
-      const matching=renderedRows.filter(row=>
+      for(const {key,tab} of buttons)tab.setAttribute('aria-pressed',String(view.category===key));
+      const matching=renderedRows.filter((row,index)=>
+        (view.category==='all' || categories[index]===view.category) &&
         row.dataset.searchText.includes(normalizeContractSearch(view.query)) &&
         view.statuses.includes(row.dataset.approvalState));
       listWrap.replaceChildren(...matching);

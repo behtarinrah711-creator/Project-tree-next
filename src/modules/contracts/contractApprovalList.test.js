@@ -10,7 +10,7 @@ test('contract list includes pending reviews and searches beyond the first page'
  const make=tag=>({tag,children:[],dataset:{},hidden:false,listeners:{},className:'',
  append(...xs){xs.forEach(x=>this.appendChild(x));},appendChild(x){x.remove();x.parent=this;this.children.push(x);},
  replaceChildren(...xs){this.children.forEach(x=>{x.parent=null;});this.children=[];this.append(...xs);},remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null;},
- setAttribute(){},addEventListener(type,fn){this.listeners[type]=fn;},innerHTML:''});
+ setAttribute(key,value){this[key]=value;},addEventListener(type,fn){this.listeners[type]=fn;},innerHTML:''});
  const body=make('body');globalThis.document={createElement:make,getElementById:id=>id==='contractsPageBody'?body:null};
  const original=[projectRepository.getActiveProject,contractApi.listPage,contactApi.lookup,activityApi.lookup];
  const p={id:'p',contacts:[{id:'reviewer',phone:'0912',firstName:'مدیر'}],projectMembers:[]};
@@ -23,6 +23,16 @@ test('contract list includes pending reviews and searches beyond the first page'
  try{
   contractsModule.render('p');
   const list=body.children.find(x=>x.className==='contract-list');
+  const tabs=body.children.find(x=>x.className==='contract-category-tabs');
+  const tab=title=>tabs.children.find(button=>button.textContent.startsWith(title+' ('));
+  assert.equal(tab('همه')['aria-pressed'],'true');
+  assert.equal(list.children.length,205);
+  tab('فعال').onclick();
+  assert.equal(tab('فعال')['aria-pressed'],'true');
+  assert.equal(list.children.length,0);
+  tab('در حال تنظیم').onclick();
+  assert.equal(list.children.filter(row=>row.dataset.approvalState==='pending').length,2);
+  tab('همه').onclick();
   assert.equal(list.children.length,205);
   assert.ok(list.children.every(row=>!row.children.some(child=>child.className==='contract-workflow-row')));
   

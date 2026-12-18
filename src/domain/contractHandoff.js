@@ -1,7 +1,7 @@
 import {hasPaidContractDocument} from './contractRevision.js';
 import {canEditAdvanceRequest,contractRevisionContent,hasAdvanceSubmission} from './contractApproval.js';
 
-export const HANDOFF_FIELDS=['signedFiles','signedFilesUpdatedAt','signedAt','signedBy','handoffVersion','accountingStatus','sentToAccountingAt','sentToAccountingBy','accountingPackage','accountingWithdrawal','accountingDecision','financeRejection','financeHistory'];
+export const HANDOFF_FIELDS=['closedAt','closedBy','signedFiles','signedFilesUpdatedAt','signedAt','signedBy','handoffVersion','accountingStatus','sentToAccountingAt','sentToAccountingBy','accountingPackage','accountingWithdrawal','accountingDecision','financeRejection','financeHistory'];
 export const FINANCE_REASON_MIN_LENGTH=5;
 export const requiresSignedContractUpload=c=>!!c && !c.parentContractId && !c.statementType;
 export const isContractSigned=c=>!!c?.signedAt && Array.isArray(c.signedFiles) && c.signedFiles.length>0;
@@ -152,7 +152,7 @@ export function preserveContractHandoff(project,previous){
     const record={...candidate};
     for(const key of HANDOFF_FIELDS){if(current && Object.hasOwn(current,key))record[key]=current[key];else delete record[key];}
     // Keep authenticated handoff events when an old workspace snapshot is saved.
-    const actions=new Set(['edit_contract','confirm_signed','add_signed','remove_signed','replace_signed','send_finance','withdraw_finance','approve_finance','reject_finance','revoke_finance']);
+    const actions=new Set(['close_contract','reopen_contract','edit_contract','confirm_signed','add_signed','remove_signed','replace_signed','send_finance','withdraw_finance','approve_finance','reject_finance','revoke_finance']);
     record.approvalHistory=[...(record.approvalHistory||[]).filter(e=>!actions.has(e.action)),...(current?.approvalHistory||[]).filter(e=>actions.has(e.action))];
     return record;
   });

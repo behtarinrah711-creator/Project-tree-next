@@ -1,3 +1,4 @@
+import {closureBlocker} from '../../src/domain/contractLifecycle.js';
 import {approveRequest,policyOf,needsQuoteReview} from '../../src/domain/wbs/purchasePolicy.js';
 import {approvePurchaseQuote} from '../../src/domain/wbs/purchaseOrder.js';
 import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
@@ -127,6 +128,11 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(Number(body.version)!==Number(contract?.handoffVersion||0) || Number(body.updatedAt)!==Number(contract?.updatedAt||0)){
         sendJson(response,409,{message:'قرارداد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
       }
+      const parent=statement?statementParent:addendum?parentContractOf(row.payload,contract||body):contract;
+      const reopen=kind==='contracts' && body.action==='reopen_contract';
+      if(parent?.closedAt && !reopen){
+        sendJson(response,409,{message:'ابتدا قرارداد را از بایگانی خارج کنید'});return true;
+      }
       if(statement && ['send_finance','approve_finance'].includes(body.action) &&
         !currentStatementBasis(row.payload,statementParent,contract)){
         sendJson(response,409,{message:'مبنای صورت‌وضعیت تغییر کرده است. کارکرد و حسن انجام کار را دوباره بررسی کنید'});return true;
@@ -160,7 +166,14 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         (row.payload.contractStatusReports||[]).some(item=>String(item.addendumId||'')===String(contract.id) && Number(item.paidAmount)>0)){
         sendJson(response,409,{message:'این الحاقیه سند پرداخت‌شده دارد'});return true;
       }
-      if(deleteStatement){
+      if(kind==='contracts' && (body.action==='close_contract' || reopen)){
+        const message=reopen?(contract.closedAt?'':'قرارداد در بایگانی نیست'):closureBlocker(row.payload,contract);
+        if(message){sendJson(response,409,{message});return true;}
+        const at=Date.now();
+        transition={ok:true,contract:{...contract,closedAt:reopen?null:at,closedBy:reopen?null:actor,
+          updatedAt:at,handoffVersion:Number(contract.handoffVersion||0)+1,
+          approvalHistory:[...(contract.approvalHistory||[]),{action:body.action,actor,at}]}};
+      }else if(deleteStatement){
         if(!canDeleteContractDocument(contract)){
           sendJson(response,409,{message:'صورت‌وضعیت در وضعیت فعلی قابل حذف نیست'});return true;
         }

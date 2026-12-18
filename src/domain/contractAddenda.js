@@ -56,7 +56,7 @@ export function canDeleteAddendumRecord(addendum){
 }
 
 export function canCreateAddendumFromContract(contract,project){
-  return !!contract?.contractNo && !contract.trashed && contractProgressSteps(contract,project).every(step=>step.done);
+  return !!contract?.contractNo && !contract.closedAt && !contract.trashed && contractProgressSteps(contract,project).every(step=>step.done);
 }
 
 export function addendumAmount(rows){
