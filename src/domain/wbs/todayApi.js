@@ -316,7 +316,7 @@ export const todayApi = {
     const reason=String(correctionReason||'').trim();
     if(locked && existing && (!manager || !reason))return {ok:false,code:manager?'correction_reason':'locked'};
     const today=tehranTodayJalali(new Date(at));
-    const isNote=noteOnly || manager && ((!assigned && !dailyWork) || locked) || reportDay>today;
+    const isNote=noteOnly || manager && ((!assigned && !dailyWork && entity.type!=='خرید') || locked) || reportDay>today;
     const project=projectRepository.find(projectId);
     const previousProgress=priorReportProgress(entity,reportDay,today);
     let production,attendance,contactId;
@@ -371,14 +371,18 @@ export const todayApi = {
           ...(!isNote?{progress:production?.progressTotal??nextProgress,noteOnly:false}:{}), ...(production?{production}:{}), reportDay, updatedBy:by, updatedAt:at };
         history.push(event('report_edited', by, at, { reportId:current.id, day:reportDay,
           ...(locked?{reason}:{}), ...(manager?{previousDescription:current.description}:{}),
+          ...(entity.type==='خرید'?{previousDescription:current.description,description:text,
+            previousProgress:current.progress,progress:isNote?current.progress:nextProgress,
+            previousPhotos:(current.photos||[]).map(file=>file.id),photos:(reports[reportIndex].photos||[]).map(file=>file.id)}:{}),
         }));
       }else{
         const report = { id:uid(), ...attachments, description:text, progress:isNote?0:production?.progressTotal??nextProgress, noteOnly:isNote, ...(production?{production}:{}), reportDay, createdBy:by, createdAt:at, updatedAt:null, updatedBy:null };
         reports.push(report);
-        history.push(event('report_created', by, at, { reportId:report.id, day:reportDay }));
+        history.push(event('report_created', by, at, { reportId:report.id, day:reportDay,
+          ...(entity.type==='خرید'?{description:text,progress:report.progress}:{} ) }));
       }
       const updated = { ...entity, executionReports:reports, executionHistory:history, updatedAt:at };
-      if(isNote || production && (production.progressTotal===null || previousProgress.hasLater))return updated;
+      if(isNote || purchaseProgress && previousProgress.hasLater || production && (production.progressTotal===null || previousProgress.hasLater))return updated;
       updated.progress=production?.progressTotal??nextProgress;
       if(updated.progress>0)updated.workflowStatus='in_progress';
       return completeAt100 && updated.progress===100 ? completeExecution(updated,ref,by,at,reportDay) : updated;

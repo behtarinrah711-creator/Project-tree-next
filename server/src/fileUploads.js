@@ -131,7 +131,7 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     if(assistant && !membership){sendJson(response,403,{error:'assistant_access_denied'});return true;}
     const result=assistant
       ? await pool.query('SELECT owner_account_id,payload FROM projects WHERE id=$1',[projectId])
-      : await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,a.phone
+      : await pool.query(`SELECT p.owner_account_id,p.payload,CASE WHEN p.owner_account_id=a.id OR ${acceptedMembership} THEN m.status END AS membership_status,r.permissions,r.role_key,a.phone
       FROM projects p JOIN accounts a ON a.id=$2
       LEFT JOIN project_memberships m ON m.project_id=p.id AND m.account_id=a.id
       LEFT JOIN project_roles r ON r.id=m.role_id AND r.project_id=p.id WHERE p.id=$1`,[projectId,accountId]);
@@ -148,8 +148,13 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const standalone=category==='reports' && (row?.payload?.standaloneWorks||[]).find(item=>!item.trashed && String(item.id)===recordId);
     const work=category==='reports'?(standalone||reportWork(row?.payload?.tasks,recordId)):null;
     const scope=work?.type==='خرید'?'execution:shopping':'execution:today';
-    const canUploadReport=work && !work.completed && !['approved','pending_approval'].includes(work.completionState)
-      && canAccessFiles(row,accountId,true,scope) && isReportAssignee(row,work);
+    const levels=row?.permissions?.modules||row?.permissions||{};
+    const purchaseManager=scope==='execution:shopping' && !row?.assistantAccountId &&
+      (String(row?.owner_account_id)===String(accountId) ||
+        ((row?.role_key==='admin' || row?.permissions?.adminAccess===true) &&
+          (levels[scope]==='full' || (!row?.permissions?.modules && !levels[scope] && row?.permissions?.edit===true))));
+    const canUploadReport=work && canAccessFiles(row,accountId,true,scope) &&
+      (purchaseManager || (!work.completed && !['approved','pending_approval'].includes(work.completionState) && isReportAssignee(row,work)));
     const attachedReportPhoto=work && !write && hasReportPhoto(work,id);
     const canReadReport=attachedReportPhoto && (canAccessFiles(row,accountId,false,scope)
       || (scope==='execution:today' && canAccessFiles(row,accountId,false,'reports:reports')));

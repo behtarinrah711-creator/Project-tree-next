@@ -1144,6 +1144,14 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   if(!items.length)body.innerHTML='<div class="empty-state">موردی در این بخش وجود ندارد.</div>';
   else items.forEach(item=>{
     const card=(shopping?.renderCard||renderTodaySummary)(documentRef,project,item,today,onChanged);
+    if(shopping && item.kind!=='standalone' && canManageExecutionReports(project.id,'execution:shopping')){
+      const actions=planningTaskActions(documentRef,project,item,onChanged);
+      if(actions){
+        const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
+        edit.onclick=actions.onEdit;
+        card.querySelector('.purchase-operations .today-task-actions').append(edit);
+      }
+    }
     if(item.kind==='standalone' && item.entity.type==='خرید' && canWriteProjectModule(project.id,'execution:shopping') &&
       (!standalone || canWriteProjectModule(project.id,'execution:today'))){
       const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');

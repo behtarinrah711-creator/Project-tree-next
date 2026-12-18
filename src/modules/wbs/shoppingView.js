@@ -3,9 +3,9 @@ import {executionApproverIds} from '../../domain/wbs/workTaskModel.js';
 import {pendingPurchaseQuoteApprovers,purchaseQuoteKey} from '../../domain/wbs/purchaseOrder.js';
 import {openFileViewer} from '../files/fileViewer.js';
 import {renderTodayView} from './todayView.js';
-import { canWriteProjectModule } from '../roleManagement/permissionState.js';
+import { canManageExecutionReports, canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { todayApi, COMMENT_MIN_LENGTH, REJECTION_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
-import { contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
+import { executionReportDay, contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
 import { collectShoppingItems, shoppingStatusLabel } from '../../domain/wbs/shoppingDomain.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
@@ -28,7 +28,14 @@ function reportsOf(entity){return(entity.executionReports||[]).filter(report=>re
 function commentsOf(entity){return(entity.executionComments||[]).filter(comment=>comment&&!comment.trashed).slice().sort((a,b)=>Number(b.createdAt)-Number(a.createdAt));}
 function textArea(documentRef,value,name){const field=documentRef.createElement('textarea');field.className='wbs-input today-textarea';field.name=name;field.value=value||'';return field;}
 function openReject(item,onChanged){openWbsSheet({title:'رد تأیید خرید',saveLabel:'ثبت رد',body(root){root.appendChild(fieldRow('علت رد',textArea(document,'','rejectionReason')));},onSave(root){const result=todayApi.reject(activeProjectId,refOf(item),root.querySelector('[name="rejectionReason"]').value,actor());if(!result.ok){window.KarhaUI?.showToast?.(`علت رد حداقل ${toPersianDigits(REJECTION_MIN_LENGTH)} حرف باشد`);return false;}activeMode=timeState(result.entity, tehranTodayJalali());onChanged?.();return true;}});}
-function renderReports(documentRef,entity){const host=documentRef.createElement('div');host.className='today-reports';reportsOf(entity).forEach(report=>{const row=documentRef.createElement('article');row.className='today-report';row.innerHTML=`<p>${esc(report.description)}</p><div>${esc(report.createdBy?.name||'کاربر')} · ${esc(formatMoment(report.createdAt))}${report.updatedAt?` · <b>ویرایش‌شده ${esc(formatMoment(report.updatedAt))}</b>`:''}</div>`;appendReportPhotos(row,report.photos);host.appendChild(row);});return host;}
+function renderReports(documentRef,entity,edit){const host=documentRef.createElement('div');host.className='today-reports';reportsOf(entity).forEach(report=>{const row=documentRef.createElement('article');row.className='today-report';row.innerHTML=`<p>${esc(report.description)}</p><div>${esc(report.createdBy?.name||'کاربر')} · ${esc(formatMoment(report.createdAt))}${report.updatedAt?` · <b>ویرایش‌شده ${esc(formatMoment(report.updatedAt))}</b>`:''}</div>`;appendReportPhotos(row,report.photos);
+  if(edit){
+    const button=documentRef.createElement("button");
+    button.type="button";button.textContent="ویرایش گزارش";
+    button.onclick=()=>edit(executionReportDay(report));
+    row.append(button);
+  }
+  host.appendChild(row);});return host;}
 function renderComments(documentRef,item,onChanged,writable){
   const host=documentRef.createElement('div');host.className='today-comments';const comments=commentsOf(item.entity);let expanded=false;const list=documentRef.createElement('div');
   const paint=()=>{list.replaceChildren();(expanded?comments:comments.slice(0,2)).forEach(comment=>{const row=documentRef.createElement('div');row.className='today-comment'+(comment.type==='approval_rejected'?' is-rejection':'');row.innerHTML=`<p>${esc(comment.text)}</p><span>${esc(comment.createdBy?.name||'کاربر')} · ${esc(formatMoment(comment.createdAt))}</span>`;list.appendChild(row);});};paint();host.appendChild(list);
@@ -127,8 +134,13 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
 }
 
 function appendPurchaseHistory(card,documentRef,entity){
-  const history=(entity.executionHistory||[]).slice().sort((a,b)=>Number(b.at)-Number(a.at));
-  if(history.length){ const details=documentRef.createElement('details'); details.className='today-history'; details.innerHTML='<summary>تاریخچه</summary>'; history.forEach(entry=>{ const row=documentRef.createElement('div'); row.textContent=`${({started:'شروع شد',start_cancelled:'شروع لغو شد',report_created:'گزارش ثبت شد',report_edited:'گزارش ویرایش شد',comment_added:'نظر ثبت شد',marked_complete:'انجام‌شده اعلام شد',completed_without_approval:'بدون نیاز به تأیید تکمیل شد',sent_for_approval:'برای تأیید ارسال شد',approval_rejected:'تأیید رد شد',returned_to_active:'به فهرست فعال برگشت',completion_withdrawn:'تیک انجام‌شدن برداشته شد',returned_to_previous:'به تب قبلی برگشت',approved:'تأیید نهایی شد'})[entry.type]||entry.type} · ${entry.actor?.name||'کاربر'} · ${formatMoment(entry.at)}`; details.appendChild(row); }); card.appendChild(details); }
+  const history=[...(entity.executionHistory||[]),...(entity.formHistory||[])].sort((a,b)=>Number(b.at)-Number(a.at));
+  if(history.length){ const details=documentRef.createElement('details'); details.className='today-history'; details.innerHTML='<summary>تاریخچه</summary>'; history.forEach(entry=>{ const row=documentRef.createElement('div'); row.textContent=`${({work_form_saved:'ویرایش خرید',odd_job_created:'ثبت خرید',odd_job_edited:'ویرایش خرید',started:'شروع شد',start_cancelled:'شروع لغو شد',report_created:'گزارش ثبت شد',report_edited:'گزارش ویرایش شد',comment_added:'نظر ثبت شد',marked_complete:'انجام‌شده اعلام شد',completed_without_approval:'بدون نیاز به تأیید تکمیل شد',sent_for_approval:'برای تأیید ارسال شد',approval_rejected:'تأیید رد شد',returned_to_active:'به فهرست فعال برگشت',completion_withdrawn:'تیک انجام‌شدن برداشته شد',returned_to_previous:'به تب قبلی برگشت',approved:'تأیید نهایی شد'})[entry.type||entry.action]||entry.type||entry.action} · ${entry.actor?.name||'کاربر'} · ${formatMoment(entry.at)}`;
+    if(entry.reason)row.append(' · '+entry.reason);
+    if(entry.previousDescription!=null)row.append(' · متن قبلی: '+entry.previousDescription);
+    if(entry.description!=null)row.append(' · متن ثبت‌شده: '+entry.description);
+    if(entry.previousProgress!=null && entry.progress!==entry.previousProgress)row.append(' · پیشرفت از '+toPersianDigits(entry.previousProgress)+' به '+toPersianDigits(entry.progress)+' درصد');
+    details.appendChild(row); }); card.appendChild(details); }
 }
 
 export function renderShoppingCard(documentRef,project,item,today,onChanged,approval){
@@ -138,6 +150,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const pending=item.mode==='pending';
   const writable=!approval && canWriteProjectModule(project.id,'execution:shopping');
   const currentActor=currentExecutionActor(project);const assigned=writable && isExecutionAssignee(entity,currentActor);
+  const manager=writable && canManageExecutionReports(project.id,'execution:shopping');
   const statusText=pending || !assigned
     ? `<span class="today-status-slot">وضعیت: ${esc(shoppingStatusLabel(entity))}</span>`
     : (entity.actualStart
@@ -182,6 +195,8 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   for(const panel of panels) panel.ontoggle=()=>{
     if(panel.open) for(const other of panels) if(other!==panel) other.open=false;
   };
+  const log=(day=today)=>openDailyExecutionReport({projectId:project.id,item,actor:currentActor,day,onChanged,
+    onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
   const complete=documentRef.createElement('button');
   complete.type='button';
   complete.textContent=pending?'پس گرفتن درخواست تأیید':'ثبت گزارش';
@@ -191,7 +206,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       if(!result.ok){window.KarhaUI?.showToast?.('لغو ارسال ممکن نیست');return;}
       activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();return;
     }
-    openDailyExecutionReport({projectId:activeProjectId,item,actor:currentActor,onChanged,onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
+    log();
   };
   const mayApprove=writable && isExecutionApprover(entity,currentActor);
   if(pending){
@@ -201,7 +216,13 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     card.querySelector('.today-cancel-start')?.addEventListener('click',()=>{todayApi.cancelStart(activeProjectId,refOf(item),actor());onChanged?.();});
   }
   const operations=card.querySelector('.purchase-operations');
-  if(assigned) actions.prepend(complete);
+  if(assigned || manager && !pending) actions.prepend(complete);
+  if(manager && pending){
+    const report=documentRef.createElement('button');
+    report.type='button';report.textContent='ثبت گزارش';
+    report.onclick=()=>log();
+    actions.prepend(report);
+  }
   operations.append(actions,renderComments(documentRef,item,onChanged,writable));
   if(!writable && !commentsOf(entity).length) operations.remove();
   card.querySelector('.purchase-overview').onclick=()=>openWbsSheet({
@@ -210,7 +231,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       const summary=documentRef.createElement('div');
       summary.className='purchase-summary';
       summary.innerHTML=overview;
-      root.append(summary,renderReports(documentRef,entity));
+      root.append(summary,renderReports(documentRef,entity,manager?log:null));
       root.append(renderComments(documentRef,item,()=>{closeWbsSheet();onChanged?.();},writable));
       appendPurchaseDocuments(root,documentRef,project,entity);
       appendPurchaseHistory(root,documentRef,entity);
