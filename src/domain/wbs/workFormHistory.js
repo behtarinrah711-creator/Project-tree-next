@@ -31,5 +31,13 @@ export function workFormHistoryEntry(project, previous, patch, actor, at){
     const after=valueText(key,patch[key]);
     return before===after?[]:[label+' از «'+before+'» به «'+after+'» تغییر کرد.'];
   });
+  if(previous.type==='خرید' || patch.type==='خرید'){
+    for(const [key,label] of Object.entries({purchaseItems:'اقلام خرید',purchaseQuote:'پیش‌فاکتور',
+      purchaseOrder:'سفارش',purchaseRecord:'اطلاعات فاکتور، پرداخت یا تحویل',purchasePaymentRoute:'مسیر پرداخت',
+      purchaseFinanceApproval:'نیاز به تأیید مالی',purchaseCustodianId:'تنخواه‌دار',linkedWbsId:'ارتباط با درخت پروژه'})){
+      if(Object.hasOwn(patch,key) && JSON.stringify(previous[key]??null)!==JSON.stringify(patch[key]??null))
+        changes.push(label+' تغییر کرد.');
+    }
+  }
   return changes.length ? {id:uid(),action:'work_form_saved',at,actor,reason:changes.join('\n')} : null;
 }

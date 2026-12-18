@@ -261,10 +261,10 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   let uploader,dailyStatus,workFields;
   let saved=false,closeReport;
-  const manager=canManageExecutionReports(projectId,purchaseReport && item.kind!=='standalone'?'execution:shopping':'execution:today');
+  const manager=canManageExecutionReports(projectId,purchaseReport?'execution:shopping':'execution:today');
   const finalized=['approved','pending_approval'].includes(executionStatus(item.entity));
   const isNote=()=>{
-    if(day>tehranTodayJalali() || manager && (finalized || !statusControls && !isExecutionAssignee(item.entity,actor)))return true;
+    if(day>tehranTodayJalali() || manager && (finalized || !purchaseReport && !statusControls && !isExecutionAssignee(item.entity,actor)))return true;
     if(!statusControls)return false;
     const stop=interruptionReportOf(item.entity,day);
     return finalized ||
@@ -352,6 +352,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
         : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly,correctionReason,dailyWork:workFields?.data});
       if(!result.ok){
+        if(result.code==='purchase_required'){toast(result.message);return false;}
         if(result.code==='daily_progress'){toast('درصد پایان روز باید بین پیشرفت قبلی و ۱۰۰ باشد');return false;}
         if(result.code==='daily_quantity'){toast('مقدار مثبت و واحد کار را وارد کنید');return false;}
         if(result.code==='daily_attendance'){toast('برای هر بازه، ساعت ورود و خروج معتبر وارد کنید');return false;}
@@ -369,14 +370,14 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         saved=true;
         return true;
       };
-      if(!statusControls || !isSaosaHost())return finish();
+      if(!isSaosaHost() || !statusControls && !purchaseReport)return finish();
       const save=sheet.querySelector('.wbs-sheet-save');
       save.disabled=true;
       save.textContent='در حال ذخیره…';
       root.inert=true;
       confirmSaosaWorkspaceSave().then(snapshot=>{
         if(!sheet.isConnected)return;
-        if(!reportWasSaved(snapshot,projectId,ref,day,result.entity,statusOnly,!noteOnly)){
+        if(!reportWasSaved(snapshot,projectId,ref,day,result.entity,statusOnly,statusControls && !noteOnly)){
           const reason=saosaWorkspaceSaveDiagnostic();
           toast('ثبت گزارش روی سرور تأیید نشد. دوباره تلاش کنید.'+(reason?' '+reason:''));
           return;

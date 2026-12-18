@@ -428,6 +428,8 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
   const modules=modulePermissions(permissions);
   const manageDaily=role==='owner' || ((role==='admin' || permissions?.adminAccess===true) &&
     (modules?modules['execution:today']==='full':permissions?.edit===true));
+  const manageShopping=role==='owner' || ((role==='admin' || permissions?.adminAccess===true) &&
+    (modules?modules['execution:shopping']==='full':permissions?.edit===true));
   const restrictedHistory=new Set(['start_delayed','daily_status','planned_pause','execution_obstacle','progress_updated']);
   const deniedDailyHistory=(previous,item)=>{
     const prior=new Map((previous?.executionHistory||[])
@@ -507,6 +509,35 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     if((key==='completionState' && value==='incomplete') || (key==='completed' && value===false))return null;
     return meaningful(value)?value:null;
   };
+  const deniedPurchaseReports=(previous,item)=>{
+    if(item.type!=='خرید' && previous?.type!=='خرید')return false;
+    if(isDeepStrictEqual(comparable(previous,'executionReports'),comparable(item,'executionReports')))return false;
+    if(!canWriteExecutionItem(permissions,previous||item) || !canWriteExecutionItem(permissions,item))return true;
+    if(previous?.completed || previous?.done || ['approved','pending_approval'].includes(previous?.completionState)){
+      if(!manageShopping)return true;
+      const updated=new Map((item.executionReports||[]).map(report=>[report.id,report]));
+      const priorEvents=new Set((previous.executionHistory||[]).map(event=>event.id));
+      for(const report of previous.executionReports||[]){
+        if(report.trashed)continue;
+        const next=updated.get(report.id);
+        if(isDeepStrictEqual(report,next))continue;
+        if(!next || next.trashed || next.progress!==report.progress ||
+          !isDeepStrictEqual(next.createdBy,report.createdBy) ||
+          !(item.executionHistory||[]).some(event=>!priorEvents.has(event.id) &&
+            event.type==='report_edited' && event.reportId===report.id && event.reason?.trim()))return true;
+      }
+    }
+    if(manageShopping)return false;
+    if(!executionFollowUpIds(previous).some(id=>contactIds.has(id)))return true;
+    const reports=new Map((item.executionReports||[]).map(report=>[report.id,report]));
+    return (previous.executionReports||[]).some(report=>{
+      const next=reports.get(report.id);
+      if(isDeepStrictEqual(report,next))return false;
+      const author=report.createdBy;
+      return !next || !isDeepStrictEqual(author,next.createdBy) ||
+        (author?.contactId?!contactIds.has(author.contactId):!accountId || String(author?.id)!==String(accountId));
+    });
+  };
   const changed=(previous,next)=>EXECUTION_MUTATION_FIELDS.some(key=>
     JSON.stringify(comparable(previous,key))!==JSON.stringify(comparable(next,key)));
   const check=(before=[],after=[])=>{
@@ -515,7 +546,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       if(!item)return false;
       const previous=records.get(String(item.id));
       return (changed(previous,item) && (!canWriteExecutionItem(permissions,previous||item) || !canWriteExecutionItem(permissions,item)))
-        || deniedDailyHistory(previous,item) || deniedMultipleApprovals(previous,item) || deniedCommentEdit(previous,item)
+        || deniedPurchaseReports(previous,item) || deniedDailyHistory(previous,item) || deniedMultipleApprovals(previous,item) || deniedCommentEdit(previous,item)
         || check(previous?.subtasks||[],item.subtasks||[]) || check(previous?.workTasks||[],item.workTasks||[]);
     });
   };
@@ -530,6 +561,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       || item.expenseApprovedAt!==previous?.expenseApprovedAt))return true;
     if(item.type==='خرید' && deniedMultipleApprovals(previous,item))return true;
     if(deniedDailyHistory(previous,scopeItem) || deniedCommentEdit(previous,item))return true;
+    if(item.type==='خرید' || previous?.type==='خرید')return deniedPurchaseReports(previous,item);
     const reportsChanged=JSON.stringify(comparable(previous,'executionReports'))!==JSON.stringify(comparable(item,'executionReports'));
     return reportsChanged && (!canWriteExecutionItem(permissions,scopeItem) || (!manageDaily && !executionFollowUpIds(previous).some(id=>contactIds.has(id))));
   });

@@ -125,8 +125,14 @@ export function saveIndependentPurchase(projectId,draft,existing){
   const checked=validate(projectId,null,draft,old);
   if(!checked.ok)return checked;
   const now=Date.now();
+  const history=oddJobHistory(projectId,old||{},old?'odd_job_edited':'odd_job_created',now);
+  if(old){
+    const entry=history.at(-1);
+    const change=workFormHistoryEntry(project,old,checked.value,entry.actor,now);
+    if(change)entry.reason=change.reason;
+  }
   const task=normalizeWorkTask({...old,...checked.value,amount:draft.purchaseRecord?.total||draft.purchaseQuote?.amount||0,
-    createdAt:old?.createdAt||now,updatedAt:now,executionHistory:oddJobHistory(projectId,old||{},old?'odd_job_edited':'odd_job_created',now)});
+    createdAt:old?.createdAt||now,updatedAt:now,executionHistory:history});
   const saved=projectRepository.updateProject(projectId,current=>({...current,standaloneWorks:old
     ?current.standaloneWorks.map(row=>row.id===task.id?task:row):[...(current.standaloneWorks||[]),task]}));
   if(!saved)return {ok:false,code:'persist'};
