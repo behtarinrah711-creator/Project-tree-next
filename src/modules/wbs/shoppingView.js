@@ -1,3 +1,4 @@
+import {openExecutionInterruption} from './executionInterruption.js';
 import {itemTable,purchaseLines,purchaseNotes,exportPurchases} from './purchaseList.js';
 import {purchaseSteps} from '../../domain/wbs/purchaseSteps.js';
 import {needsQuoteReview,policyOf} from '../../domain/wbs/purchasePolicy.js';
@@ -7,8 +8,8 @@ import {openFileViewer} from '../files/fileViewer.js';
 import {renderTodayView} from './todayView.js';
 import { canManageExecutionReports, canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { todayApi, COMMENT_MIN_LENGTH, REJECTION_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
-import { executionReportDay, contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
-import { collectShoppingItems } from '../../domain/wbs/shoppingDomain.js';
+import { executionInterruption,executionReportDay, contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
+import { matchesPurchaseMode, collectShoppingItems } from '../../domain/wbs/shoppingDomain.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { currentExecutionActor, isExecutionApprover, isExecutionAssignee } from './executionActor.js';
@@ -141,12 +142,13 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const manager=writable && canManageExecutionReports(project.id,'execution:shopping');
   const title=entity.title||entity.text||'خرید';
   const lines=purchaseLines(entity);
+  const stop=!pending && executionInterruption(entity,tehranTodayJalali());
   const {steps,label,next}=purchaseSteps(entity,policyOf(project.settings),pending);
   const quantity=toPersianDigits(String(lines.length));
   const overview=`
     <strong>${esc(title)}</strong>
     <small>${esc(item.path.join(' ← '))}</small>
-    <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
+    <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${stop?esc((stop.type==='planned_pause'?'در انتظار':'متوقف')+' · '+stop.reason):label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
     <span class="purchase-line"><span>${assignee?'مسئول پیگیری: '+esc(contactName(assignee)):'بدون مسئول پیگیری'}</span>
       <span>${entity.purchaseRecord?.total?'فاکتور: '+formatMoney(entity.purchaseRecord.total):entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
   card.innerHTML=approval?'<div class="purchase-summary">'+overview+'</div>':
@@ -203,32 +205,46 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     if(panel.open) for(const other of panels) if(other!==panel) other.open=false;
   };
   const log=(day=today)=>openDailyExecutionReport({projectId:project.id,item,actor:currentActor,day,onChanged,
-    onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
+    onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید',purchaseNote:true});
   const complete=documentRef.createElement('button');
   complete.type='button';
-  complete.textContent=pending?'پس گرفتن درخواست تأیید':'ثبت گزارش';
+  complete.textContent=pending?'پس گرفتن درخواست تأیید':'اعلام اتمام خرید';
   complete.onclick=()=>{
     if(pending){
       const result=todayApi.withdrawCompletion(activeProjectId,refOf(item),actor());
       if(!result.ok){window.KarhaUI?.showToast?.('لغو ارسال ممکن نیست');return;}
       activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();return;
     }
-    log();
+    openWbsSheet({title:'اعلام اتمام خرید',saveLabel:'تأیید',autoFocus:false,
+      body(root){root.textContent='خرید «'+title+'» انجام شده است؟';},
+      onSave(){
+        const result=todayApi.finishPurchase(project.id,refOf(item),currentActor);
+        if(!result.ok){
+          window.KarhaUI?.showToast?.(result.message || 'وضعیت یا دسترسی خرید را بررسی کنید');
+          return false;
+        }
+        activeMode='pending';onChanged?.();return true;
+      }
+    });
   };
   const mayApprove=writable && isExecutionApprover(entity,currentActor);
   if(pending){
     if(mayApprove){const approve=documentRef.createElement('button');approve.type='button';approve.textContent='تأیید خرید';approve.addEventListener('click',()=>{todayApi.approve(activeProjectId,refOf(item),actor());onChanged?.();});const reject=documentRef.createElement('button');reject.type='button';reject.className='is-danger';reject.textContent='رد';reject.addEventListener('click',()=>openReject(item,onChanged));actions.append(approve,reject);}
   }
-  if(assigned || manager && !pending) actions.prepend(complete);
-  if(manager && pending){
-    const report=documentRef.createElement('button');
-    report.type='button';report.textContent='ثبت گزارش';
-    report.onclick=()=>log();
-    actions.prepend(report);
+  if(!stop && (assigned && !entity.completed || manager && !pending))actions.prepend(complete);
+  if(!pending && assigned && currentActor.contactId && String(entity.assigneeContactId)===String(currentActor.contactId)){
+    if(stop){
+      link(actions,'مشاهده توقف',()=>openExecutionInterruption(project,item,currentActor,onChanged,null,{editing:stop}));
+      link(actions,'ازسرگیری خرید',()=>{
+        const result=todayApi.saveInterruption(project.id,refOf(item),{id:stop.id,resume:true},currentActor);
+        if(!result.ok)return window.KarhaUI?.showToast?.(result.resumeOn?'تاریخ مجاز ازسرگیری '+formatDate(result.resumeOn):'شرایط شروع مجدد را بررسی کنید');
+        activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();
+      });
+    }else link(actions,'ثبت توقف',()=>openExecutionInterruption(project,item,currentActor,onChanged));
   }
   actions.classList.add('buy-links');
   operations.append(actions);
-  if(!pending && assigned){
+  if(!pending && assigned && !stop){
     const slot=documentRef.createElement('span');slot.className='today-status-slot';
     const start=link(slot,entity.actualStart?'لغو شروع':'شروع',()=>{
       const result=entity.actualStart?todayApi.cancelStart(project.id,refOf(item),currentActor):todayApi.start(project.id,refOf(item),currentActor);
@@ -249,11 +265,15 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
           row.className='buy-step '+(step.done?'done':step===next?'waiting':'');
           row.textContent=step===next?step.waiting:step.name;timeline.append(row);
         }
-        if(pending || entity.completed)timeline.append(label);
+        if(stop)appendText(timeline,[stop.reason,stop.description,formatDate(stop.day)].filter(Boolean).join(' · '));
+        else if(pending || entity.completed)timeline.append(label);
         const docs=block(root,'اسناد خرید');
         appendPurchaseDocuments(docs,documentRef,project,entity);
         if(!docs.querySelector('details'))docs.append('سندی ثبت نشده است.');
         const reports=block(root,'گزارش‌ها و نظرات',section==='reports');
+        if((manager || assigned && !pending) && !stop){
+          link(reports,'ثبت یادداشت',()=>log());
+        }
         reports.append(renderReports(documentRef,entity,manager?log:null),renderComments(documentRef,item,()=>{closeWbsSheet();onChanged?.();},writable));
         block(root,'مشخصات خرید').append(meta+' · برآورد: '+formatMoney(item.amount)+' · '+(assignee?contactName(assignee):'بدون مسئول'));
         appendPurchaseHistory(root,documentRef,entity);
@@ -279,7 +299,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     editItems=id=>edit('items',id);
     info.replaceChildren(info.querySelector('summary'));
     showItems(info,editItems);
-    if(item.kind!=='work' && !pending && !entity.completed){
+    if(item.kind!=='work' && !pending && !entity.completed && !stop){
       if(label==='در انتظار پیش‌فاکتور')link(actions,'ثبت پیش‌فاکتور',()=>edit('quote'));
       else if(label==='در انتظار سفارش')link(actions,'ثبت سفارش',()=>edit('order'));
       else if(label==='در انتظار تحویل')link(actions,'ثبت تحویل',()=>edit('delivery'));
@@ -295,6 +315,6 @@ export function renderShoppingView(project,documentRef=document,onChanged){
   activeProject=project;
   if(activeProjectId!==String(project?.id||'')){activeProjectId=String(project?.id||'');activeMode='today';}
   return renderTodayView(project,documentRef,onChanged,{shopping:{
-    mode:activeMode,setMode:mode=>{activeMode=mode;},exportPurchases,collect:collectShoppingItems,renderCard:renderShoppingCard,
+    mode:activeMode,setMode:mode=>{activeMode=mode;},exportPurchases,matchesPurchaseMode,collect:collectShoppingItems,renderCard:renderShoppingCard,
   }});
 }

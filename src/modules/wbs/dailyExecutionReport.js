@@ -237,7 +237,7 @@ function reportWasSaved(snapshot,projectId,ref,day,expected,statusOnly,checkStat
     report.updatedAt===wanted.updatedAt && report.createdAt===wanted.createdAt);
 }
 
-export function openDailyExecutionReport({ projectId, item, actor, onChanged, onSubmitted, onReturn, statusControls=false, day=tehranTodayJalali(), subject='کار' }){
+export function openDailyExecutionReport({ projectId, item, actor, onChanged, onSubmitted, onReturn, statusControls=false, day=tehranTodayJalali(), subject='کار',purchaseNote=false }){
   let current=todayReportOf(item.entity,day);
   let photos=[...(current?.photos||[])];
   const purchaseReport=item.entity.type==='خرید';
@@ -247,6 +247,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
   const manager=canManageExecutionReports(projectId,purchaseReport?'execution:shopping':'execution:today');
   const finalized=['approved','pending_approval'].includes(executionStatus(item.entity));
   const isNote=()=>{
+    if(purchaseNote && purchaseReport)return true;
     if(day>tehranTodayJalali() || manager && (finalized || !purchaseReport && !statusControls && !isExecutionAssignee(item.entity,actor)))return true;
     if(!statusControls)return false;
     const stop=interruptionReportOf(item.entity,day);
@@ -254,7 +255,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       Boolean(executionInterruption(item.entity,day) || stop && stop.resumedOn!==day);
   };
   const sheet=openWbsSheet({
-    title:statusControls?`ثبت گزارش ${item.entity.title || item.entity.text || subject}`:`ثبت گزارش:\n${item.entity.title || item.entity.text || subject}`,
+    title:purchaseNote?'یادداشت خرید':statusControls?`ثبت گزارش ${item.entity.title || item.entity.text || subject}`:`ثبت گزارش:\n${item.entity.title || item.entity.text || subject}`,
     saveLabel:'ذخیره', presentation:'stage-create', autoFocus:false,
     historyKey:`execution-report:${projectId}:${item.id}:${day}`,
     reuseHistoryOnReplace:true,
@@ -281,7 +282,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day,status=>workFields?.setStatus(status));
         const description=textarea(document,current?.description||'');
         description.rows=2;
-        fields.append(fieldRow('شرح گزارش',description));
+        fields.append(fieldRow(purchaseNote?'یادداشت پیگیری':'شرح گزارش',description));
         if(statusControls && !purchaseReport && !isNote()){
           workFields=dailyWorkFields(fields,{project:projectRepository.find(projectId),item,day,current});
           workFields.setStatus(dailyStatus.status);

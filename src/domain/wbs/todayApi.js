@@ -256,6 +256,22 @@ export const todayApi = {
       return updated;
     });
   },
+  finishPurchase(projectId,ref,actor,clock=Date.now){
+    const scope='execution:shopping';
+    if(!canWriteProjectModule(projectId,scope))return {ok:false,code:'forbidden'};
+    const entity=todayRepository.get(projectId,ref);
+    const by=actorValue(actor);
+    if(entity?.type!=='خرید' || entity.trashed ||
+      (!executionFollowUpIds(entity).includes(by.contactId) && !canManageExecutionReports(projectId,scope)))
+      return {ok:false,code:'forbidden'};
+    if(entity.completed || ['approved','pending_approval'].includes(entity.completionState))return {ok:false,code:'locked'};
+    const at=clock(),day=tehranTodayJalali(new Date(at));
+    if(executionInterruption(entity,day))return {ok:false,code:'interruption_exists'};
+    const message=purchaseIssue(entity,policyOf(projectRepository.find(projectId)?.settings),true);
+    if(message)return {ok:false,code:'purchase_required',message};
+    return mutate(projectId,ref,current=>completeExecution({...current,progress:100},ref,by,at,day),
+      {completion:saved=>saved.completed||undefined});
+  },
   setProgress(projectId,ref,value,actor,clock=Date.now,selectedDay){
     const by=actorValue(actor);
     const entity=todayRepository.get(projectId,ref);
@@ -578,4 +594,3 @@ export const todayApi = {
     })); // Rejection already reopens the task. setCompleted(false) also resets its reported progress.
   },
 };
-

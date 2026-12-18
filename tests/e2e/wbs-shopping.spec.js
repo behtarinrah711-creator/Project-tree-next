@@ -50,7 +50,8 @@ test('shopping is a native WBS view with its own modular surface', async ({ page
   await expect(page.locator('.wbs-shopping-frame').getByRole('tab',{name:'امروز',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.locator('.wbs-shopping-body')).toBeVisible();
   await expect(page.locator('.wbs-shopping-frame .today-task-tabs').getByRole('tab')).toHaveText(['همه','عقب‌افتاده','امروز','آینده','تکمیل','بی زمان','انتظار','متوقف']);
-  await expect(page.locator('.wbs-shopping-frame .today-task-secondary').getByRole('button')).toHaveText(['همه مراحل','فیلتر اشخاص','تقویم']);
+  await expect(page.locator('.wbs-shopping-frame .today-task-secondary').getByRole('button')).toHaveText(['همه مراحل','فیلتر اشخاص','تقویم','+', '']);
+  await expect(page.locator('.today-task-secondary .wbs-export-tool svg')).toBeVisible();
   await page.locator('.wbs-shopping-frame').getByRole('button',{name:'فیلتر اشخاص',exact:true}).click();
   const filterSheet=page.locator('#wbsSheetOverlay');
   await expect(filterSheet).toContainText('مسئول پیگیری');
@@ -79,11 +80,12 @@ test('shopping is a native WBS view with its own modular surface', async ({ page
 test('shopping report, comment and approval use the same WBS purchase entity',async({page})=>{
   await page.locator('.wbs-tab[aria-label="خریدها"]').click();
   let card=page.locator('.shopping-item-card[data-entity-id="w1"]');
-  await card.locator('.purchase-operations > summary').click();
-  await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
+  await card.locator('.purchase-overview').click();
+  await page.locator('.buy-detail').getByText('گزارش‌ها و نظرات',{exact:true}).click();
+  await page.getByRole('button',{name:'ثبت یادداشت',exact:true}).click();
   await page.locator('[name="reportDescription"]').fill('پیش‌فاکتور آهن دریافت شد');
   await expect(page.locator('[name="reportProgress"]')).toHaveCount(0);
-  await expect(page.locator('[name="finishPurchase"]')).not.toBeChecked();
+  await expect(page.locator('[name="finishPurchase"]')).toHaveCount(0);
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
   await card.locator('.purchase-overview').click();
   const detail=page.locator('#wbsSheetOverlay.buy-overlay');
@@ -96,9 +98,10 @@ test('shopping report, comment and approval use the same WBS purchase entity',as
   await expect(detail.locator('.today-comments')).toContainText('قیمت با فروشنده بررسی شود');
   await detail.getByRole('button',{name:'بستن',exact:true}).click();
   await card.locator('.purchase-operations > summary').click();
-  await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
-  await expect(page.locator('[name="reportDescription"]')).toHaveValue('پیش‌فاکتور آهن دریافت شد');
-  await page.locator('[name="finishPurchase"]').check();
+  await expect(card.getByRole('button',{name:'ثبت توقف',exact:true})).toBeVisible();
+  await card.getByRole('button',{name:'اعلام اتمام خرید',exact:true}).click();
+  await expect(page.locator('#wbsSheetOverlay')).toContainText('خرید آهن');
+  await expect(page.locator('[name="reportDescription"]')).toHaveCount(0);
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
   await expect(page.locator('.wbs-shopping-frame')).toHaveAttribute('data-mode','pending');
   card=page.locator('.shopping-item-card[data-entity-id="w1"]');

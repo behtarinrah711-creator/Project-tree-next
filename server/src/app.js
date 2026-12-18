@@ -439,7 +439,10 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
       const at=new Date(entry.at);
       const managerStatus=previous && manageDaily && entry.type==='daily_status' &&
         (!prior.has(entry.id) || prior.get(entry.id).type==='daily_status');
-      if(item.type==='خرید' || (!managerStatus && !executionFollowUpIds(previous).some(id=>contactIds.has(id)))
+      if(item.type==='خرید' && (previous?.type!=='خرید' || !entry.isDailyReport ||
+        !['planned_pause','execution_obstacle'].includes(entry.type) || previous.completed ||
+        ['approved','pending_approval'].includes(previous.completionState)))return true;
+      if((!managerStatus && !executionFollowUpIds(previous).some(id=>contactIds.has(id)))
         || !Number.isFinite(at.getTime()) || !canWriteExecutionItem(permissions,item))return true;
       if(entry.type==='planned_pause'||entry.type==='execution_obstacle'){
         const date=validExecutionDay;

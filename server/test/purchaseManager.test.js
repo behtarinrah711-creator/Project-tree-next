@@ -41,3 +41,20 @@ test('a finalized purchase requires a correction reason and keeps report progres
   after.executionReports=[{...after.executionReports[0],progress:25}];
   assert.equal(denied(),true);
 });
+
+for(const field of ['tasks','standaloneWorks']){
+  test('purchase hold and resume require shopping write access and assignment: '+field,()=>{
+    const entry={id:'stop',type:'execution_obstacle',day:'1405/09/28',at:Date.now(),role:'unknown',
+      reasonId:'funding',reason:'عدم تأمین مالی',description:'تأمین وجه انجام نشد',isDailyReport:true,multiday:true,attributedContacts:[]};
+    const held={...original,executionHistory:[entry]};
+    const resumed={...original,executionHistory:[{...entry,resumedOn:'1405/09/29'}]};
+    for(const [before,after] of [[original,held],[held,resumed]]){
+      const denied=(level,person)=>hasDeniedExecutionChanges({[field]:[before]},{[field]:[after]},
+        {modules:{[scope]:level,'execution:today':'full'}},null,'buyer',new Set([person]),'member');
+      assert.equal(denied('full','person'),false);
+      assert.equal(denied('view','person'),true);
+      assert.equal(denied('none','person'),true);
+      assert.equal(denied('full','other'),true);
+    }
+  });
+}
