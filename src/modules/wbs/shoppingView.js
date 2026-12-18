@@ -146,6 +146,15 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       </details>
     </div>`;
   appendPurchaseDocuments(card.querySelector('.purchase-info'),documentRef,project,entity);
+  const actions=documentRef.createElement('div');actions.className='today-task-actions';
+  if(approval){
+    if(approval.action){
+      actions.appendChild(approval.action);
+      card.appendChild(actions);
+    }
+    card.appendChild(renderReports(documentRef,entity));
+    return card;
+  }
   const panels=card.querySelectorAll('.purchase-panels > details');
   for(const panel of panels) panel.ontoggle=()=>{
     if(panel.open) for(const other of panels) if(other!==panel) other.open=false;
@@ -161,15 +170,6 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     }
     openDailyExecutionReport({projectId:activeProjectId,item,actor:currentActor,onChanged,onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
   };
-  const actions=documentRef.createElement('div');actions.className='today-task-actions';
-  if(approval){
-    if(approval.action){
-      actions.appendChild(approval.action);
-      card.appendChild(actions);
-    }
-    card.appendChild(renderReports(documentRef,entity));
-    return card;
-  }
   const mayApprove=writable && isExecutionApprover(entity,currentActor);
   if(pending){
     if(mayApprove){const approve=documentRef.createElement('button');approve.type='button';approve.textContent='تأیید خرید';approve.addEventListener('click',()=>{todayApi.approve(activeProjectId,refOf(item),actor());onChanged?.();});const reject=documentRef.createElement('button');reject.type='button';reject.className='is-danger';reject.textContent='رد';reject.addEventListener('click',()=>openReject(item,onChanged));actions.append(approve,reject);}
