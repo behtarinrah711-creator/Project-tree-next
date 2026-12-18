@@ -25,6 +25,9 @@ test('contract list includes pending reviews and searches beyond the first page'
   const list=body.children.find(x=>x.className==='contract-list');
   const tabs=body.children.find(x=>x.className==='contract-category-tabs');
   const tab=title=>tabs.children.find(button=>button.textContent.startsWith(title+' ('));
+  assert.equal(tab('همه')['aria-pressed'],'true');
+  assert.equal(list.children.length,205);
+  tab('فعال').onclick();
   assert.equal(tab('فعال')['aria-pressed'],'true');
   assert.equal(list.children.length,0);
   tab('در حال تنظیم').onclick();
