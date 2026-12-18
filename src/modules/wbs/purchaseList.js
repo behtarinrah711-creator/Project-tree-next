@@ -1,0 +1,110 @@
+import {openWbsSheet} from './wbsSheet.js';
+import {toPersianDigits} from '../../ui/digits.js';
+
+export function purchaseLines(entity){
+  return (entity.purchaseItems||[]).filter(row=>row?.name);
+}
+export function purchaseNotes(entity){
+  return entity.purchaseRecord?.instructions || (entity.kind==='work'?entity.description:'') || '';
+}
+function element(tag,text){
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  return node;
+}
+export function itemTable(lines,edit){
+  const table=element('table');
+  table.className='buy-grid';
+  const head=table.createTHead().insertRow();
+  for(const name of ['کالا','مقدار','واحد'])head.append(element('th',name));
+  const body=table.createTBody();
+  for(const line of lines){
+    const row=body.insertRow();
+    const cell=row.insertCell();
+    cell.textContent=line.name;
+    if(line.specification)cell.append(element('small',line.specification));
+    row.insertCell().textContent=toPersianDigits(String(line.quantity));
+    row.insertCell().textContent=line.unit;
+    if(edit){
+      const button=element('button','✎');
+      button.type='button';
+      button.setAttribute('aria-label','ویرایش '+line.name);
+      button.onclick=()=>edit(line.id);
+      cell.prepend(button);
+    }
+  }
+  return table;
+}
+export function exportPurchases(project,items){
+  openWbsSheet({title:'خروجی لیست خرید',autoFocus:false,showSave:false,body(root){
+    root.classList.add('buy-export');
+    const choices=element('section'),preview=element('section'),actions=element('div');
+    actions.className='buy-links';
+    const rows=[];
+    function check(host,name,checked=true){
+      const label=element('label'),box=element('input');
+      box.type='checkbox';box.checked=checked;box.onchange=paint;
+      label.append(box,' '+name);host.append(label);
+      return box;
+    }
+    const notes=check(choices,'نمایش توضیحات تکمیلی');
+    for(const {entity} of items){
+      const lines=purchaseLines(entity);
+      const group=element('details'),heading=element('summary');
+      const name=entity.title||entity.text||'خرید';
+      const all=check(heading,name+' ('+toPersianDigits(String(lines.length))+')',!!lines.length);
+      all.disabled=!lines.length;
+      group.append(heading);
+      const picks=lines.map(line=>check(group,line.name+' · '+toPersianDigits(String(line.quantity))+' '+line.unit));
+      all.onchange=()=>{for(const box of picks)box.checked=all.checked;paint();};
+      rows.push({entity,name,lines,picks,all});
+      choices.append(group);
+    }
+    const share=element('button','اشتراک‌گذاری'),print=element('button','چاپ / PDF');
+    actions.append(share,print);
+    root.append(choices,actions,preview);
+    let text;
+    function paint(){
+      text='لیست خرید '+(project.name||'');
+      preview.replaceChildren(element('h3',text));
+      let count=0;
+      for(const {entity,name,lines,picks,all} of rows){
+        const selected=lines.filter((_,i)=>picks[i].checked);
+        all.checked=!!selected.length && selected.length===lines.length;
+        all.indeterminate=!!selected.length && !all.checked;
+        if(!selected.length)continue;
+        count+=selected.length;
+        preview.append(element('h4',name),itemTable(selected));
+        text+='\n\n'+name;
+        for(const row of selected)text+='\n• '+row.name+' — '+row.quantity+' '+row.unit+(row.specification?' · '+row.specification:'');
+        if(notes.checked && purchaseNotes(entity)){
+          preview.append(element('p',purchaseNotes(entity)));
+          text+='\n'+purchaseNotes(entity);
+        }
+      }
+      if(!count)preview.append(element('p','قلمی انتخاب نشده است. ابتدا اقلام خرید را ثبت یا انتخاب کنید.'));
+      share.disabled=print.disabled=!count;
+    }
+    paint();
+    share.onclick=async()=>{
+      try{
+        if(navigator.share)return await navigator.share({text});
+        await navigator.clipboard.writeText(text);
+        share.textContent='کپی شد';
+      }catch(error){
+        if(error.name!=='AbortError')window.prompt('متن لیست خرید',text);
+      }
+    };
+    print.onclick=()=>{
+      const frame=element('iframe');
+      frame.style.cssText='position:fixed;width:0;height:0;border:0';
+      root.append(frame);
+      const doc=frame.contentDocument;
+      doc.dir='rtl';doc.title='لیست خرید';
+      doc.head.append(element('style','body{font:14px/1.8 Tahoma,sans-serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px}small{display:block}tr{break-inside:avoid}h4{break-after:avoid}p{white-space:pre-wrap}'));
+      doc.body.append(preview.cloneNode(true));
+      frame.contentWindow.onafterprint=()=>frame.remove();
+      frame.contentWindow.print();
+    };
+  }});
+}

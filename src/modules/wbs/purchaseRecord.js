@@ -56,6 +56,10 @@ export function purchaseRecordFields({task,projectId,contacts,rules,numericButto
     },{once:true});
   }
   if(rules.request==='optional')toggle(element,'نیاز به تأیید درخواست خرید','request');
+  const instructions=document.createElement('textarea');
+  instructions.className='wbs-input';instructions.rows=2;
+  instructions.value=record.instructions||'';
+  add(panel('توضیحات تکمیلی'),'شرایط خرید و تحویل','instructions',instructions,()=>instructions.value.trim());
   if(rules.quoteReview==='optional')toggle(element,'نیاز به تأیید پیش‌فاکتور','quoteReview',!!task.purchaseQuote);
   if(rules.review==='optional')toggle(element,'نیاز به تأیید نهایی خرید','review',!!task.approvalContactId);
   if(rules.invoice!=='off'){

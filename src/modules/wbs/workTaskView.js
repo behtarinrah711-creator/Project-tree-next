@@ -102,7 +102,7 @@ function optionButton({ name, value, options, onChange, placeholder = 'انتخ�
   paint();return clear?.wrap||root;
 }
 
-function numericButton(name, value, { money=false, suffix='', onChange, decimal=name==='taskWeight', unit }={}){
+export function numericButton(name, value, { money=false, suffix='', onChange, decimal=name==='taskWeight', unit }={}){
   const button=document.createElement('button');
   button.type='button';button.name=name;button.className='wbs-input wbs-inline-number';button.dataset.value=String(value ?? 0);
   const paint=()=>{button.textContent=`${new Intl.NumberFormat('fa-IR',unit?{maximumSignificantDigits:15}:{}).format(Number(button.dataset.value)||0)}${money?' تومان':suffix}`;};
@@ -860,7 +860,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
       }
       const initial=schedulePanel || typePanel || (saveStandalone && extras);
       if(initial)initial.open=true;
-      const remove=root.querySelector('.wbs-task-delete');
+      const remove=root.querySelector(':scope > .wbs-task-delete');
       if(remove)root.append(remove);
     },
     onSave(root){

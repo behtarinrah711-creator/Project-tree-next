@@ -1,3 +1,5 @@
+import {purchaseItemsField} from './purchaseItemsField.js';
+import {validatePurchaseItems} from '../../domain/wbs/purchaseItems.js';
 import { stageGanttColors, stageGanttColor } from '../../domain/wbs/stageGanttColors.js';
 import { openStageMilestoneSheet, workMilestoneField } from './stageMilestoneSheet.js';
 import { stageMilestones } from '../../domain/wbs/stageMilestones.js';
@@ -46,10 +48,10 @@ function showsManualCost(item){
   return !tasks.length || (isWork(item) && tasks.some(task=>task.isSubwork));
 }
 
-export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=false}={}){
+export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=false,purchaseNumber}={}){
   let titleEditor;
   let saving=false;
-  let milestoneField;
+  let milestoneField,items;
   let ganttColor;
   const overlay=openWbsSheet({
     title:'مرحله:',presentation:'stage-create',autoFocus:false,readOnly,
@@ -62,6 +64,10 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       description.value=stage.description || '';
       description.rows=2;
       root.appendChild(fieldRow('توضیح اختیاری',description));
+      if(purchaseNumber && stage.type==='خرید'){
+        items=purchaseItemsField(document,stage.purchaseItems,{readOnly,numericButton:purchaseNumber});
+        root.append(items.element);
+      }
       root.classList.add('wbs-stage-edit-body');
       const project=projectRepository.find(projectId);
       const isRoot=project?.tasks?.some(item=>item.id===stage.id);
@@ -135,6 +141,14 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       const latest=wbsApi.get(projectId,stage.id);
       const costPatch=cost && showsManualCost(latest)?{manualCost:amount}:{};
       const patch={text:title,progressWeight:weight,description:root.querySelector('[name="description"]').value.trim(),...costPatch};
+      if(items){
+        const result=validatePurchaseItems(items.value());
+        if(!result.ok){window.KarhaUI?.showToast?.('نام، مقدار و واحد هر قلم را کامل کنید');return false;}
+        if(JSON.stringify(stage.purchaseItems||[])!==JSON.stringify(result.items)){
+          if(latest.purchaseOrder){window.KarhaUI?.showToast?.('ابتدا سفارش ثبت‌شده را بررسی کنید');return false;}
+          patch.purchaseItems=result.items;
+        }
+      }
       if(ganttColor!==undefined && ganttColor!==stageGanttColor(stage.ganttColor))patch.ganttColor=ganttColor;
       const at=Date.now();
       if(latest && isWork(latest)){

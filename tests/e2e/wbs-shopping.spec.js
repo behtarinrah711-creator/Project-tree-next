@@ -9,7 +9,7 @@ const project = {
   location: 'تهران',
   tasks: [
     { id:'s1', kind:'stage', text:'فونداسیون', progressWeight:1, subtasks:[
-      { id:'w1', kind:'work', text:'خرید آهن', type:'خرید', priority:'high', assigneeContactId:'c1', approvalContactId:'c1', progress:0, progressWeight:1, quantity:2, unitCost:5000, scheduleStart:today, scheduleEnd:today, subtasks:[] },
+      { id:'w1', kind:'work', text:'خرید آهن', type:'خرید', purchaseItems:[{id:'steel',name:'میلگرد',unit:'کیلوگرم',quantity:250,specification:'آجدار'}], priority:'high', assigneeContactId:'c1', approvalContactId:'c1', progress:0, progressWeight:1, quantity:2, unitCost:5000, scheduleStart:today, scheduleEnd:today, subtasks:[] },
       { id:'w2', kind:'work', text:'اجرای آهن', type:'اجرا', progress:0, progressWeight:1, scheduleStart:today, scheduleEnd:today, subtasks:[] },
     ] },
   ],
@@ -59,7 +59,9 @@ test('shopping is a native WBS view with its own modular surface', async ({ page
   const card=page.locator('.shopping-item-card[data-entity-id="w1"]');
   await expect(card).toContainText('خرید آهن');
   await expect(card).toContainText('فونداسیون');
-  await expect(card).toContainText('اهمیت: مهم');
+  await card.locator('.purchase-overview').click();
+  await expect(page.locator('#wbsSheetOverlay')).toContainText('اهمیت: مهم');
+  await page.locator('#wbsSheetOverlay .close-btn').click();
   await expect(card).toContainText('۱۰٬۰۰۰ تومان');
   await expect(card).toContainText('مسئول پیگیری: مهندس احمدی');
   await expect(card.locator('.today-status-slot .today-start')).toHaveText('شروع');
@@ -80,28 +82,41 @@ test('shopping report, comment and approval use the same WBS purchase entity',as
   await card.locator('.purchase-operations > summary').click();
   await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
   await page.locator('[name="reportDescription"]').fill('پیش‌فاکتور آهن دریافت شد');
-  await page.locator('[name="reportProgress"]').click();
-  for(const digit of '90') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
-  await page.locator('#numpadDoneBtn').click();
+  await expect(page.locator('[name="reportProgress"]')).toHaveCount(0);
+  await expect(page.locator('[name="finishPurchase"]')).not.toBeChecked();
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
-  await expect(card).toContainText('پیش‌فاکتور آهن دریافت شد');
   await card.locator('.purchase-overview').click();
-  await expect(page.locator('#wbsSheetOverlay .today-report')).toContainText('پیش‌فاکتور آهن دریافت شد');
-  await page.locator('#wbsSheetOverlay').getByRole('button',{name:'بستن',exact:true}).click();
-  await card.locator('.purchase-operations > summary').click();
-  await card.locator('[name="comment"]').fill('قیمت با فروشنده بررسی شود');
-  await card.locator('.today-comment-form button').click();
-  await expect(card).toContainText('قیمت با فروشنده بررسی شود');
+  const detail=page.locator('#wbsSheetOverlay.buy-overlay');
+  await detail.getByText('گزارش‌ها و نظرات',{exact:true}).click();
+  await expect(detail.locator('.today-report')).toContainText('پیش‌فاکتور آهن دریافت شد');
+  await detail.locator('[name="comment"]').fill('قیمت با فروشنده بررسی شود');
+  await detail.locator('.today-comment-form button').click();
+  await card.locator('.purchase-overview').click();
+  await detail.getByText('گزارش‌ها و نظرات',{exact:true}).click();
+  await expect(detail.locator('.today-comments')).toContainText('قیمت با فروشنده بررسی شود');
+  await detail.getByRole('button',{name:'بستن',exact:true}).click();
   await card.locator('.purchase-operations > summary').click();
   await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
-  await page.locator('[name="reportProgress"]').click();
-  await expect(page.locator('#numpadDisplay')).toContainText('۹۰');
-  for(let digit=0;digit<2;digit++) await page.locator('#numpadBackspace').click();
-  for(const digit of '100') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
-  await page.locator('#numpadDoneBtn').click();
+  await expect(page.locator('[name="reportDescription"]')).toHaveValue('پیش‌فاکتور آهن دریافت شد');
+  await page.locator('[name="finishPurchase"]').check();
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
   await expect(page.locator('.wbs-shopping-frame')).toHaveAttribute('data-mode','pending');
   card=page.locator('.shopping-item-card[data-entity-id="w1"]');
   await expect(card).toContainText('در انتظار تأیید خرید');
   await expect.poll(()=>page.evaluate(()=>{const item=window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0];return{reports:item.executionReports.length,comments:item.executionComments.length,state:item.completionState};})).toEqual({reports:1,comments:1,state:'pending_approval'});
+});
+
+test('shopping list exports only selected items without internal amounts',async({page})=>{
+  await page.locator('.wbs-tab[aria-label="خریدها"]').click();
+  const card=page.locator('.shopping-item-card[data-entity-id="w1"]');
+  await card.locator('.purchase-info > summary').click();
+  await expect(card.locator('.buy-grid')).toContainText('آجدار');
+  await expect(card.locator('.purchase-track')).toHaveCount(0);
+  await page.getByRole('button',{name:'خروجی لیست خرید',exact:true}).click();
+  const sheet=page.locator('#wbsSheetOverlay .buy-export');
+  await expect(sheet.locator('table')).toContainText('میلگرد');
+  await expect(sheet).not.toContainText('تومان');
+  await sheet.locator('summary input').uncheck();
+  await expect(sheet.locator('table')).toHaveCount(0);
+  await expect(sheet.getByRole('button',{name:'اشتراک‌گذاری'})).toBeDisabled();
 });

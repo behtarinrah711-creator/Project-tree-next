@@ -25,23 +25,6 @@ function textarea(documentRef, value){
   return field;
 }
 
-function progressInput(documentRef, value, editing){
-  const button=documentRef.createElement('button');
-  button.type='button';
-  button.name='reportProgress';
-  button.className='wbs-input today-progress-input';
-  button.dataset.value=String(Math.min(100,Math.max(0,Number(value)||0)));
-  const paint=()=>{ button.textContent='٪'+toPersianDigits(button.dataset.value); };
-  button.addEventListener('click',()=>openNumpadGeneric(editing?button.dataset.value:'',raw=>{
-    if(raw!==''){
-      button.dataset.value=String(Number(raw));
-      paint();
-    }
-  },{prefix:'٪',suffix:'',maxLen:3,group:false,validate:raw=>Number(raw)>100?'درصد پیشرفت حداکثر ۱۰۰ است':''}));
-  paint();
-  return button;
-}
-
 const toast=message=>window.KarhaUI?.showToast?.(message);
 
 export function appendReportPhotos(root,photos){
@@ -309,7 +292,12 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
           reason.rows=2;
           fields.append(fieldRow('دلیل اصلاح گزارش نهایی',reason));
         }
-        if(purchaseReport && !isNote())fields.append(fieldRow('درصد پیشرفت',progressInput(document,current?.progress ?? item.entity.progress,Boolean(current))));
+        if(purchaseReport && !isNote()){
+          const finish=document.createElement('input');
+          finish.type='checkbox';finish.name='finishPurchase';
+          finish.checked=current?.progress===100;
+          fields.append(fieldRow('اعلام اتمام خرید',finish));
+        }
         const attachments=document.createElement('div');
         const note=document.createElement('div');
         note.className='today-upload-note';
@@ -338,7 +326,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       }
       const noteOnly=Boolean(isNote());
       const progress=purchaseReport && !noteOnly
-        ? Number(root.querySelector('[name="reportProgress"]').dataset.value)
+        ? (root.querySelector('[name="finishPurchase"]').checked?100:Number(current?.progress ?? item.entity.progress)||0)
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
       const correctionReason=root.querySelector('[name="reportCorrectionReason"]')?.value || '';
