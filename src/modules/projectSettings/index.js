@@ -1,3 +1,4 @@
+import {purchaseSettings} from './purchaseRules.js';
 import { PROJECT_WEEKDAYS, projectClosedWeekdays } from '../../domain/wbs/projectCalendar.js';
 import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
 import { STAGE_EXAMPLES } from '../../domain/wbs/stagePresentation.js';
@@ -156,6 +157,11 @@ export default {
       calendar.append(row);
     }
     list.append(group,delays,calendar);
+    list.append(purchaseSettings(project,isProjectOwner(projectId) && canEditCalendar(),purchaseRules=>{
+      if(!isProjectOwner(projectId) || !canEditCalendar())return;
+      const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,purchaseRules}}));
+      if(saved){markDirty(projectId);persist();window.KarhaUI?.showToast?.("تنظیمات خرید ذخیره شد");}
+    }));
     body.appendChild(list);
     return { projectId, moduleId:this.id };
   },

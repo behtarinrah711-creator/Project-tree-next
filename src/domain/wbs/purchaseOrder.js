@@ -1,6 +1,10 @@
 import { executionApproverIds } from './workTaskModel.js';
 import { scheduleDate } from './scheduling.js';
 
+export function needsQuoteReview(task,rules){
+  const mode=rules?.quoteReview||'required';
+  return mode==='required' || (mode==='optional' && task.purchaseRecord?.quoteReview!==false);
+}
 export function validatePurchaseOrder(task, projectId, taskId){
   const quote=task.purchaseQuote;
   const order=task.purchaseOrder;
@@ -50,7 +54,8 @@ export function approvePurchaseQuote(task,actor,at){
   return {...task,purchaseQuoteApproval:{key,votes:[...votes,{contactId:actor.contactId,at}]},updatedAt:at};
 }
 
-export function purchaseOrderApprovalRequired(task,previous){
+export function purchaseOrderApprovalRequired(task,previous,rules){
+  if(!needsQuoteReview(task,rules))return false;
   if(task?.type!=='خرید' || !task.hasPreInvoice || !task.purchaseOrder)return false;
   const orderKey=({supplierId,deliveryDate,lines=[]})=>JSON.stringify([
     supplierId,deliveryDate,(Array.isArray(lines)?lines:[]).map(line=>[line?.itemId,line?.quantity,line?.unitPrice??null]),

@@ -1,3 +1,4 @@
+import {needsQuoteReview,policyOf} from '../../domain/wbs/purchasePolicy.js';
 import {executionApproverIds} from '../../domain/wbs/workTaskModel.js';
 import {pendingPurchaseQuoteApprovers,purchaseQuoteKey} from '../../domain/wbs/purchaseOrder.js';
 import {openFileViewer} from '../files/fileViewer.js';
@@ -52,6 +53,28 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
     details.append(summary,list);
     card.append(details);
   }
+  const record=entity.purchaseRecord;
+  if(record && (record.total || record.paid || record.delivered || record.invoice?.length)){
+    const info=documentRef.createElement('details');
+    const summary=documentRef.createElement('summary');
+    summary.textContent='فاکتور، پرداخت و تحویل';
+    info.append(summary);
+    const person=id=>contactName(project.contacts?.find(c=>String(c.id)===id));
+    const line=value=>{const row=documentRef.createElement('p');row.textContent=value;info.append(row);};
+    if(record.total)line('فاکتور · '+formatDate(record.date)+' · '+formatMoney(record.total));
+    if(record.paid)line('پرداخت · '+person(record.payer)+' · '+formatDate(record.paidDate)+' · '+formatMoney(record.paidAmount));
+    if(record.delivered)line('تحویل · '+person(record.receiver)+' · '+formatDate(record.deliveryDate)+' · '+toPersianDigits(record.quantity)+' '+record.unit);
+    for(const [key,label] of [['invoice','فاکتور'],['paymentFiles','رسید پرداخت'],['receipt','رسید تحویل']]){
+      for(const file of record[key]||[]){
+        const open=documentRef.createElement('button');
+        open.type='button';
+        open.textContent=label+' · '+file.name;
+        open.onclick=()=>openFileViewer(file,{onError:message=>window.KarhaUI?.showToast?.(message)});
+        info.append(open);
+      }
+    }
+    card.append(info);
+  }
   if(entity.purchaseQuote || entity.purchaseOrder){
     const details=documentRef.createElement('details');
     const summary=documentRef.createElement('summary');
@@ -70,7 +93,7 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
       row.textContent=['پیش‌فاکتور '+quote.number,formatDate(quote.date),formatMoney(quote.amount),
         quote.deliveryDate && 'موعد پیشنهادی '+formatDate(quote.deliveryDate)].filter(Boolean).join(' · ');
       details.append(row);
-      if(purchaseQuoteKey(entity)){
+      if(purchaseQuoteKey(entity) && needsQuoteReview(entity,policyOf(project.settings))){
         const state=documentRef.createElement('p');
         state.textContent=!executionApproverIds(entity).length?'مسئول تأیید پیش‌فاکتور مشخص نشده':pendingPurchaseQuoteApprovers(entity).length?'پیش‌فاکتور در انتظار تأیید':'پیش‌فاکتور تأیید شده';
         details.append(state);
@@ -131,7 +154,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     <span class="purchase-track"><span style="width:${progress}%"></span></span>
     <span class="purchase-line"><span>${esc(status)}</span><span>${esc(remainingLabel(entity,today))}</span></span>
     <span class="purchase-line"><span>${assignee?'مسئول پیگیری: '+esc(contactName(assignee)):'بدون مسئول پیگیری'}</span>
-      <span>${entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
+      <span>${entity.purchaseRecord?.total?'فاکتور: '+formatMoney(entity.purchaseRecord.total):entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
   card.innerHTML=`
     ${approval?'<div class="purchase-summary">'+overview+'</div>':
       '<button class="purchase-overview" type="button" aria-haspopup="dialog">'+overview+

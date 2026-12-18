@@ -1,3 +1,4 @@
+import {approveRequest,policyOf,needsQuoteReview} from '../../src/domain/wbs/purchasePolicy.js';
 import {approvePurchaseQuote} from '../../src/domain/wbs/purchaseOrder.js';
 import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
@@ -51,7 +52,8 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(kind==='execution-approvals'){
         const scope=body.scope;
         const rejecting=body.action==='reject_execution';
-        const quoteReview=body.action==='approve_purchase_quote';
+        const requestReview=body.action==='approve_purchase_request';
+        const quoteReview=body.action==='approve_purchase_quote' || requestReview;
         const reason=typeof body.reason==='string'?body.reason.trim():'';
         if((rejecting ? scope!=='execution:today' || reason.length<5 : !quoteReview && body.action!=='approve_execution')
           || !['execution:today','execution:shopping'].includes(scope)){
@@ -67,14 +69,17 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
           sendJson(response,409,{message:'این مورد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
         }
         if(quoteReview){
-          const entity=scope==='execution:shopping'?approvePurchaseQuote(item.entity,actor,Date.now()):null;
+          const rules=policyOf(row.payload.settings);
+          const entity=scope!=='execution:shopping'?null:requestReview
+            ?approveRequest(item.entity,rules,actor,Date.now())
+            :needsQuoteReview(item.entity,rules)?approvePurchaseQuote(item.entity,actor,Date.now()):null;
           if(!entity){sendJson(response,403,{message:'این پیش‌فاکتور در انتظار تأیید شما نیست'});return true;}
           const project=applyExecutionApproval(row.payload,item,entity);
           await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(project)]);
           await client.query('COMMIT');committed=true;sendJson(response,200,{entity});
           return true;
         }
-        const actualScope=item.kind!=='standalone' && item.entity.type==='خرید'?'execution:shopping':'execution:today';
+        const actualScope=item.entity.type==='خرید'?'execution:shopping':'execution:today';
         const reviewers=item.entity.oddJobType?[String(item.entity.expenseApproverContactId||'')]:pendingExecutionApproverIds(item.entity);
         if(scope!==actualScope || !actor.contactId || !reviewers.includes(actor.contactId)){
           sendJson(response,403,{message:'این مورد در انتظار تأیید شما نیست'});return true;
