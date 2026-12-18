@@ -97,7 +97,7 @@ export function exportPurchases(project,items){
     };
     print.onclick=()=>{
       const frame=element('iframe');
-      frame.style.cssText='position:fixed;width:0;height:0;border:0';
+      frame.className='purchase-print-frame';
       root.append(frame);
       const doc=frame.contentDocument;
       doc.dir='rtl';doc.title='لیست خرید';

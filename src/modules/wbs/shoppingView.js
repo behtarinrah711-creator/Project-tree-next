@@ -149,13 +149,16 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
     <span class="purchase-line"><span>${assignee?'مسئول پیگیری: '+esc(contactName(assignee)):'بدون مسئول پیگیری'}</span>
       <span>${entity.purchaseRecord?.total?'فاکتور: '+formatMoney(entity.purchaseRecord.total):entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
-  card.innerHTML=`
-    ${approval?'<div class="purchase-summary">'+overview+'</div>':
-      '<button class="purchase-overview" type="button" aria-haspopup="dialog">'+overview+'</button>'}
-    <div class="purchase-panels">
-      <details class="purchase-info" ${approval?'open':''}><summary>اقلام خرید (${quantity})</summary></details>
-      ${approval?'':'<details class="purchase-operations"><summary>عملیات</summary></details>'}
-    </div>`;
+  card.innerHTML=approval?'<div class="purchase-summary">'+overview+'</div>':
+    '<button class="purchase-overview" type="button" aria-haspopup="dialog">'+overview+'</button>';
+  const panelHost=documentRef.createElement('div');
+  panelHost.className='purchase-panels';
+  card.append(panelHost);
+  function appendText(host,text){
+    const row=documentRef.createElement('div');
+    row.textContent=text;
+    host.append(row);
+  }
   function block(host,name,open=false){
     const details=documentRef.createElement('details');
     details.open=open;
@@ -170,20 +173,21 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   }
   function showItems(host,edit){
     if(lines.length)host.append(itemTable(lines,edit));
-    else host.append('هنوز قلمی ثبت نشده است.');
-    if(purchaseNotes(entity))block(host,'توضیحات تکمیلی').append(purchaseNotes(entity));
+    else appendText(host,'هنوز قلمی ثبت نشده است.');
+    if(purchaseNotes(entity))appendText(block(host,'توضیحات تکمیلی'),purchaseNotes(entity));
     if(approval)return;
     const bar=documentRef.createElement('div');bar.className='buy-links';host.append(bar);
     if(edit)link(bar,'+ افزودن قلم',()=>edit());
     if(lines.length)link(bar,'خروجی لیست',()=>exportPurchases(project,[item]));
   }
-  const info=card.querySelector('.purchase-info');
+  const info=block(panelHost,'اقلام خرید ('+quantity+')',!!approval);
+  info.className='purchase-info';
   showItems(info);
   const approver=project.contacts?.find(c=>String(c.id)===String(entity.approvalContactId));
   const meta=(approver?'مسئول تأیید: '+contactName(approver)+' · ':'')+'زمان‌بندی: '+dateText+' · اهمیت: '+priority+(contractor?' · پیمانکار: '+contactName(contractor):'');
   const actions=documentRef.createElement('div');actions.className='today-task-actions';
   if(approval){
-    info.append(meta);
+    appendText(info,meta);
     appendPurchaseDocuments(info,documentRef,project,entity);
     if(approval.action){
       actions.appendChild(approval.action);
@@ -192,7 +196,9 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     card.appendChild(renderReports(documentRef,entity));
     return card;
   }
-  const panels=card.querySelectorAll('.purchase-panels > details');
+  const operations=block(panelHost,'عملیات');
+  operations.className='purchase-operations';
+  const panels=[info,operations];
   for(const panel of panels) panel.ontoggle=()=>{
     if(panel.open) for(const other of panels) if(other!==panel) other.open=false;
   };
@@ -213,7 +219,6 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   if(pending){
     if(mayApprove){const approve=documentRef.createElement('button');approve.type='button';approve.textContent='تأیید خرید';approve.addEventListener('click',()=>{todayApi.approve(activeProjectId,refOf(item),actor());onChanged?.();});const reject=documentRef.createElement('button');reject.type='button';reject.className='is-danger';reject.textContent='رد';reject.addEventListener('click',()=>openReject(item,onChanged));actions.append(approve,reject);}
   }
-  const operations=card.querySelector('.purchase-operations');
   if(assigned || manager && !pending) actions.prepend(complete);
   if(manager && pending){
     const report=documentRef.createElement('button');

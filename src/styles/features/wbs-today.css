@@ -647,3 +647,5 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .buy-export label{display:block;padding:5px}
 .buy-export summary label{display:inline-block}
 .buy-export button:disabled{opacity:.5}
+
+.buy-export .purchase-print-frame{position:fixed;width:0;height:0;border:0}
