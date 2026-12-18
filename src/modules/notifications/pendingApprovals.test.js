@@ -137,8 +137,9 @@ test('the approval inbox renders the original cards with only review controls',(
         assert.deepEqual(actions.children.map(node=>node.textContent),['تأیید','رد کردن']);
         assert.deepEqual(buttons,[buttons[0],...actions.children]);
       }else{
-        assert.deepEqual(buttons.map(node=>node.textContent),[undefined,label]);
-        assert.equal(buttons[0].disabled,true);
+        assert.match(card.innerHTML,/purchase-summary/);
+        assert.doesNotMatch(card.innerHTML,/purchase-operations|purchase-overview|<button/);
+        assert.deepEqual(buttons.map(node=>node.textContent),[label]);
       }
     }
     window.KarhaSaosaWorkspaceAccess.p.permissions.modules.contracts='view';

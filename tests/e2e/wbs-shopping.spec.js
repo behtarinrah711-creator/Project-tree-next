@@ -77,17 +77,23 @@ test('shopping is a native WBS view with its own modular surface', async ({ page
 test('shopping report, comment and approval use the same WBS purchase entity',async({page})=>{
   await page.locator('.wbs-tab[aria-label="خریدها"]').click();
   let card=page.locator('.shopping-item-card[data-entity-id="w1"]');
-  await card.locator('.today-progress-circle').click();
+  await card.locator('.purchase-operations > summary').click();
+  await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
   await page.locator('[name="reportDescription"]').fill('پیش‌فاکتور آهن دریافت شد');
   await page.locator('[name="reportProgress"]').click();
   for(const digit of '90') await page.locator(`.numpad-key[data-d="${digit}"]`).click();
   await page.locator('#numpadDoneBtn').click();
   await page.locator('#wbsSheetOverlay .wbs-sheet-save').click();
   await expect(card).toContainText('پیش‌فاکتور آهن دریافت شد');
+  await card.locator('.purchase-overview').click();
+  await expect(page.locator('#wbsSheetOverlay .today-report')).toContainText('پیش‌فاکتور آهن دریافت شد');
+  await page.locator('#wbsSheetOverlay').getByRole('button',{name:'بستن',exact:true}).click();
+  await card.locator('.purchase-operations > summary').click();
   await card.locator('[name="comment"]').fill('قیمت با فروشنده بررسی شود');
   await card.locator('.today-comment-form button').click();
   await expect(card).toContainText('قیمت با فروشنده بررسی شود');
-  await card.locator('.today-progress-circle').click();
+  await card.locator('.purchase-operations > summary').click();
+  await card.getByRole('button',{name:'ثبت گزارش',exact:true}).click();
   await page.locator('[name="reportProgress"]').click();
   await expect(page.locator('#numpadDisplay')).toContainText('۹۰');
   for(let digit=0;digit<2;digit++) await page.locator('#numpadBackspace').click();
