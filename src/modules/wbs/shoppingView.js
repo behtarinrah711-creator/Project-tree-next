@@ -6,10 +6,10 @@ import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { todayApi, COMMENT_MIN_LENGTH, REJECTION_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
 import { contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
 import { collectShoppingItems, shoppingStatusLabel } from '../../domain/wbs/shoppingDomain.js';
-import { fieldRow, openWbsSheet } from './wbsSheet.js';
+import { fieldRow, openWbsSheet, closeWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { currentExecutionActor, isExecutionApprover, isExecutionAssignee } from './executionActor.js';
-import { appendReportPhotos, openDailyExecutionReport, progressCircle } from './dailyExecutionReport.js';
+import { appendReportPhotos, openDailyExecutionReport } from './dailyExecutionReport.js';
 
 export const SHOPPING_ICON = 'M221-120q-27 0-48-16.5T144-179L42-549q-5-19 6.5-35T80-600h190l176-262q5-8 14-13t19-5q10 0 19 5t14 13l176 262h192q20 0 31.5 16t6.5 35L816-179q-8 26-29 42.5T739-120H221Zm-1-80h520l88-320H132l88 320Zm316.5-103.5Q560-327 560-360t-23.5-56.5Q513-440 480-440t-56.5 23.5Q400-393 400-360t23.5 56.5Q447-280 480-280t56.5-23.5ZM367-600h225L479-768 367-600Zm113 240Z';
 
@@ -36,29 +36,7 @@ function renderComments(documentRef,item,onChanged,writable){
   const form=documentRef.createElement('form');form.className='today-comment-form';form.innerHTML=`<input class="wbs-input" name="comment" minlength="${COMMENT_MIN_LENGTH}" placeholder="افزودن نظر"><button type="submit">ثبت</button>`;form.addEventListener('submit',event=>{event.preventDefault();const result=todayApi.addComment(activeProjectId,refOf(item),form.elements.comment.value,actor());if(!result.ok){window.KarhaUI?.showToast?.(`نظر حداقل ${toPersianDigits(COMMENT_MIN_LENGTH)} حرف باشد`);return;}onChanged?.();});host.appendChild(form);return host;
 }
 
-export function renderShoppingCard(documentRef,project,item,today,onChanged,approval){
-  const entity=item.entity;const assignee=(project.contacts||[]).find(contact=>String(contact.id)===String(entity.assigneeContactId||''));const contractor=contractorForItem(project,item).contact;const priority=PRIORITIES[entity.priority]||PRIORITIES.normal;
-  const dateText=entity.scheduleStart&&entity.scheduleEnd?(entity.scheduleStart===entity.scheduleEnd?formatDate(entity.scheduleStart):`${formatDate(entity.scheduleStart)} ← ${formatDate(entity.scheduleEnd)}`):'بدون تاریخ';
-  const card=documentRef.createElement('article');card.className='today-task-card shopping-item-card';card.dataset.entityId=item.id;card.dataset.entityKind=item.kind;
-  const pending=item.mode==='pending';
-  const writable=!approval && canWriteProjectModule(project.id,'execution:shopping');
-  const currentActor=currentExecutionActor(project);const assigned=writable && isExecutionAssignee(entity,currentActor);
-  const statusText=pending || !assigned
-    ? `<span class="today-status-slot">وضعیت: ${esc(shoppingStatusLabel(entity))}</span>`
-    : (entity.actualStart
-      ? `<span class="today-status-slot">وضعیت: ${esc(shoppingStatusLabel(entity))} <button type="button" class="today-cancel-start today-status-action" aria-label="لغو شروع">لغو شروع</button></span>`
-      : '<span class="today-status-slot">وضعیت: <button type="button" class="today-start today-status-action" aria-label="شروع">شروع</button></span>');
-  const approver=(project.contacts||[]).find(contact=>String(contact.id)===String(entity.approvalContactId||''));
-  card.innerHTML=`<div class="shopping-card-heading"><div class="today-task-primary"><span class="wbs-type-chip type-2">خرید</span><strong>${esc(entity.title||entity.text||'')}</strong></div><div class="today-task-meta"><span>${esc(item.path.join(' ← '))}</span>${contractor?`<span>پیمانکار: ${esc(contactName(contractor))}</span>`:''}</div></div><div class="today-task-meta"><span>${esc(dateText)}</span><span>${esc(remainingLabel(entity,today))}</span></div><div class="today-task-meta"><span>اهمیت: ${esc(priority)}</span><span>مبلغ: ${esc(formatMoney(item.amount))}</span></div><div class="today-task-meta"><span>${assignee?`مسئول پیگیری: ${esc(contactName(assignee))}`:''}</span>${approver?`<span>مسئول تأیید: ${esc(contactName(approver))}</span>`:''}${statusText}</div>`;
-  const complete=progressCircle(documentRef,entity,{pending,disabled:!assigned,onClick:()=>{
-    if(pending){
-      const result=todayApi.withdrawCompletion(activeProjectId,refOf(item),actor());
-      if(!result.ok){window.KarhaUI?.showToast?.('لغو ارسال ممکن نیست');return;}
-      activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();return;
-    }
-    openDailyExecutionReport({projectId:activeProjectId,item,actor:currentActor,onChanged,onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
-  }});
-  card.querySelector('.today-task-primary').appendChild(complete);
+function appendPurchaseDocuments(card,documentRef,project,entity){
   const items=Array.isArray(entity.purchaseItems)?entity.purchaseItems.filter(item=>item?.name):[];
   if(items.length){
     const details=documentRef.createElement('details');
@@ -123,6 +101,66 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     }
     card.append(details);
   }
+}
+
+function appendPurchaseHistory(card,documentRef,entity){
+  const history=(entity.executionHistory||[]).slice().sort((a,b)=>Number(b.at)-Number(a.at));
+  if(history.length){ const details=documentRef.createElement('details'); details.className='today-history'; details.innerHTML='<summary>تاریخچه</summary>'; history.forEach(entry=>{ const row=documentRef.createElement('div'); row.textContent=`${({started:'شروع شد',start_cancelled:'شروع لغو شد',report_created:'گزارش ثبت شد',report_edited:'گزارش ویرایش شد',comment_added:'نظر ثبت شد',marked_complete:'انجام‌شده اعلام شد',completed_without_approval:'بدون نیاز به تأیید تکمیل شد',sent_for_approval:'برای تأیید ارسال شد',approval_rejected:'تأیید رد شد',returned_to_active:'به فهرست فعال برگشت',completion_withdrawn:'تیک انجام‌شدن برداشته شد',returned_to_previous:'به تب قبلی برگشت',approved:'تأیید نهایی شد'})[entry.type]||entry.type} · ${entry.actor?.name||'کاربر'} · ${formatMoment(entry.at)}`; details.appendChild(row); }); card.appendChild(details); }
+}
+
+export function renderShoppingCard(documentRef,project,item,today,onChanged,approval){
+  const entity=item.entity;const assignee=(project.contacts||[]).find(contact=>String(contact.id)===String(entity.assigneeContactId||''));const contractor=contractorForItem(project,item).contact;const priority=PRIORITIES[entity.priority]||PRIORITIES.normal;
+  const dateText=entity.scheduleStart&&entity.scheduleEnd?(entity.scheduleStart===entity.scheduleEnd?formatDate(entity.scheduleStart):`${formatDate(entity.scheduleStart)} ← ${formatDate(entity.scheduleEnd)}`):'بدون تاریخ';
+  const card=documentRef.createElement('article');card.className='today-task-card shopping-item-card';card.dataset.entityId=item.id;card.dataset.entityKind=item.kind;
+  const pending=item.mode==='pending';
+  const writable=!approval && canWriteProjectModule(project.id,'execution:shopping');
+  const currentActor=currentExecutionActor(project);const assigned=writable && isExecutionAssignee(entity,currentActor);
+  const statusText=pending || !assigned
+    ? `<span class="today-status-slot">وضعیت: ${esc(shoppingStatusLabel(entity))}</span>`
+    : (entity.actualStart
+      ? `<span class="today-status-slot">وضعیت: ${esc(shoppingStatusLabel(entity))} <button type="button" class="today-cancel-start today-status-action" aria-label="لغو شروع">لغو شروع</button></span>`
+      : '<span class="today-status-slot">وضعیت: <button type="button" class="today-start today-status-action" aria-label="شروع">شروع</button></span>');
+  const approver=(project.contacts||[]).find(contact=>String(contact.id)===String(entity.approvalContactId||''));
+  const title=entity.title||entity.text||'خرید';
+  const progress=Math.min(100,Math.max(0,Number(entity.progress)||0));
+  const latest=reportsOf(entity)[0];
+  const status=assigned && !pending && !entity.actualStart && !progress?'آماده شروع':shoppingStatusLabel(entity);
+  const overview=`
+    <span class="purchase-line"><strong>${esc(title)}</strong><b dir="ltr">٪${toPersianDigits(progress)}</b></span>
+    <small>${esc(item.path.join(' ← '))}</small>
+    <span class="purchase-track"><span style="width:${progress}%"></span></span>
+    <span class="purchase-line"><span>${esc(status)}</span><span>${esc(remainingLabel(entity,today))}</span></span>
+    <span class="purchase-line"><span>${assignee?'مسئول پیگیری: '+esc(contactName(assignee)):'بدون مسئول پیگیری'}</span>
+      <span>${entity.purchaseQuote?.amount!=null?'پیش‌فاکتور: '+formatMoney(entity.purchaseQuote.amount):'برآورد: '+formatMoney(item.amount)}</span></span>`;
+  card.innerHTML=`
+    ${approval?'<div class="purchase-summary">'+overview+'</div>':
+      '<button class="purchase-overview" type="button" aria-haspopup="dialog">'+overview+
+      (latest?.description?'<small>'+esc(latest.description)+'</small>':'')+'</button>'}
+    <div class="purchase-panels">
+      ${approval?'':'<details class="purchase-operations"><summary>عملیات و نظر</summary>'+statusText+'</details>'}
+      <details class="purchase-info" ${approval?'open':''}><summary>جزئیات</summary>
+        <div>زمان‌بندی: ${esc(dateText)} · اهمیت: ${esc(priority)}</div>
+        <div>برآورد: ${formatMoney(item.amount)}</div>
+        ${contractor?'<div>پیمانکار: '+esc(contactName(contractor))+'</div>':''}
+        ${approver?'<div>مسئول تأیید: '+esc(contactName(approver))+'</div>':''}
+      </details>
+    </div>`;
+  appendPurchaseDocuments(card.querySelector('.purchase-info'),documentRef,project,entity);
+  const panels=card.querySelectorAll('.purchase-panels > details');
+  for(const panel of panels) panel.ontoggle=()=>{
+    if(panel.open) for(const other of panels) if(other!==panel) other.open=false;
+  };
+  const complete=documentRef.createElement('button');
+  complete.type='button';
+  complete.textContent=pending?'پس گرفتن درخواست تأیید':'ثبت گزارش';
+  complete.onclick=()=>{
+    if(pending){
+      const result=todayApi.withdrawCompletion(activeProjectId,refOf(item),actor());
+      if(!result.ok){window.KarhaUI?.showToast?.('لغو ارسال ممکن نیست');return;}
+      activeMode=timeState(result.entity,tehranTodayJalali());onChanged?.();return;
+    }
+    openDailyExecutionReport({projectId:activeProjectId,item,actor:currentActor,onChanged,onSubmitted(updated){activeMode=timeState(updated,tehranTodayJalali());},subject:'خرید'});
+  };
   const actions=documentRef.createElement('div');actions.className='today-task-actions';
   if(approval){
     if(approval.action){
@@ -139,9 +177,22 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     card.querySelector('.today-start')?.addEventListener('click',()=>{todayApi.start(activeProjectId,refOf(item),actor());onChanged?.();});
     card.querySelector('.today-cancel-start')?.addEventListener('click',()=>{todayApi.cancelStart(activeProjectId,refOf(item),actor());onChanged?.();});
   }
-  const history=(entity.executionHistory||[]).slice().sort((a,b)=>Number(b.at)-Number(a.at));
-  card.append(actions,renderReports(documentRef,entity),renderComments(documentRef,item,onChanged,writable));
-  if(history.length){ const details=documentRef.createElement('details'); details.className='today-history'; details.innerHTML='<summary>تاریخچه</summary>'; history.forEach(entry=>{ const row=documentRef.createElement('div'); row.textContent=`${({started:'شروع شد',start_cancelled:'شروع لغو شد',report_created:'گزارش ثبت شد',report_edited:'گزارش ویرایش شد',comment_added:'نظر ثبت شد',marked_complete:'انجام‌شده اعلام شد',completed_without_approval:'بدون نیاز به تأیید تکمیل شد',sent_for_approval:'برای تأیید ارسال شد',approval_rejected:'تأیید رد شد',returned_to_active:'به فهرست فعال برگشت',completion_withdrawn:'تیک انجام‌شدن برداشته شد',returned_to_previous:'به تب قبلی برگشت',approved:'تأیید نهایی شد'})[entry.type]||entry.type} · ${entry.actor?.name||'کاربر'} · ${formatMoment(entry.at)}`; details.appendChild(row); }); card.appendChild(details); }
+  const operations=card.querySelector('.purchase-operations');
+  if(assigned) actions.prepend(complete);
+  operations.append(actions,renderComments(documentRef,item,onChanged,writable));
+  if(!writable && !commentsOf(entity).length) operations.remove();
+  card.querySelector('.purchase-overview').onclick=()=>openWbsSheet({
+    title,showSave:false,autoFocus:false,
+    body(root){
+      const summary=documentRef.createElement('div');
+      summary.className='purchase-summary';
+      summary.innerHTML=overview;
+      root.append(summary,renderReports(documentRef,entity));
+      root.append(renderComments(documentRef,item,()=>{closeWbsSheet();onChanged?.();},writable));
+      appendPurchaseDocuments(root,documentRef,project,entity);
+      appendPurchaseHistory(root,documentRef,entity);
+    }
+  });
   return card;
 }
 
