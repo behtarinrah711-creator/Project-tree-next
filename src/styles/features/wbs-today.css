@@ -642,7 +642,32 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .buy-grid button{float:left}
 .today-detail-overlay.buy-overlay .sheet-head{background:#061757}
 .buy-overlay .sheet-head :is(.sheet-caption,.close-btn){color:white}
-.buy-detail>details,.buy-export details{padding:9px;border:1px solid #d9dde1;border-radius:8px;margin:8px 0;font-size:13px}
+.buy-detail>details,.buy-export details,
+.wbs-compact-task-form > details.task-info,
+.wbs-compact-task-form .task-panel-fields details{padding:9px;border:1px solid #d9dde1;border-radius:8px;margin:8px 0;font-size:13px}
+.wbs-compact-task-form > details.task-info,
+.wbs-compact-task-form .task-panel-fields details{padding:0;background:#fff;min-width:0}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details) > summary{
+  display:flex;align-items:center;gap:5px;min-height:40px;padding:8px 9px;
+  box-sizing:border-box;border-radius:7px;background:#fff;color:#252525;
+  font-size:13px;font-weight:700;cursor:pointer;list-style:none;text-align:start
+}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details) > summary::-webkit-details-marker{display:none}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details) > summary::after{content:none}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details) > summary::before{
+  content:"";flex:none;width:0;height:0;border-block:5px solid transparent;border-inline-start:8px solid currentColor
+}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details)[open] > summary{
+  background:#e1ecfa;color:#165ba8;border-end-start-radius:0;border-end-end-radius:0
+}
+.wbs-compact-task-form :is(details.task-info,.task-panel-fields details)[open] > summary::before{
+  border-inline:5px solid transparent;border-block-start:8px solid currentColor;border-block-end:0
+}
+.wbs-compact-task-form > details.task-info > summary > span:first-child{flex:none}
+.wbs-compact-task-form > details.task-info > summary > span + span{
+  margin-inline-start:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400
+}
+.wbs-compact-task-form > details.task-info > .task-panel-fields{padding:6px 9px;min-width:0}
 .buy-detail summary,.buy-export summary{font-weight:bold;cursor:pointer}
 .buy-step{display:flex;align-items:center;min-height:34px;position:relative}
 .buy-step:before{background:white;border:2px solid #aeb8c3}
