@@ -123,3 +123,25 @@ test('shopping list exports only selected items without internal amounts',async(
   await expect(sheet.locator('table')).toHaveCount(0);
   await expect(sheet.getByRole('button',{name:'اشتراک‌گذاری'})).toBeDisabled();
 });
+
+test('independent purchase keeps one schedule and adds lines from its card',async({page})=>{
+  await page.locator('.wbs-tab[aria-label="خریدها"]').click();
+  await page.locator('.wbs-shopping-frame .purchase-add').click();
+  const sheet=page.locator('#wbsSheetOverlay');
+  const body=sheet.locator('.purchase-form');
+  await expect(body.locator(':scope > details:visible > summary')).toHaveText([
+    'زمان‌بندی','مسئولان و تأییدها','تنظیمات خرید','توضیحات تکمیلی'
+  ]);
+  await expect(body.locator('.buy-editor')).toHaveCount(0);
+  await expect(body.locator('[name="taskStart"]')).toHaveCount(1);
+  await expect(body.locator('[name="taskEnd"]')).toHaveCount(1);
+  await body.locator('.task-roles-panel > summary').click();
+  await expect(body.locator('details[open]')).toHaveCount(1);
+  await sheet.getByRole('textbox',{name:'عنوان خرید',exact:true}).fill('خرید چسب');
+  await sheet.locator('.wbs-sheet-save').click();
+  const card=page.locator('.shopping-item-card').filter({hasText:'خرید چسب'});
+  await card.locator('.purchase-info > summary').click();
+  await card.getByRole('button',{name:'افزودن قلم'}).click();
+  await expect(sheet.locator('.quick-purchase-line')).toBeVisible();
+  await expect(sheet.locator('.purchase-form')).toHaveCount(0);
+});

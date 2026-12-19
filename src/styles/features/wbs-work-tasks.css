@@ -411,3 +411,12 @@
 .planning-task-accordion .task-info > summary {cursor:pointer}
 .planning-task-accordion .task-info > summary:not(:has(span)) {grid-template-columns:1fr 12px}
 .planning-task-accordion .task-info > p {margin:4px 8px}
+
+/* Purchase entry uses the task sheet and the same schedule controls. */
+.wbs-task-form-overlay .purchase-form [hidden],
+.wbs-task-form-overlay .wbs-compact-task-form > details.task-info[hidden]{display:none!important}
+.wbs-task-form-overlay .purchase-link{display:flex;align-items:center;gap:6px;margin-block:6px}
+.wbs-task-form-overlay .purchase-link .wbs-input{flex:1;min-width:0}
+.wbs-task-form-overlay .purchase-link button[aria-label="حذف ارتباط"]{border:0;background:transparent;color:#ba3030;font-size:20px;min-width:36px}
+.wbs-task-form-overlay .purchase-title{display:inline-block;min-width:8em;border-bottom:1px solid currentColor}
+.wbs-task-form-overlay .purchase-title:empty::before{content:attr(aria-label);opacity:.6;pointer-events:none}

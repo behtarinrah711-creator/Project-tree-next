@@ -99,6 +99,10 @@ function aggregateRange(items){
 export function temporalDelay(item, today = tehranTodayDayNumber()){
   const range = scheduleRangeOf(item);
   if(!range) return null;
+  if(item?.type==='خرید'){
+    const received=purchaseDates(item)?.delivery;
+    if(received!=null)return Math.max(0,received-range.end);
+  }
   if(actualProgress(item) >= 100){
     const explicit = Number(item?.actualFinishDay);
     const completedAt = Number(item?.completedAt);
@@ -429,10 +433,26 @@ export function recordedExecutionStart(item){
   return note?.progress===0 ? null : day;
 }
 
+// Document dates are evidence of actual work, never inputs to the planned range.
+export function purchaseDates(item){
+  if(item?.type!=='خرید')return null;
+  const record=item.purchaseRecord;
+  const invoice=jalaliDayNumber(record?.date);
+  const delivery=record?.delivered?jalaliDayNumber(record.deliveryDate):null;
+  return invoice===null && delivery===null?null:{invoice,delivery};
+}
+
 export function executionDateRange(item){
   const reported=item.completed || item.done || ['pending_approval','approved'].includes(item.completionState);
   const completed=reported && item.executionHistory?.findLast(event=>event?.type==='marked_complete');
   const end=reported?(jalaliDayNumber(completed?.day) ?? jalaliDayNumber(item.actualFinishDay)):null;
+  const documents=purchaseDates(item);
+  if(documents){
+    const finish=documents.delivery ?? end;
+    const start=recordedExecutionStart(item) ?? documents.invoice ?? finish;
+    // A supplier can issue the invoice after the goods arrive.
+    return {start:finish===null?start:Math.min(start,finish),end:finish};
+  }
   const start=recordedExecutionStart(item) ?? end;
   return start===null?null:{start,end:end!==null && end>=start?end:null};
 }
@@ -453,7 +473,7 @@ export function updatedStartOverride(item){
 
 function scheduleInputKey(project, rows){
   const values=JSON.stringify([project.activeBaselineNumber,project.baselineSetAt,rows.map(({id,kind,item})=>[
-    id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,recordedExecutionStart(item),
+    id,kind,item.scheduleStart,item.scheduleEnd,item.scheduleMode,item.scheduleDuration,executionDateRange(item)?.start,
     item.completed,item.done,item.completionState,executionDateRange(item)?.end,item.baselineStart,item.baselineEnd,
     item.updatedSchedule?.start,item.updatedSchedule?.startExplicit,item.updatedSchedule?.duration,item.updatedSchedule?.remainingDuration,
     dependencyRows(item),item.subworkChildren?.map(child=>String(child.id)),

@@ -1,7 +1,7 @@
 import {fieldRow} from './wbsSheet.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 
-export function purchaseRecordFields({task,projectId,contacts,rules,numericButton,dateField,readOnly}){
+export function purchaseRecordFields({task,projectId,contacts,rules,numericButton,dateField,readOnly,includeDocuments=true}){
   const record=task.purchaseRecord||{};
   const element=document.createElement('section');
   const readers={},uploads=[];
@@ -62,29 +62,31 @@ export function purchaseRecordFields({task,projectId,contacts,rules,numericButto
   add(panel('توضیحات تکمیلی'),'شرایط خرید و تحویل','instructions',instructions,()=>instructions.value.trim());
   if(rules.quoteReview==='optional')toggle(element,'نیاز به تأیید پیش‌فاکتور','quoteReview',!!task.purchaseQuote);
   if(rules.review==='optional')toggle(element,'نیاز به تأیید نهایی خرید','review',!!task.approvalContactId);
-  if(rules.invoice!=='off'){
-    const invoice=panel('فاکتور نهایی');
-    date(invoice,'تاریخ خرید','date');
-    amount(invoice,'مبلغ فاکتور','total');
-    files(invoice,'invoice','افزودن فاکتور');
-  }
-  const payment=panel('پرداخت');
-  toggle(payment,'پرداخت انجام شده','paid');
-  person(payment,'پرداخت‌کننده','payer');
-  date(payment,'تاریخ پرداخت','paidDate');
-  amount(payment,'مبلغ پرداخت‌شده','paidAmount');
-  files(payment,'paymentFiles','افزودن رسید پرداخت');
-  if(rules.delivery!=='off'){
-    const delivery=panel('تحویل کالا');
-    toggle(delivery,'تحویل شده','delivered');
-    date(delivery,'تاریخ تحویل','deliveryDate');
-    person(delivery,'تحویل‌گیرنده','receiver');
-    const unit=document.createElement('input');
-    unit.className='wbs-input';
-    unit.value=record.unit||'';
-    add(delivery,'واحد','unit',unit);
-    amount(delivery,'مقدار','quantity',()=>unit.value.trim());
-    files(delivery,'receipt','افزودن رسید تحویل');
+  if(includeDocuments){
+    if(rules.invoice!=='off'){
+      const invoice=panel('فاکتور نهایی');
+      date(invoice,'تاریخ خرید','date');
+      amount(invoice,'مبلغ فاکتور','total');
+      files(invoice,'invoice','افزودن فاکتور');
+    }
+    const payment=panel('پرداخت');
+    toggle(payment,'پرداخت انجام شده','paid');
+    person(payment,'پرداخت‌کننده','payer');
+    date(payment,'تاریخ پرداخت','paidDate');
+    amount(payment,'مبلغ پرداخت‌شده','paidAmount');
+    files(payment,'paymentFiles','افزودن رسید پرداخت');
+    if(rules.delivery!=='off'){
+      const delivery=panel('تحویل کالا');
+      toggle(delivery,'تحویل شده','delivered');
+      date(delivery,'تاریخ تحویل','deliveryDate');
+      person(delivery,'تحویل‌گیرنده','receiver');
+      const unit=document.createElement('input');
+      unit.className='wbs-input';
+      unit.value=record.unit||'';
+      add(delivery,'واحد','unit',unit);
+      amount(delivery,'مقدار','quantity',()=>unit.value.trim());
+      files(delivery,'receipt','افزودن رسید تحویل');
+    }
   }
   return {element,isBusy:()=>uploads.some(upload=>upload.isBusy()),destroy:()=>uploads.forEach(upload=>upload.destroy()),
     value:()=>({...record,request:rules.request==='required',...Object.fromEntries(Object.entries(readers).map(([key,get])=>[key,get()])),

@@ -1,3 +1,4 @@
+import {purchasePlan,purchaseTiming} from './purchaseTiming.js';
 import {openPurchaseStop,showPurchaseStops,holdDuration} from './purchaseStopSheet.js';
 import {itemTable,purchaseLines,purchaseNotes,exportPurchases} from './purchaseList.js';
 import {purchaseSteps} from '../../domain/wbs/purchaseSteps.js';
@@ -269,6 +270,8 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
         else if(pending || entity.completed)timeline.append(label);
         const holds=(entity.executionHistory||[]).filter(entry=>entry.type==='execution_obstacle').reverse();
         if(holds.length)showPurchaseStops(block(root,'توقف‌های خرید',section==='holds'||!!stop),holds,project,item,currentActor,manager,onChanged);
+        const planned=item.kind==='standalone'?entity:purchasePlan(project).get(String(item.id))||entity;
+        for(const line of purchaseTiming(planned))appendText(timeline,line);
         const docs=block(root,'اسناد خرید');
         appendPurchaseDocuments(docs,documentRef,project,entity);
         if(!docs.querySelector('details'))docs.append('سندی ثبت نشده است.');
@@ -302,10 +305,19 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     info.replaceChildren(info.querySelector('summary'));
     showItems(info,editItems);
     if(item.kind!=='work' && !pending && !entity.completed && !stop){
-      if(label==='در انتظار پیش‌فاکتور')link(actions,'ثبت پیش‌فاکتور',()=>edit('quote'));
-      else if(label==='در انتظار سفارش')link(actions,'ثبت سفارش',()=>edit('order'));
-      else if(label==='در انتظار تحویل')link(actions,'ثبت تحویل',()=>edit('delivery'));
-      else if(label==='در انتظار فاکتور')link(actions,'ثبت فاکتور',()=>edit('invoice'));
+      const rules=policyOf(project.settings);
+      const operations=[
+        ['quote','پیش‌فاکتور',rules.quote!=='off'],
+        ['order','سفارش',true],
+        ['invoice','فاکتور',rules.invoice!=='off'],
+        ['payment','پرداخت',true],
+        ['delivery','تحویل',rules.delivery!=='off'],
+      ].filter(([, ,enabled])=>enabled);
+      const more=block(actions,'اسناد و پرداخت');
+      for(const [section,name] of operations){
+        const current=label==='در انتظار '+name;
+        link(current?actions:more,'ثبت '+name,()=>edit(section));
+      }
     }
   };
   if(!actions.childElementCount)link(actions,'مشاهده گزارش‌ها',()=>openDetail('reports'));
