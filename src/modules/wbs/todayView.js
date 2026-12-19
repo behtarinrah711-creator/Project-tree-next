@@ -1,3 +1,5 @@
+import {createExportButton} from './viewHeader.js';
+import {openPurchaseLine} from './quickPurchase.js';
 import {cardPhotoEntries,loadCoverPhoto} from './reportCover.js';
 import {crewAttendance,priorReportProgress} from '../../domain/wbs/dailyWorkReport.js';
 import {flattenDependencyCandidates,recordedExecutionStart} from '../../domain/wbs/scheduling.js';
@@ -1023,20 +1025,16 @@ function openExecutionDetailsFilter(documentRef,project,items,onApply,activeDeta
   updateCount();
 }
 
-function focusPurchaseSection(doc,section,id){
+function focusPurchaseSection(doc,section){
   const root=doc.querySelector('#wbsSheetOverlay .sheet-body');
   if(!section || !root)return;
   const title={order:'سفارش خرید',quote:'پیش‌فاکتور',invoice:'فاکتور نهایی',delivery:'تحویل کالا'}[section];
-  const target=section==='items'?root.querySelector('.buy-editor'):
-    [...root.querySelectorAll('summary')].find(el=>el.textContent.trim()===title);
+  const target=[...root.querySelectorAll('summary')].find(el=>el.textContent.trim()===title);
   if(!target)return;
   for(let parent=target.parentElement;parent && parent!==root;parent=parent.parentElement){
     if(parent.tagName==='DETAILS')parent.open=true;
   }
-  if(section==='items'){
-    if(!id)target.querySelector(':scope > button')?.click();
-    else [...target.querySelectorAll('fieldset')].find(el=>el.dataset.lineId===id)?.querySelector('input')?.focus();
-  }else target.scrollIntoView({block:'center'});
+  target.scrollIntoView({block:'center'});
 }
 
 export function renderTodayView(project,documentRef=document,onChanged,{standalone=false,shopping=null}={}){
@@ -1053,7 +1051,8 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   const collect=shopping?shopping.collect:standalone?collectStandaloneWorks:collectTodayItems;
   const all=collect(project,today,{includeApproved:true});
   let items=selectedMode==='all'?collect(project,today)
-    :shopping || standalone ? all.filter(item=>item.mode===selectedMode)
+    :shopping ? all.filter(item=>shopping.matchesPurchaseMode(item,selectedMode,today))
+    :standalone ? all.filter(item=>item.mode===selectedMode)
     :itemsForMode(project,activeMode,today);
   const tree=executionFilterTree(project,today,all);
   const selectedBranches=selectedWbsBranches(tree,filters.branch).map(({node})=>node);
@@ -1153,16 +1152,17 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       onChanged?.();
     },null,standalone);
     if(shopping){
-      const tools=documentRef.createElement('div');
-      tools.className='buy-tools';
+      add.className='wbs-view-tool purchase-add';
+      add.textContent='+';
       tools.append(add);
-      header.append(tools);
     }else header.append(add);
   }
   if(shopping){
-    const output=linkButton(documentRef,'wbs-tree-mode-tab','خروجی لیست خرید','خروجی لیست خرید');
+    const output=createExportButton(documentRef);
+    output.setAttribute('aria-label','خروجی لیست خرید');
+    output.title='خروجی لیست خرید';
     output.onclick=()=>shopping.exportPurchases(project,items);
-    (header.querySelector('.buy-tools')||header).append(output);
+    tools.append(output);
   }
   header.append(footer);
   const body=documentRef.createElement('div');
@@ -1173,7 +1173,8 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     if(shopping && item.kind!=='standalone' && canManageExecutionReports(project.id,'execution:shopping')){
       const actions=planningTaskActions(documentRef,project,item,onChanged,numericButton);
       if(actions)card.bindPurchaseEdit((section,id)=>{
-        actions.onEdit();focusPurchaseSection(documentRef,section,id);
+        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
+        actions.onEdit();focusPurchaseSection(documentRef,section);
       },actions.onDelete);
     }
     if(item.kind==='standalone' && item.entity.type==='خرید' && canWriteProjectModule(project.id,'execution:shopping') &&
@@ -1181,7 +1182,8 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
       edit.onclick=event=>{event.stopPropagation();openIndependentPurchase(project.id,()=>onChanged?.(),item.entity);};
       if(shopping)card.bindPurchaseEdit((section,id)=>{
-        edit.click();focusPurchaseSection(documentRef,section,id);
+        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
+        edit.click();focusPurchaseSection(documentRef,section);
       });
       else card.append(edit);
     }

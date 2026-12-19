@@ -3,7 +3,7 @@ import { activeWorkTasks } from './workTaskModel.js';
 import { isWork, canHoldWorkTasks, lineTotal } from './normalize.js';
 import { executionStatus, timeState, tehranTodayJalali } from './todayDomain.js';
 
-export const SHOPPING_MODES = Object.freeze(['overdue','today','future','pending','unscheduled']);
+export const SHOPPING_MODES = Object.freeze(['overdue','today','future','pending','unscheduled','waiting','blocked']);
 
 function purchaseAmount(entity){
   return entity?.workId ? Math.max(0, Number(entity.amount) || 0) : Math.max(0, lineTotal(entity));
@@ -36,8 +36,12 @@ export function collectShoppingItems(project, today = tehranTodayJalali(), {incl
   return result.sort((a,b)=>String(a.entity.scheduleStart||'9999').localeCompare(String(b.entity.scheduleStart||'9999')));
 }
 
+export function matchesPurchaseMode(item,mode,today){
+  return (mode==='waiting'||mode==='blocked'?timeState(item.entity,today):item.mode)===mode;
+}
+
 export function shoppingItemsForMode(project, mode, today = tehranTodayJalali()){
-  return collectShoppingItems(project, today).filter(item => item.mode === mode);
+  return collectShoppingItems(project, today).filter(item => matchesPurchaseMode(item,mode,today));
 }
 
 export function shoppingStatusLabel(entity){

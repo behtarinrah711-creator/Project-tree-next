@@ -461,6 +461,7 @@ function scheduleInputKey(project, rows){
       event.id,event.type,event.day,event.multiday,event.resumeOn,event.resumedOn,event.resumeMode,
       event.resumePredecessorId,event.resumeLagDays,event.resumeRelationType,event.resumeDurationDays,
       event.resumeDurationOverride,event.baselineNumber,
+      ...(event.purchaseHold && item.type==='خرید' && !event.resumedOn?[tehranTodayDayNumber()]:[]),
     ]),
   ])]);
   let first=2166136261,second=5381;
@@ -665,16 +666,17 @@ export function resumeDayFromPredecessor(range,lagDays=0,type='FS',duration=1){
 export function plannedPauseProjection(item,range,lookup,{includeExecutionStops=false,remainingDuration}={}){
   const segments=[], windows=new Map();
   if(!range)return {segments,windows};
+  const liveHold=entry=>item.type==='خرید' && entry.purchaseHold===true && !entry.resumedOn;
   const pauses=(item.executionHistory||[])
     .filter(entry=>entry?.multiday && (entry.type==='planned_pause' ||
-      (includeExecutionStops && entry.type==='execution_obstacle' && (entry.resumedOn || entry.resumeOn))))
+      (includeExecutionStops && entry.type==='execution_obstacle' && (entry.resumedOn || entry.resumeOn || liveHold(entry)))))
     .slice().sort((a,b)=>a.day.localeCompare(b.day));
   let start=range.start,end=range.end;
   for(const pause of pauses){
     const stop=jalaliDayNumber(pause.day);
     if(stop===null || stop<start || stop>end)continue;
     const predecessor=pause.resumePredecessorId?lookup(pause.resumePredecessorId):null;
-    const plannedResume=jalaliDayNumber(pause.resumeOn);
+    const plannedResume=liveHold(pause)?tehranTodayDayNumber():jalaliDayNumber(pause.resumeOn);
     const override=pause===pauses.at(-1)?remainingDuration:undefined;
     const remaining=override??(pause.resumeDurationOverride===false?null:pause.resumeDurationDays)??end-stop+1;
     const bound=resumeDayFromPredecessor(predecessor,pause.resumeLagDays,pause.resumeRelationType,remaining);

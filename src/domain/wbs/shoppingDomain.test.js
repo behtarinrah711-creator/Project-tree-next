@@ -46,3 +46,16 @@ test('a paused purchase stays in its scheduled purchase tabs',()=>{
   assert.equal(shoppingItemsForMode(source,'future','1405/06/09')[0].id,'leaf-buy');
   assert.equal(shoppingItemsForMode(source,'overdue','1405/06/14')[0].id,'leaf-buy');
 });
+
+test('purchase holds are visible both by deadline and by reason until resumed',()=>{
+  const source=structuredClone(project);
+  const hold={type:'execution_obstacle',day:'1405/06/11',multiday:true,reasonId:'funding'};
+  source.tasks[0].subtasks[0].executionHistory=[hold];
+  const ids=(mode,day)=>shoppingItemsForMode(source,mode,day).map(row=>row.id);
+  assert.deepEqual(ids('blocked','1405/06/11'),['leaf-buy']);
+  assert.deepEqual(ids('today','1405/06/11'),['leaf-buy']);
+  hold.resumedOn='1405/06/12';
+  assert.deepEqual(ids('blocked','1405/06/12'),[]);
+  source.tasks[0].subtasks[0].executionHistory=[{type:'planned_pause',day:'1405/06/10',resumeOn:'1405/06/14'}];
+  assert.deepEqual(ids('waiting','1405/06/11'),['leaf-buy']);
+});

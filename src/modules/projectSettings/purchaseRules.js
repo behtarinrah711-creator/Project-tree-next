@@ -1,3 +1,4 @@
+import {reasonsForPurchase,validPurchaseReasons} from '../../domain/wbs/purchaseHold.js';
 import {stages,modes,roles,policyOf} from '../../domain/wbs/purchasePolicy.js';
 
 export function purchaseSettings(project,editable,save){
@@ -28,13 +29,29 @@ export function purchaseSettings(project,editable,save){
     row.append(label,select);
     box.append(row);
   }
+  const reasons=document.createElement('details');
+  const heading=document.createElement('summary');
+  heading.textContent='دلایل توقف خرید';
+  const lines=document.createElement('textarea');
+  lines.className='wbs-input';lines.rows=8;lines.readOnly=!editable;
+  lines.value=reasonsForPurchase(project.settings).join('\n');
+  reasons.append(heading,'هر دلیل در یک سطر',lines);
+  box.append(reasons);
   render();
   if(editable){
     const button=document.createElement('button');
     button.type='button';
     button.className='wbs-input';
     button.textContent='ذخیره تنظیمات خرید';
-    button.onclick=()=>save(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])));
+    button.onclick=()=>{
+      const holdReasons=lines.value.split('\n').map(line=>line.trim()).filter(Boolean);
+      if(!validPurchaseReasons(holdReasons)){
+        reasons.open=true;lines.focus();
+        window.KarhaUI?.showToast?.('۱ تا ۱۰۰ دلیل غیرتکراری، هرکدام حداکثر ۱۰۰ حرف وارد کنید');
+        return;
+      }
+      save({...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])),holdReasons});
+    };
     box.append(button);
   }
   return box;

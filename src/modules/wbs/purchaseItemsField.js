@@ -1,7 +1,7 @@
 import { uid } from '../../data/projectFactories.js';
 import { fieldRow } from './wbsSheet.js';
 
-export function purchaseItemsField(documentRef, items, {readOnly, numericButton}){
+export function purchaseItemsField(documentRef, items, {readOnly, numericButton,single=false}){
   const element=documentRef.createElement('section');
   element.className='buy-editor';
   const heading=documentRef.createElement('h3');
@@ -13,13 +13,13 @@ export function purchaseItemsField(documentRef, items, {readOnly, numericButton}
   add.type='button';
   add.className='wbs-input';
   add.textContent='+ افزودن قلم';
-  element.append(heading,list);
-  if(!readOnly)element.append(add);
+  if(single)element.append(list);else element.append(heading,list);
+  if(!readOnly && !single)element.append(add);
 
   function addRow(item){
     const row=documentRef.createElement('fieldset');
     const title=documentRef.createElement('legend');
-    row.append(title);
+    if(!single)row.append(title);else row.className="quick-purchase-line";
     const input=(label,value,required)=>{
       const field=documentRef.createElement('input');
       field.type='text';
@@ -41,7 +41,7 @@ export function purchaseItemsField(documentRef, items, {readOnly, numericButton}
     const entry={id:item.id || uid(),row,title,name,specification,unit,quantity};
     row.dataset.lineId=entry.id;
     rows.push(entry);
-    if(!readOnly){
+    if(!readOnly && !single){
       const remove=documentRef.createElement('button');
       remove.type='button';
       remove.className='wbs-task-delete';

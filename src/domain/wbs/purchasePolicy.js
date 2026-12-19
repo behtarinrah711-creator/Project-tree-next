@@ -1,3 +1,4 @@
+import {validPurchaseReasons} from './purchaseHold.js';
 import {needsQuoteReview,pendingPurchaseQuoteApprovers} from './purchaseOrder.js';
 export const stages={
   request:'تأیید درخواست خرید',quote:'پیش‌فاکتور',quoteReview:'تأیید پیش‌فاکتور',invoice:'فاکتور نهایی',
@@ -13,7 +14,7 @@ export function policyOf(settings={}){
   return rules;
 }
 export function validRules(value,contacts=[]){
-  return value && Object.keys(stages).every(key=>Object.hasOwn(modes,value[key])) &&
+  return value && (value.holdReasons===undefined || validPurchaseReasons(value.holdReasons)) && Object.keys(stages).every(key=>Object.hasOwn(modes,value[key])) &&
     Object.keys(roles).every(key=>!value[key] || contacts.some(c=>!c.trashed && String(c.id)===value[key]));
 }
 export {needsQuoteReview};
