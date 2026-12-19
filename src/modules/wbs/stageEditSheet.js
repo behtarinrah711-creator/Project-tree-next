@@ -65,7 +65,7 @@ export function openStageEditSheet({projectId,stage,onChanged,onDelete,readOnly=
       description.rows=2;
       root.appendChild(fieldRow('توضیح اختیاری',description));
       if(purchaseNumber && stage.type==='خرید'){
-        items=purchaseItemsField(document,stage.purchaseItems,{readOnly,numericButton:purchaseNumber});
+        items=purchaseItemsField(document,stage.purchaseItems,{projectId,readOnly,numericButton:purchaseNumber});
         root.append(items.element);
       }
       root.classList.add('wbs-stage-edit-body');

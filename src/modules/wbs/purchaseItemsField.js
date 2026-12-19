@@ -1,7 +1,8 @@
+import {pickCatalog} from './catalogView.js';
 import { uid } from '../../data/projectFactories.js';
 import { fieldRow } from './wbsSheet.js';
 
-export function purchaseItemsField(documentRef, items, {readOnly, numericButton,single=false}){
+export function purchaseItemsField(documentRef, items, {projectId,readOnly, numericButton,single=false}){
   const element=documentRef.createElement('section');
   element.className='buy-editor';
   const heading=documentRef.createElement('h3');
@@ -39,6 +40,20 @@ export function purchaseItemsField(documentRef, items, {readOnly, numericButton,
     quantity.setAttribute('aria-label','مقدار موردنیاز');
     row.append(fieldRow('مقدار موردنیاز',quantity));
     const entry={id:item.id || uid(),row,title,name,specification,unit,quantity};
+    entry.catalogId=item.catalogId;
+    for(const field of [name,unit,specification])field.addEventListener('input',()=>{entry.catalogId=null;});
+    if(projectId && !readOnly){
+      const choose=documentRef.createElement('button');
+      choose.type='button';choose.className='wbs-input catalog-select';
+      choose.textContent=item.name||'انتخاب از بانک کالا';
+      choose.onclick=()=>pickCatalog(projectId,selected=>{
+        name.value=selected.name;unit.value=selected.unit;specification.value=selected.specification;
+        entry.catalogId=selected.id;
+        choose.textContent=selected.name;
+        row.dispatchEvent(new Event('change',{bubbles:true}));
+      },{name:name.value,unit:unit.value,specification:specification.value});
+      name.replaceWith(choose);
+    }
     row.dataset.lineId=entry.id;
     rows.push(entry);
     if(!readOnly && !single){
@@ -63,12 +78,13 @@ export function purchaseItemsField(documentRef, items, {readOnly, numericButton,
   }
 
   (Array.isArray(items)?items:[]).filter(Boolean).forEach(addRow);
-  add.addEventListener('click',()=>addRow({}).name.focus());
+  add.addEventListener('click',()=>{const entry=addRow({});(entry.row.querySelector('.catalog-select')||entry.name).focus();});
   return {
     element,
-    value:()=>rows.map(({id,name,specification,unit,quantity})=>({
+    value:()=>rows.map(({id,name,specification,unit,quantity,catalogId})=>({
+      ...(catalogId?{catalogId}:{}),
       id,name:name.value,specification:specification.value,unit:unit.value,quantity:Number(quantity.dataset.value),
     })),
-    focus(index){rows[index]?.name.focus();},
+    focus(index){const entry=rows[index];(entry?.row.querySelector('.catalog-select')||entry?.name)?.focus();},
   };
 }

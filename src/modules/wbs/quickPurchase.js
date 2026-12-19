@@ -23,7 +23,7 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
   if(!original || (id && !line))return toast('فهرست خرید تغییر کرده است');
   let editor,dirty=false,remove;
   const paint=root=>{
-    editor=purchaseItemsField(document,[line||{}],{readOnly:false,numericButton,single:true});
+    editor=purchaseItemsField(document,[line||{}],{projectId,readOnly:false,numericButton,single:true});
     root.replaceChildren(editor.element);
     if(id){
       remove=document.createElement('input');
@@ -33,10 +33,10 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
       label.append(remove,' حذف این قلم هنگام ذخیره');
       root.append(label);
     }
-    root.querySelector('input')?.focus();
+    root.querySelector('.catalog-select')?.focus();
   };
   openWbsSheet({title:id?'ویرایش قلم':'افزودن قلم',saveLabel:id?'ذخیره':'ثبت و بعدی',
-    historyKey:'purchase-line:'+projectId+':'+item.id,
+    autoFocus:false,historyKey:'purchase-line:'+projectId+':'+item.id,
     body:paint,onClose:()=>{if(dirty)refresh?.();},
     onSave(root){
       if(!allowed())return false;

@@ -8,6 +8,7 @@ const project = {
   name: 'پروژه خرید',
   location: 'تهران',
   tasks: [
+    {id:'materials',kind:'stage',registrationLevel:'work',text:'مصالح',subtasks:[]},
     { id:'s1', kind:'stage', text:'فونداسیون', progressWeight:1, subtasks:[
       { id:'w1', kind:'work', text:'خرید آهن', type:'خرید', purchaseItems:[{id:'steel',name:'میلگرد',unit:'کیلوگرم',quantity:250,specification:'آجدار'}], priority:'high', assigneeContactId:'c1', approvalContactId:'c1', progress:0, progressWeight:1, quantity:2, unitCost:5000, scheduleStart:today, scheduleEnd:today, subtasks:[] },
       { id:'w2', kind:'work', text:'اجرای آهن', type:'اجرا', progress:0, progressWeight:1, scheduleStart:today, scheduleEnd:today, subtasks:[] },
@@ -124,9 +125,17 @@ test('shopping list exports only selected items without internal amounts',async(
   await expect(sheet.getByRole('button',{name:'اشتراک‌گذاری'})).toBeDisabled();
 });
 
-test('independent purchase keeps one schedule and adds lines from its card',async({page})=>{
+test('purchase under a final stage keeps one schedule and adds lines from its card',async({page})=>{
   await page.locator('.wbs-tab[aria-label="خریدها"]').click();
+  await page.evaluate(()=>{
+    window.KarhaSaosaWorkspaceAccess={'e2e-wbs-shopping':{role:'owner'}};
+  });
   await page.locator('.wbs-shopping-frame .purchase-add').click();
+  const picker=page.locator('#wbsSheetOverlay');
+  await expect(picker).not.toContainText('بدون ارتباط');
+  await expect(picker).not.toContainText('خرید آهن');
+  await picker.getByRole('checkbox',{name:'مصالح'}).check();
+  await picker.getByText('تأیید انتخاب',{exact:true}).click();
   const sheet=page.locator('#wbsSheetOverlay');
   const body=sheet.locator('.purchase-form');
   await expect(body.locator(':scope > details:visible > summary')).toHaveText([
@@ -144,4 +153,6 @@ test('independent purchase keeps one schedule and adds lines from its card',asyn
   await card.getByRole('button',{name:'افزودن قلم'}).click();
   await expect(sheet.locator('.quick-purchase-line')).toBeVisible();
   await expect(sheet.locator('.purchase-form')).toHaveCount(0);
+  await sheet.getByText('انتخاب از بانک کالا').click();
+  await expect(page.getByText('انتخاب کالا',{exact:true}).first()).toBeVisible();
 });

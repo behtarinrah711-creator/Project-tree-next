@@ -420,3 +420,8 @@
 .wbs-task-form-overlay .purchase-link button[aria-label="حذف ارتباط"]{border:0;background:transparent;color:#ba3030;font-size:20px;min-width:36px}
 .wbs-task-form-overlay .purchase-title{display:inline-block;min-width:8em;border-bottom:1px solid currentColor}
 .wbs-task-form-overlay .purchase-title:empty::before{content:attr(aria-label);opacity:.6;pointer-events:none}
+.project-catalog-tabs{display:flex;gap:8px;overflow-x:auto;padding:10px 0}
+.project-catalog-tabs .wbs-input{flex:1 0 auto;width:auto;white-space:nowrap}
+.project-catalog-tabs [aria-pressed=true]{background:#09245c;color:#fff}
+.project-catalog-tabs + section .wbs-input{margin-block:4px;height:auto;min-height:44px;overflow-wrap:anywhere}
+.buy-editor .catalog-select{color:#14599f;font-weight:600;margin-block:6px}

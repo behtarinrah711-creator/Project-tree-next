@@ -68,7 +68,7 @@ function matchingWorkCount(nodes){
   return keys.size;
 }
 
-export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=null,{selectionMode=false,keepParent=false,canSelect=()=>true,canAddStage=()=>false,onAddStage,multiple=!selectionMode,selectedIds=[]}={}){
+export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=null,{stagesOnly=false,selectionMode=false,keepParent=false,canSelect=()=>true,canAddStage=()=>false,onAddStage,multiple=!selectionMode,selectedIds=[]}={}){
   const historyKey=(selectionMode?'wbs-selection:':'execution-branch-filter:')+project.id;
   const stack=[tree];
   let caption,back,search,list,dismiss;
@@ -191,8 +191,8 @@ export function openExecutionBranchFilter(project,tree,onSelect,selectedBranch=n
       root.classList.add('execution-branch-filter');
       search=document.createElement('input');search.type='search';
       search.className='execution-branch-search';
-      search.placeholder='جست‌وجو در مراحل و کارها…';
-      search.setAttribute('aria-label','جست‌وجو در مراحل و کارها');
+      search.placeholder=stagesOnly?'جست‌وجو در مراحل…':'جست‌وجو در مراحل و کارها…';
+      search.setAttribute('aria-label',stagesOnly?'جست‌وجو در مراحل':'جست‌وجو در مراحل و کارها');
       search.oninput=()=>{list.scrollTop=0;paint();};
       list=document.createElement('div');list.className='execution-branch-filter-list';
       if(selectedBranch){
