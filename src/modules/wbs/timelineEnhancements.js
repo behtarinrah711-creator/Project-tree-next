@@ -1,3 +1,5 @@
+import {purchasePlan,purchaseTiming} from './purchaseTiming.js';
+import {projectRepository} from '../../data/projectRepository.js';
 import {closedProjectDates} from '../../domain/wbs/projectCalendar.js';
 import { executionLane, TIMELINE_BAR_HEIGHT, TIMELINE_BAR_Y } from './timelineExecutionLane.js';
 import { baselineRange } from '../../domain/wbs/baseline.js';
@@ -358,16 +360,16 @@ function rowCanvas(documentRef, line, entry, domain, scale, buckets, canvasWidth
     };
     draw(entry.lane.forecast,'wbs-gantt-remaining-bar','پیش‌بینی');
     draw(entry.lane.worked,'wbs-gantt-actual-bar',
-      'شروع واقعی '+scheduleDate(entry.actual.start)+(entry.actual.end===null?'':' تا '+scheduleDate(entry.actual.end)));
+      'شروع واقعی '+scheduleDate(entry.actual.start)+(entry.actual.end===null?'':' تا '+scheduleDate(entry.actual.end))+(entry.timing?.length?' · '+entry.timing.join(' · '):''));
   }
   return svg;
 }
 
 function scaleSignature(entries, domain, scale, lines){
   const rowShape = lines.map(line => line.classList.contains('is-two-line') ? '2' : '1').join('');
-  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments,actual,lane})=>[
+  const ranges = JSON.stringify(entries.map(({item,range,baselines,segments,actual,lane,timing})=>[
     item.id,range?.start,range?.end,item.due,baselines?.map(range=>[range.number,range.start,range.end]),
-    segments?.map(segment=>[segment.start,segment.end]),actual?.start,actual?.end,lane?.worked,lane?.forecast,
+    segments?.map(segment=>[segment.start,segment.end]),actual?.start,actual?.end,timing,lane?.worked,lane?.forecast,
   ]));
   return `${scale.id}:${domain.start}:${domain.endExclusive}:${rowShape}:${ranges}`;
 }
@@ -501,6 +503,7 @@ function enhance(windowRef, documentRef){
   syncRowHeights(gantt);
   const versions=config.baseline?selectedGanttBaselines(project).slice().reverse():[];
   const today=tehranTodayDayNumber();
+  const plan=entries.some(entry=>entry.item.type==='خرید')?purchasePlan(projectRepository.find(project.id)||project):null;
   const compared=entries.map(entry=>{
     const baselines=versions.flatMap(version=>{
       const saved=version.ranges?.[String(entry.item.id)];
@@ -508,7 +511,8 @@ function enhance(windowRef, documentRef){
       return range?[{...range,number:version.number}]:[];
     });
     const actual=['work','workTask'].includes(entry.kind)?executionDateRange(entry.item):null;
-    const comparedEntry={...entry,baselines,baseline:baselines[0]||null,actual};
+    const timing=entry.item.type==='خرید'?purchaseTiming(plan?.get(String(entry.item.id))||entry.item,baselines[0]):[];
+    const comparedEntry={...entry,baselines,baseline:baselines[0]||null,actual,timing};
     return {...comparedEntry,lane:executionLane(comparedEntry,today)};
   });
   const showBaseline=compared.some(entry=>entry.baselines.length);

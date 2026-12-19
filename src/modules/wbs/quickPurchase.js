@@ -21,10 +21,18 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
   const original=get();
   const line=id && original?.purchaseItems?.find(row=>row.id===id);
   if(!original || (id && !line))return toast('فهرست خرید تغییر کرده است');
-  let editor,dirty=false;
+  let editor,dirty=false,remove;
   const paint=root=>{
     editor=purchaseItemsField(document,[line||{}],{readOnly:false,numericButton,single:true});
     root.replaceChildren(editor.element);
+    if(id){
+      remove=document.createElement('input');
+      remove.type='checkbox';
+      const label=document.createElement('label');
+      label.className='is-danger';
+      label.append(remove,' حذف این قلم هنگام ذخیره');
+      root.append(label);
+    }
     root.querySelector('input')?.focus();
   };
   openWbsSheet({title:id?'ویرایش قلم':'افزودن قلم',saveLabel:id?'ذخیره':'ثبت و بعدی',
@@ -42,7 +50,12 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
         toast('قلم تغییر کرده است؛ دوباره باز کنید');return false;
       }
       const [value]=editor.value();
-      const checked=validatePurchaseItems(id?lines.map(row=>row.id===id?value:row):[...lines,value]);
+      if(remove?.checked && current.purchaseOrder?.lines?.some(row=>row.itemId===id)){
+        toast('ابتدا این قلم را از سفارش حذف کنید');return false;
+      }
+      const updated=remove?.checked?lines.filter(row=>row.id!==id)
+        :id?lines.map(row=>row.id===id?value:row):[...lines,value];
+      const checked=validatePurchaseItems(updated);
       if(!checked.ok){toast('نام، واحد و مقدار مثبت را وارد کنید');return false;}
       const patch={purchaseItems:checked.items};
       let result;

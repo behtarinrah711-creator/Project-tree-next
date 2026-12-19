@@ -591,8 +591,8 @@ function planningTaskActions(documentRef,project,item,onChanged,purchaseNumber){
     ? requestPlanningTaskDelete({documentRef,projectId,workId:item.workId,taskId:item.id,onChanged})
     : requestPlanningItemDelete(projectId,item.entity,onChanged);
   return {
-    onEdit:()=>item.kind==='task'
-      ? openCreateWorkTaskSheet({projectId,work:item.work,task:item.entity,onChanged,canDelete})
+    onEdit:(purchaseSection='')=>item.kind==='task'
+      ? openCreateWorkTaskSheet({projectId,work:item.work,task:item.entity,onChanged,canDelete,purchaseSection:purchaseNumber?purchaseSection:''})
       : openStageEditSheet({projectId,purchaseNumber,stage:wbsApi.get(projectId,item.id)||item.entity,onChanged,
         onDelete:canDelete?()=>requestPlanningItemDelete(projectId,item.entity,()=>{closeWbsSheet();onChanged?.();}):null}),
     onDelete:canDelete?deleteItem:undefined,
@@ -1028,7 +1028,7 @@ function openExecutionDetailsFilter(documentRef,project,items,onApply,activeDeta
 function focusPurchaseSection(doc,section){
   const root=doc.querySelector('#wbsSheetOverlay .sheet-body');
   if(!section || !root)return;
-  const title={order:'سفارش خرید',quote:'پیش‌فاکتور',invoice:'فاکتور نهایی',delivery:'تحویل کالا'}[section];
+  const title={payment:'پرداخت',order:'سفارش خرید',quote:'پیش‌فاکتور',invoice:'فاکتور نهایی',delivery:'تحویل کالا'}[section];
   const target=[...root.querySelectorAll('summary')].find(el=>el.textContent.trim()===title);
   if(!target)return;
   for(let parent=target.parentElement;parent && parent!==root;parent=parent.parentElement){
@@ -1174,7 +1174,7 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       const actions=planningTaskActions(documentRef,project,item,onChanged,numericButton);
       if(actions)card.bindPurchaseEdit((section,id)=>{
         if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
-        actions.onEdit();focusPurchaseSection(documentRef,section);
+        actions.onEdit(section);focusPurchaseSection(documentRef,section);
       },actions.onDelete);
     }
     if(item.kind==='standalone' && item.entity.type==='خرید' && canWriteProjectModule(project.id,'execution:shopping') &&
@@ -1183,7 +1183,7 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       edit.onclick=event=>{event.stopPropagation();openIndependentPurchase(project.id,()=>onChanged?.(),item.entity);};
       if(shopping)card.bindPurchaseEdit((section,id)=>{
         if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
-        edit.click();focusPurchaseSection(documentRef,section);
+        openIndependentPurchase(project.id,()=>onChanged?.(),item.entity,false,section);focusPurchaseSection(documentRef,section);
       });
       else card.append(edit);
     }
