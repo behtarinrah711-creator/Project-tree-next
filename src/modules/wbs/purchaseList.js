@@ -1,3 +1,4 @@
+import {combinedLines} from '../../domain/wbs/purchaseCatalog.js';
 import {openWbsSheet} from './wbsSheet.js';
 import {toPersianDigits} from '../../ui/digits.js';
 
@@ -47,6 +48,7 @@ export function exportPurchases(project,items){
       label.append(box,' '+name);host.append(label);
       return box;
     }
+    const combined=check(choices,'تجمیع اقلام یکسان',false);
     const notes=check(choices,'نمایش توضیحات تکمیلی');
     for(const {entity} of items){
       const lines=purchaseLines(entity);
@@ -68,19 +70,29 @@ export function exportPurchases(project,items){
       text='لیست خرید '+(project.name||'');
       preview.replaceChildren(element('h3',text));
       let count=0;
+      const totals=[],instructions=[];
+      function render(name,selected){
+        preview.append(element('h4',name),itemTable(selected));
+        text+='\n\n'+name;
+        for(const row of selected)text+='\n• '+row.name+' — '+row.quantity+' '+row.unit+(row.specification?' · '+row.specification:'');
+      }
       for(const {entity,name,lines,picks,all} of rows){
         const selected=lines.filter((_,i)=>picks[i].checked);
         all.checked=!!selected.length && selected.length===lines.length;
         all.indeterminate=!!selected.length && !all.checked;
         if(!selected.length)continue;
         count+=selected.length;
-        preview.append(element('h4',name),itemTable(selected));
-        text+='\n\n'+name;
-        for(const row of selected)text+='\n• '+row.name+' — '+row.quantity+' '+row.unit+(row.specification?' · '+row.specification:'');
+        if(combined.checked)totals.push(...selected);
+        else render(name,selected);
         if(notes.checked && purchaseNotes(entity)){
-          preview.append(element('p',purchaseNotes(entity)));
-          text+='\n'+purchaseNotes(entity);
+          const note=purchaseNotes(entity);
+          if(combined.checked)instructions.push(name+' — '+note);
+          else{preview.append(element('p',note));text+='\n'+note;}
         }
+      }
+      if(totals.length){
+        render('لیست تجمیعی',combinedLines(totals));
+        for(const note of instructions){preview.append(element('p',note));text+='\n'+note;}
       }
       if(!count)preview.append(element('p','قلمی انتخاب نشده است. ابتدا اقلام خرید را ثبت یا انتخاب کنید.'));
       share.disabled=print.disabled=!count;

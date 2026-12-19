@@ -10,7 +10,8 @@ export function validatePurchaseItems(items){
     if(typeof id!=='string' || !id.trim() || ids.has(id) || !name || !unit ||
       !Number.isFinite(quantity) || quantity<=0)return {ok:false,index};
     ids.add(id);
-    values.push({id,name,unit,quantity,specification:typeof item.specification==='string'?item.specification.trim():''});
+    const catalogId=typeof item.catalogId==='string'?item.catalogId.trim():'';
+    values.push({...(catalogId?{catalogId}:{}),id,name,unit,quantity,specification:typeof item.specification==='string'?item.specification.trim():''});
   }
   return {ok:true,items:values};
 }

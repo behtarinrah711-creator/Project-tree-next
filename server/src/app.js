@@ -1,3 +1,4 @@
+import {canChangeCatalog} from '../../src/domain/wbs/purchaseCatalog.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from '../../src/domain/wbs/purchaseHold.js';
 import {flattenProjectTasks,validTaskLinks,contractLinks,canEditTaskLinks,taskEstimateChanged} from '../../src/domain/wbs/taskLinks.js';
 import {policyOf,purchaseIssue,validRules} from '../../src/domain/wbs/purchasePolicy.js';
@@ -906,6 +907,10 @@ async function readWorkspace(pool, accountId){
         let project=canRead('execution:today') || visibleWorks?.length
           ? {...normalized,...(visibleWorks?{standaloneWorks:visibleWorks}:{})}
           : Object.fromEntries(Object.entries(normalized).filter(([key])=>key!=='standaloneWorks'));
+        if(project.settings?.purchaseCatalog && !canRead('execution:shopping') && !canRead('project-settings')){
+          project={...project,settings:{...project.settings}};
+          delete project.settings.purchaseCatalog;
+        }
         if((!canRead('contracts') || !canRead('planning:tree')) && project.contracts){
           project={...project,contracts:project.contracts.map(({wbsLinks,workTaskId,projectItemId,projectItemPath,...rest})=>rest)};
         }
@@ -1116,6 +1121,22 @@ async function saveWorkspace(pool, accountId, snapshot){
           error.statusCode=403;
           throw error;
         }
+        const priorCatalog=currentPayload.settings?.purchaseCatalog;
+        const catalog=project.settings?.purchaseCatalog===undefined?priorCatalog:project.settings.purchaseCatalog;
+        const catalogChanged=!isDeepStrictEqual(priorCatalog,catalog);
+        if(catalogChanged){
+          const owner=String(existing.rows[0].owner_account_id)===String(accountId) && permissions.adminAccess!==true;
+          const write=key=>owner || (modulesForLinks?['create','edit','full'].includes(modulesForLinks[key]):permissions.edit===true);
+          if(!canChangeCatalog(priorCatalog||[],catalog,{manage:write('project-settings'),add:write('execution:shopping')}))
+            throw Object.assign(new Error('بانک کالا تغییر کرده یا مجوز ویرایش ندارید'),{statusCode:403});
+        }
+        // Check the remaining snapshot separately so catalog access never grants project edits.
+        if(catalogChanged || priorCatalog){
+          const settings={...project.settings};
+          if(priorCatalog)settings.purchaseCatalog=priorCatalog;
+          else delete settings.purchaseCatalog;
+          project={...project,settings:!currentPayload.settings && !Object.keys(settings).length?undefined:settings};
+        }
         const purchaseRules=project.settings?.purchaseRules??currentPayload.settings?.purchaseRules;
         if(!isDeepStrictEqual(purchaseRules,currentPayload.settings?.purchaseRules) &&
           (String(existing.rows[0].owner_account_id)!==String(accountId) || !validRules(purchaseRules,currentPayload.contacts)))
@@ -1186,8 +1207,9 @@ async function saveWorkspace(pool, accountId, snapshot){
             {...currentPayload,contractStatusReports:currentPayload.contractStatusReports,settings:currentPayload.settings||{}},
             comparable,
           )){
-          if(stageModeChanged || ownerResponsibilities || (currentPayload.contracts||[]).some(c=>!c.contractUid)){
+          if(catalogChanged || stageModeChanged || ownerResponsibilities || (currentPayload.contracts||[]).some(c=>!c.contractUid)){
             const updated=withStageMode(ownerResponsibilities?withProjectResponsibilities(currentPayload,ownerResponsibilities):currentPayload);
+            if(catalogChanged)updated.settings={...updated.settings,purchaseCatalog:catalog};
             await assignContractNumbers(client,updated,existing.rows[0].owner_account_id);
             await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(updated)]);
           }
@@ -1221,6 +1243,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         }
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
+        if(catalog)savedProject={...savedProject,settings:{...savedProject.settings,purchaseCatalog:catalog}};
         if(purchaseRules)savedProject={...savedProject,settings:{...savedProject.settings,purchaseRules}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));

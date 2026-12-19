@@ -1,3 +1,4 @@
+import {collectShoppingItems as purchasesForOddJobs} from '../../domain/wbs/shoppingDomain.js';
 import {createExportButton} from './viewHeader.js';
 import {openPurchaseLine} from './quickPurchase.js';
 import {cardPhotoEntries,loadCoverPhoto} from './reportCover.js';
@@ -1048,7 +1049,11 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   if(!toolbarFilters.has(filterKey))toolbarFilters.set(filterKey,{branch:'',details:{}});
   const filters=toolbarFilters.get(filterKey);
   const selectedMode=shopping?shopping.mode:standalone?standaloneMode:activeMode;
-  const collect=shopping?shopping.collect:standalone?collectStandaloneWorks:collectTodayItems;
+  const collect=shopping?shopping.collect:standalone?(source,day,options)=>[
+    ...collectStandaloneWorks(source,day),
+    ...(projectPermissionState(source.id,['execution:shopping']).visible
+      ? purchasesForOddJobs(source,day,options).filter(row=>row.kind==='task' && row.entity.fromOddJobs):[]),
+  ]:collectTodayItems;
   const all=collect(project,today,{includeApproved:true});
   let items=selectedMode==='all'?collect(project,today)
     :shopping ? all.filter(item=>shopping.matchesPurchaseMode(item,selectedMode,today))
@@ -1143,7 +1148,7 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     });
     footer.append(add);
   }
-  if((shopping || standalone) && ['full','create'].includes(projectPermissionState(project.id,['execution:shopping']).levels['execution:shopping']) &&
+  if((shopping || standalone) && canWriteProjectModule(project.id,'planning:tree') && ['full','create'].includes(projectPermissionState(project.id,['execution:shopping']).levels['execution:shopping']) &&
     (!standalone || canWriteProjectModule(project.id,'execution:today'))){
     const add=linkButton(documentRef,'wbs-tree-mode-tab today-task-filter','+ خرید','ثبت خرید');
     add.onclick=()=>openIndependentPurchase(project.id,task=>{

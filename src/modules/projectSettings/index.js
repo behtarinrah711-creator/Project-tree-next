@@ -1,3 +1,4 @@
+import {catalogSettings} from '../wbs/catalogView.js';
 import {purchaseSettings} from './purchaseRules.js';
 import { PROJECT_WEEKDAYS, projectClosedWeekdays } from '../../domain/wbs/projectCalendar.js';
 import { canWriteProjectModule, projectPermissionState } from '../roleManagement/permissionState.js';
@@ -162,7 +163,7 @@ export default {
       const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,purchaseRules}}));
       if(saved){markDirty(projectId);persist();window.KarhaUI?.showToast?.("تنظیمات خرید ذخیره شد");}
     }));
-    body.appendChild(list);
+    catalogSettings(body,list,projectId);
     return { projectId, moduleId:this.id };
   },
 };

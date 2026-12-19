@@ -1,3 +1,4 @@
+import {purchaseStageTree} from '../../domain/wbs/branchingPolicy.js';
 import {policyOf,purchaseIssue} from '../../domain/wbs/purchasePolicy.js';
 import {purchaseRecordFields} from './purchaseRecord.js';
 import {saveIndependentPurchase} from '../../domain/wbs/workTaskApi.js';
@@ -26,7 +27,7 @@ import { formatJalaliWithWeekday } from '../../ui/jalali.js';
 import { toEnglishDigits } from '../../ui/digits.js';
 import { openSearchPicker } from '../../ui/searchPickerAdapter.js';
 import { openNumpadGeneric } from '../../ui/numpad.js';
-import {selectableWbsTree,openExecutionBranchFilter} from './executionBranchFilter.js';
+import {selectedWbsBranches,selectableWbsTree,openExecutionBranchFilter} from './executionBranchFilter.js';
 import { isExpanded, toggleExpanded } from './wbsExpandState.js';
 import { closeWbsSheet, fieldRow, openWbsSheet, appendSheetPath } from './wbsSheet.js';
 import { predecessorField } from './predecessorField.js';
@@ -246,14 +247,14 @@ async function confirmDetailSave(projectId,workId,saved,patch){
 }
 
 let taskPanelSequence=0;
-function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, purchaseSection='', keepParent=false }){
+function taskForm({ purchaseEntry=null, fromTree=false, fromGantt=false, insertion=null, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, purchaseSection='', keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
   if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
   const path=workPath(projectDefaults?.tasks,work.id);
   const editing = Boolean(task);
   const canSee=key=>projectPermissionState(projectId,[key]).visible;
   const ganttSchedule=fromGantt && canSee('planning:timeline');
-  const purchaseSchedule=!saveStandalone && !fromGantt && !task?.isSubwork && (task?.type==='خرید' || !task && fromTree)
+  const purchaseSchedule=!saveStandalone && !fromGantt && !task?.isSubwork && (purchaseEntry || task?.type==='خرید' || !task && fromTree)
     && canWriteProjectModule(projectId,'planning:timeline');
   const showSchedule=ganttSchedule || purchaseSchedule || !!saveStandalone;
   const scheduleRevisions=editing && !saveStandalone && showSchedule?flattenDependencyCandidates(projectDefaults?.tasks).flatMap(row=>
@@ -279,10 +280,10 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
   let purchaseDocuments,purchaseRecord;
   const rules=policyOf(projectDefaults?.settings);
   const configured=!!projectDefaults?.settings?.purchaseRules || !!saveStandalone;
-  if(task?.type==='خرید' && configured){
-    if(!task.assigneeContactId && rules.buyer)initialResponsibilities.followUp=[rules.buyer];
-    if(!task.financeContactIds?.length && rules.financeReviewer)initialResponsibilities.finance=[rules.financeReviewer];
-    if(!executionApproverIds(task).length && rules.reviewer)initialResponsibilities.workApproval=[rules.reviewer];
+  if((purchaseEntry || task?.type==='خرید') && configured){
+    if(!task?.assigneeContactId && rules.buyer)initialResponsibilities.followUp=[rules.buyer];
+    if(!task?.financeContactIds?.length && rules.financeReviewer)initialResponsibilities.finance=[rules.financeReviewer];
+    if(!executionApproverIds(task||{}).length && rules.reviewer)initialResponsibilities.workApproval=[rules.reviewer];
   }
   let dismissForm,formRoot,initialDraft;
   let activityId=task?.activityId || '';
@@ -354,7 +355,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
   }
 
   const overlay=openWbsSheet({
-    title:saveStandalone?'خرید:':subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
+    title:saveStandalone || purchaseEntry?'خرید:':subwork?'زیرکار:':'کار:', presentation:'stage-create', autoFocus:false,
     historyKey:`wbs-work-task:${projectId}:${task?.id || work.id}`,
     saveLabel:'ذخیره',readOnly,keepParent,onClose:()=>{purchaseDocuments?.destroy();purchaseRecord?.destroy();},
     body(root,dismiss){
@@ -448,7 +449,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
         refreshTypeSummary();
         refreshLayout(val);
       };
-      const initialType=task?.type || '';
+      const initialType=purchaseEntry?'خرید':task?.type || '';
       const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)basicFields.push(fieldRow('نوع کار',type));
       const firstExtra=root.childElementCount;
@@ -740,7 +741,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
       root._executionApproverIds=()=>approverRow.hidden?[]:approverIds;
       const roles=Array.from(root.children).slice(firstRole);
       const weight=fieldRow('وزن',numericButton('taskWeight',task?.weight||1));
-      if(saveStandalone)root.classList.add('independent-purchase');
+      if(saveStandalone || purchaseEntry)root.classList.add('independent-purchase');
       if(planning)basicFields.push(weight);
       else root.append(weight);
       if(ganttSchedule){
@@ -866,7 +867,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
         const next=priorityRow.nextSibling;
         const settings=extras.querySelector('.task-panel-fields');
         const followUpLabel=roles[0].querySelector('.wbs-field-label');
-        if(saveStandalone){
+        if(saveStandalone || purchaseEntry){
           basicFields[0].hidden=true;
           weight.hidden=true;
         }
@@ -904,11 +905,12 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
         documentRef.defaultView?.KarhaUI?.showToast?.('ابتدا بارگذاری پیش‌فاکتور را کامل کنید');
         return false;
       }
-      if(insertion && !insertion.canSave()){
+      if((insertion && !insertion.canSave()) || (purchaseEntry && (!purchaseEntry.canSave() || (showSchedule && !canWriteProjectModule(projectId,'planning:timeline'))))){
         documentRef.defaultView?.KarhaUI?.showToast?.('محل ثبت یا دسترسی به آن تغییر کرده است');
         return false;
       }
       const draft=readDraft(root);
+      if(purchaseEntry?.fromOddJobs)draft.fromOddJobs=true;
       if(saveStandalone)draft.linkedWbsId=root._linkedWork();
       if(!draft.title && draft.type==='خرید'){
         titleEditor.focus();
@@ -1009,12 +1011,13 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
       }
       if(!saveStandalone && !editing && !isExpanded(projectId, work.id)) toggleExpanded(projectId, work.id);
       if(insertion)insertion.onCreated(result.task);
+      else if(purchaseEntry)onChanged?.(result.task);
       else onChanged?.();
       return true;
     },
   });
   overlay.classList.add('wbs-task-form-overlay');
-  titleEditor=documentRef.createElement('span');titleEditor.className='wbs-stage-edit-title';titleEditor.contentEditable=readOnly?'false':'true';titleEditor.setAttribute('role','textbox');titleEditor.setAttribute('aria-label',subwork?'عنوان زیرکار':'عنوان کار');titleEditor.textContent=task?.title || '';if(saveStandalone){
+  titleEditor=documentRef.createElement('span');titleEditor.className='wbs-stage-edit-title';titleEditor.contentEditable=readOnly?'false':'true';titleEditor.setAttribute('role','textbox');titleEditor.setAttribute('aria-label',subwork?'عنوان زیرکار':'عنوان کار');titleEditor.textContent=task?.title || '';if(saveStandalone || purchaseEntry){
     titleEditor.setAttribute('aria-label','عنوان خرید');
     titleEditor.classList.add('purchase-title');
   }
@@ -1025,8 +1028,22 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
 }
 
 export function openIndependentPurchase(projectId,onChanged,existing=null,fromOddJobs=false,purchaseSection=''){
-  const id=existing?.id||'oddjob-'+uid();
-  const task=existing||{id,type:'خرید',title:'',priority:'normal',weight:1,fromOddJobs};
+  if(!existing){
+    const allowed=()=>canWriteProjectModule(projectId,'execution:shopping') &&
+      canWriteProjectModule(projectId,'planning:tree') && (!fromOddJobs || canWriteProjectModule(projectId,'execution:today'));
+    if(!allowed())return;
+    const project=projectRepository.find(projectId);
+    const tree=purchaseStageTree(project);
+    if(!tree.children.length)return window.KarhaUI?.showToast?.('ابتدا مرحلهٔ نهایی را در درخت پروژه بسازید');
+    openExecutionBranchFilter(project,tree,key=>{
+      const canSave=()=>allowed() && selectedWbsBranches(purchaseStageTree(projectRepository.find(projectId)),key)[0]?.node.final;
+      if(!canSave())return;
+      const work=findInTree(projectRepository.find(projectId).tasks,key.slice(7)).item;
+      taskForm({projectId,work,onChanged,purchaseEntry:{canSave,fromOddJobs}});
+    },null,{selectionMode:true,stagesOnly:true,canSelect:node=>node.final});
+    return;
+  }
+  const task=existing,id=task.id;
   taskForm({projectId,work:{id},task,purchaseSection,canDelete:false,onChanged:undefined,
     saveStandalone:draft=>{
       const result=saveIndependentPurchase(projectId,{...draft,id,fromOddJobs:task.fromOddJobs},existing);
