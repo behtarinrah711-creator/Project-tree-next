@@ -107,7 +107,7 @@ test('shopping report, comment and approval use the same WBS purchase entity',as
   await expect(page.locator('.wbs-shopping-frame')).toHaveAttribute('data-mode','pending');
   card=page.locator('.shopping-item-card[data-entity-id="w1"]');
   await expect(card).toContainText('در انتظار تأیید خرید');
-  await expect.poll(()=>page.evaluate(()=>{const item=window.KarhaAppData.getSnapshot().projects[0].tasks[0].subtasks[0];return{reports:item.executionReports.length,comments:item.executionComments.length,state:item.completionState};})).toEqual({reports:1,comments:1,state:'pending_approval'});
+  await expect.poll(()=>page.evaluate(()=>{const item=window.KarhaAppData.getSnapshot().projects[0].tasks.find(stage=>stage.id==='s1').subtasks.find(task=>task.id==='w1');return{reports:item.executionReports.length,comments:item.executionComments.length,state:item.completionState};})).toEqual({reports:1,comments:1,state:'pending_approval'});
 });
 
 test('shopping list exports only selected items without internal amounts',async({page})=>{
