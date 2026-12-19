@@ -49,6 +49,7 @@ test('promoting an odd job moves the original task and preserves its history',as
   await page.locator('.wbs-tab').filter({hasText:'خرده'}).click();
   await expect(page.locator('.today-task-secondary .oddjobs-add')).toBeVisible();
   await expect(page.getByRole('button',{name:'ثبت خرید',exact:true})).toHaveCount(0);
+  await page.locator('article[data-entity-id="oddjob-123"]').getByText('جزئیات',{exact:true}).click();
   await page.locator('[aria-label="عملیات خرده‌کار"]').first().click();
   await page.getByRole('menuitem',{name:'تبدیل به کار اصلی'}).click();
   const sheet=page.locator('#wbsSheetOverlay');
@@ -75,4 +76,17 @@ test('settings menu separates purchasing, approval and default roles',async({pag
     await expect(page.locator(selector)).not.toContainText('نوع مرحله‌بندی');
     await page.evaluate(()=>window.KarhaApp.router.navigate('e2e-wbs-shopping','people'));
   }
+});
+
+test('odd jobs use collapsible sections and an optional final stage',async({page})=>{
+  await page.locator('.wbs-tab').filter({hasText:'خرده'}).click();
+  await page.locator('.oddjobs-add').click();
+  const form=page.locator('.oddjob-form');
+  await expect(form.locator('details[open]')).toHaveCount(1);
+  await form.locator('summary').filter({hasText:'مسئولان'}).click();
+  await expect(form.locator('details[open]')).toHaveCount(1);
+  await form.getByText('مرحله (اختیاری)',{exact:true}).click();
+  const picker=page.locator('.execution-branch-filter');
+  await expect(picker.getByRole('checkbox',{name:'مصالح'})).toBeVisible();
+  await expect(picker).not.toContainText('اجرای آهن');
 });
