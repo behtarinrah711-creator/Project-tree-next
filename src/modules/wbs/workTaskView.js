@@ -881,7 +881,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
           paymentRow.hidden=compact;
           custodianFields.hidden=compact || paymentRoute.querySelector('input').value!=='custodian';
           if(purchaseSchedule)schedulePanel.hidden=!buying;
-          if(buying)settings.prepend(priorityRow);
+          if(buying && !planning)settings.prepend(priorityRow);
           else if(priorityRow.parentNode!==holder)holder.insertBefore(priorityRow,next);
           extras.querySelector('summary span').textContent=buying?'تنظیمات خرید':'جزئیات کار';
           rolePanel.querySelector('summary span').textContent=buying?'مسئولان و تأییدها':'مسئولان';
@@ -892,7 +892,7 @@ function taskForm({ fromTree=false, fromGantt=false, insertion=null, projectId, 
         if(schedulePanel && !fromGantt)rolePanel.before(schedulePanel);
         root.append(notes);
       }
-      const initial=schedulePanel && !schedulePanel.hidden?schedulePanel:typePanel;
+      const initial=fromTree && !fromGantt ? typePanel : (schedulePanel && !schedulePanel.hidden ? schedulePanel : typePanel);
       if(initial)initial.open=true;
       const remove=root.querySelector(':scope > .wbs-task-delete');
       if(remove)root.append(remove);
