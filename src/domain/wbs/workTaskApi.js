@@ -182,7 +182,10 @@ export function updateStandaloneWork(projectId,draft,clock=Date.now){
     const works=project.standaloneWorks||[];
     if(!works.some(work=>work.id===draft.id && !work.trashed))return project;
     found=true;
-    return {...project,standaloneWorks:works.map(work=>work.id===draft.id?{...work,...checked.value,description:String(draft.description||'').trim(),oddJobType:draft.oddJobType,scheduleStart:start,scheduleEnd:end,dueDate:end,expenseApproverContactId:draft.expenseApproverContactId||'',amount:Number(draft.amount)||0,executionHistory:oddJobHistory(projectId,work,'odd_job_edited',now),updatedAt:now}:work)};
+    return {...project,standaloneWorks:works.map(work=>work.id===draft.id?{...work,...checked.value,
+      linkedWbsId:String(draft.linkedWbsId??work.linkedWbsId??''),
+      invoices:(draft.invoices??work.invoices??[]).filter(file=>file.category==='oddjob-invoices' && file.projectId===projectId && file.recordId===draft.id),
+      description:String(draft.description||'').trim(),oddJobType:draft.oddJobType,scheduleStart:start,scheduleEnd:end,dueDate:end,expenseApproverContactId:draft.expenseApproverContactId||'',amount:Number(draft.amount)||0,executionHistory:oddJobHistory(projectId,work,'odd_job_edited',now),updatedAt:now}:work)};
   });
   if(!found || !saved)return {ok:false,code:'not_found'};
   publish(projectId);
@@ -260,7 +263,7 @@ export const workTaskApi = {
         ? (checked.value.dependencies || [])
         : inheritedDependencies,
       id, workId, completed:false, completedAt:null, createdAt:now, updatedAt:now,
-      ...(source && {completed:source.completed,completedAt:source.completedAt,createdAt:source.createdAt,
+      ...(source && {promotedFromOddJob:source.id,oddJobRevision:source.updatedAt,completed:source.completed,completedAt:source.completedAt,createdAt:source.createdAt,
         amount:source.amount,description:source.description,invoices:source.invoices}),
     }, workId);
     const clearWorkPredecessors=!draft.isSubwork && firstTask && inherited.length > 0;

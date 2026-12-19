@@ -30,13 +30,13 @@ test('paid purchase without a price threshold, draft and final validation',()=>{
   purchaseRecord.receipt=[];
   assert.ok(purchaseIssue({...task,purchaseRecord},rules));
 });
-test('purchases from odd jobs share one record and direct purchases do not become odd jobs',()=>{
+test('legacy and direct purchases appear only in shopping',()=>{
   const project={tasks:[],standaloneWorks:[task,{...task,id:'oddjob-2',fromOddJobs:true},{id:'oddjob-3'}]};
   const shopping=collectShoppingItems(project,'1405/09/20');
   const odd=collectStandaloneWorks(project,'1405/09/20');
   assert.deepEqual(shopping.map(row=>row.id),['oddjob-1','oddjob-2']);
-  assert.deepEqual(odd.map(row=>row.id),['oddjob-2','oddjob-3']);
-  assert.equal(shopping[1].entity,odd[0].entity);
+  assert.deepEqual(odd.map(row=>row.id),['oddjob-3']);
+  assert.equal(shopping[1].entity,project.standaloneWorks[1]);
 });
 
 test('request votes follow items and cannot be reused after a quantity change',async()=>{

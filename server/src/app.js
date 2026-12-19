@@ -252,7 +252,7 @@ function mergeMemberCatalogue(current=[],incoming=[],level){
   return [...records.values()];
 }
 
-export function mergeStandaloneWorks(current,incoming,permissions){
+export function mergeStandaloneWorks(current,incoming,permissions,mergedTasks=incoming?.tasks){
   const modules=modulePermissions(permissions);
   const level=modules ? modules['execution:today'] : permissions?.edit?'full':'none';
   const prior=current?.standaloneWorks||[];
@@ -271,7 +271,32 @@ export function mergeStandaloneWorks(current,incoming,permissions){
       return true;
     }),access);
   }
-  return result;
+  // Omission alone is never deletion. Only consume a matching source after
+  // its promoted task has made it into the merged project tree.
+  if(!result.length || !Array.isArray(mergedTasks))return result;
+  const promoted=new Map();
+  function visit(nodes){
+    for(const node of nodes||[]){
+      if(!node || node.trashed)continue;
+      for(const task of node.workTasks||[]){
+        if(task && !task.trashed && task.type!=='خرید' && task.id && task.promotedFromOddJob===task.id)
+          promoted.set(task.id,task);
+      }
+      visit(node.subtasks);
+    }
+  }
+  visit(mergedTasks);
+  if(!promoted.size)return result;
+  const existing=taskIds(current?.tasks);
+  return result.filter(row=>{
+    if(!row.oddJobType || row.type==='خرید' || !promoted.has(row.id))return true;
+    if(existing.has(row.id))return false;
+    if(level!=='full' || (modules && !['planning:tree','planning:timeline'].every(key=>['create','edit','full'].includes(modules[key]))))
+      throw Object.assign(new Error('forbidden_odd_job_promotion'),{statusCode:403});
+    if(row.trashed || row.updatedAt!==promoted.get(row.id).oddJobRevision)
+      throw Object.assign(new Error('odd_job_changed'),{statusCode:409});
+    return false;
+  });
 }
 
 export function mergeSharedProjectPayload(current,incoming,permissions,actor=null){
@@ -297,7 +322,7 @@ export function mergeSharedProjectPayload(current,incoming,permissions,actor=nul
         ...(Array.isArray(incoming.baselineVersions)?{baselineVersions:incoming.baselineVersions,activeBaselineNumber:incoming.activeBaselineNumber}:{})} : {}),
     ...(validOrderIds ? {ganttSavedOrder:[...new Set(incoming.ganttSavedOrder.filter(id => typeof id === 'string' && validOrderIds.has(id)))]} : {}),
     tasks,
-    ...(Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)?{standaloneWorks:mergeStandaloneWorks(current,incoming,permissions)}:{}),
+    ...(Array.isArray(current?.standaloneWorks)||Array.isArray(incoming?.standaloneWorks)?{standaloneWorks:mergeStandaloneWorks(current,incoming,permissions,tasks)}:{}),
     ...Object.fromEntries([['contacts','people'],['activityTemplates','activities']]
       .filter(([,module])=>['edit','create','full'].includes(modules[module]))
       .map(([field,module])=>[field,mergeMemberCatalogue(current?.[field],incoming?.[field],modules[module])])),
