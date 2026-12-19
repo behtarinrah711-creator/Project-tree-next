@@ -247,11 +247,11 @@ async function confirmDetailSave(projectId,workId,saved,patch){
 }
 
 let taskPanelSequence=0;
-function taskForm({ purchaseEntry=null, fromTree=false, fromGantt=false, insertion=null, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, purchaseSection='', keepParent=false }){
+function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGantt=false, insertion=null, projectId, work, task = null, onChanged, readOnly=false, canDelete=true, saveStandalone, purchaseSection='', keepParent=false }){
   const projectDefaults = projectRepository.find(projectId);
-  if(task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
+  if(!promotion && task && !saveStandalone)task=workTaskApi.get(projectId,work.id,task.id) || task;
   const path=workPath(projectDefaults?.tasks,work.id);
-  const editing = Boolean(task);
+  const editing = Boolean(task) && !promotion;
   const canSee=key=>projectPermissionState(projectId,[key]).visible;
   const ganttSchedule=fromGantt && canSee('planning:timeline');
   const purchaseSchedule=!saveStandalone && !fromGantt && !task?.isSubwork && (purchaseEntry || task?.type==='خرید' || !task && fromTree)
@@ -450,7 +450,7 @@ function taskForm({ purchaseEntry=null, fromTree=false, fromGantt=false, inserti
         refreshLayout(val);
       };
       const initialType=purchaseEntry?'خرید':task?.type || '';
-      const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.map(value=>({id:value,name:value})), onChange:renderTypeFields});
+      const type=optionButton({name:'taskType',value:initialType,clearLabel:'نوع کار',options:WORK_TYPES.filter(value=>!promotion || value!=='خرید').map(value=>({id:value,name:value})), onChange:renderTypeFields});
       if(!subwork)basicFields.push(fieldRow('نوع کار',type));
       const firstExtra=root.childElementCount;
       if(!subwork)root.append(togglesContainer);
@@ -950,13 +950,14 @@ function taskForm({ purchaseEntry=null, fromTree=false, fromGantt=false, inserti
       const changes=timing ? draft : patch;
       const result = saveStandalone ? saveStandalone(draft) : editing
         ? workTaskApi.update(projectId, work.id, task.id, changes, Date.now, {fromForm:true,forceSchedule:timing})
-        : workTaskApi.create(projectId, work.id, draft);
+        : workTaskApi.create(projectId, work.id, draft, Date.now, promotion);
       if(!result.ok){
         if(['dates','automatic_schedule'].includes(result.code))revealPanel('.task-schedule-panel');
         else if(['approver','purchase_quote_approver'].includes(result.code))revealPanel('.task-roles-panel');
         else if(result.code?.startsWith('purchase_'))revealPanel('.task-extra-panel');
         documentRef.defaultView?.KarhaUI?.showToast?.(result.code === 'dates'
           ? 'تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد'
+          : result.code==='promotion' ? 'مرحله، دسترسی یا خرده‌کار تغییر کرده است. دوباره انتخاب کنید.'
           : result.code === 'persist' ? 'ذخیره انجام نشد. فضای ذخیره‌سازی دستگاه را بررسی کنید و دوباره تلاش کنید.'
           : result.code === 'amount' ? 'مبلغ معتبر وارد کنید'
           : result.code === 'automatic_schedule' ? 'برای زمان‌بندی خودکار، پیش‌نیاز تاریخ‌دار و مدت معتبر لازم است'
@@ -1052,6 +1053,27 @@ export function openIndependentPurchase(projectId,onChanged,existing=null,fromOd
     }});
 }
 
+function oddJobStages(project){
+  return {...purchaseStageTree(project),title:'انتخاب مرحله'};
+}
+
+export function promoteOddJob(projectId,entity,onChanged){
+  const project=projectRepository.find(projectId);
+  const tree=oddJobStages(project);
+  if(!tree.children.length)return window.KarhaUI?.showToast?.('ابتدا مرحلهٔ نهایی را در درخت پروژه بسازید');
+  const selected=selectedWbsBranches(tree,entity.linkedWbsId)[0]?.node;
+  openExecutionBranchFilter(project,tree,key=>{
+    const current=projectRepository.find(projectId);
+    if(!selectedWbsBranches(oddJobStages(current),key)[0]?.node.final)return;
+    const work=findInTree(current.tasks,key.slice(7))?.item;
+    if(!work)return;
+    const approver=entity.approvalContactId || entity.expenseApproverContactId;
+    const type=({'خدمات و تعمیر':'خدمات','حمل':'حمل و نقل','پیگیری':FOLLOW_UP_WORK_TYPE})[entity.oddJobType] || 'سایر';
+    const task={...entity,type,approvalContactId:approver,executionApproverContactIds:approver?[approver]:[]};
+    taskForm({projectId,work,task,promotion:entity,fromGantt:true,canDelete:false,onChanged});
+  },selected?.final?selected:null,{selectionMode:true,stagesOnly:true,canSelect:node=>node.final});
+}
+
 export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalone,existing=null}){
   const id=existing?.id || 'oddjob-'+uid();
   const invoices=[...(existing?.invoices||[])];
@@ -1069,7 +1091,7 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
     description:existing?.description||'',
     linkedWbsId:existing?.linkedWbsId||'',
   };
-  const types=ODD_JOB_TYPES;
+  const types=ODD_JOB_TYPES.filter(type=>type!=='خرید فوری' || existing?.oddJobType===type);
   const toast=message=>window.KarhaUI?.showToast?.(message);
   const invoiceTypes=new Set(['خرید فوری','خدمات و تعمیر','حمل']);
   const photoLabel=()=>invoiceTypes.has(draft.oddJobType)?'افزودن عکس فاکتور':'اضافه کردن عکس';
@@ -1077,12 +1099,22 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
   const sheet=openWbsSheet({
     title:existing?'ویرایش خرده کار':'ثبت خرده کار',presentation:'stage-create',autoFocus:false,historyKey:'oddjob:'+id,
     body(root){
-      root.classList.add('form-template','contract-form-body');
+      root.classList.add('form-template','contract-form-body','oddjob-form','planning-task-accordion','wbs-compact-task-form');
       const fields=document.createElement('div');
       const attachment=document.createElement('div');
-      root.append(fields,attachment);
+      root.append(fields);
+      let active='نوع کار';
       const paint=()=>{
+        if(fields.childElementCount)active=fields.querySelector('details[open]')?.dataset.panel;
         fields.replaceChildren();
+        const panel=(name,summary,count,extra=[])=>{
+          const rows=Array.from(fields.children).slice(-count);
+          const box=appendTaskPanel(fields,name,[...rows,...extra]);
+          box.name='oddjob-'+id;
+          box.dataset.panel=name;
+          box.querySelector('summary span:last-child').textContent=summary;
+          box.open=active===name;
+        };
         const textRow=(label,key)=>{
           const row=document.createElement('label');row.className='ft-row';
           const caption=document.createElement('span');caption.className='ft-label';caption.textContent=label;
@@ -1105,37 +1137,56 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
           }));
         };
         textRow('عنوان','title');
-        textRow('شرح کوتاه','description');
+
         const project=projectRepository.find(projectId);
         if(project){
-          const tree=selectableWbsTree(project);
-          const find=(node,id)=>node.id===id?node:node.children.map(child=>find(child,id)).find(Boolean);
-          const selected=draft.linkedWbsId?find(tree,draft.linkedWbsId):null;
+          const tree=oddJobStages(project);
+          const node=selectedWbsBranches(tree,draft.linkedWbsId)[0]?.node;
+          const selected=node?.final?node:null;
+
+
           const row=document.createElement('div');row.className='execution-details-filter-row';
           const pick=document.createElement('button');pick.type='button';pick.className='execution-details-filter-picker';
-          const label=document.createElement('span');label.textContent='ارتباط با درخت پروژه';
-          const value=document.createElement('span');value.textContent=selected?.title||'انتخاب مرحله یا کار';
+          const label=document.createElement('span');label.textContent='مرحله (اختیاری)';
+          const value=document.createElement('span');value.textContent=selected?.title||(draft.linkedWbsId?'ارتباط قبلی':'انتخاب مرحله');
           value.className=selected?'execution-details-filter-value':'is-placeholder';
           pick.append(label,value);
-          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true,keepParent:true});
+          pick.onclick=()=>openExecutionBranchFilter(project,tree,id=>update('linkedWbsId',id),selected,{selectionMode:true,keepParent:true,stagesOnly:true,canSelect:node=>node.final});
           row.append(pick);
-          if(selected){
+          if(draft.linkedWbsId){
             const clear=document.createElement('button');clear.type='button';clear.className='execution-details-filter-clear';clear.textContent='×';
-            clear.setAttribute('aria-label','حذف ارتباط با '+selected.title);
+            clear.setAttribute('aria-label','حذف ارتباط با '+(selected?.title||'مرحله'));
             clear.onclick=()=>update('linkedWbsId','');row.append(clear);
           }
           fields.append(row);
         }
         choice('نوع کار','oddJobType',types.map(value=>({value,label:value})));
-        person('مسئول پیگیری','assigneeContactId');
+
         choice('درجه اهمیت','priority',Object.entries(PRIORITY_LABELS).map(([value,label])=>({value,label})));
+        panel('نوع کار',draft.oddJobType+' · '+PRIORITY_LABELS[draft.priority],2);
+        person('مسئول پیگیری','assigneeContactId');
+        person('مسئول تأیید','expenseApproverContactId');
+        const names=[draft.assigneeContactId,draft.expenseApproverContactId].map(key=>
+          contactRepository.list(projectId).find(c=>key && String(c.id)===key)).filter(Boolean).map(contactName);
+        panel('مسئولان',names.join('، '),2);
         ftSelectRow(fields,'تاریخ شروع',formatJalaliWithWeekday(draft.scheduleStart),()=>window.KarhaUI?.openJalaliPicker?.(
           draft.scheduleStart,value=>update('scheduleStart',value)),{placeholder:'انتخاب تاریخ'});
         ftSelectRow(fields,'تاریخ پایان',formatJalaliWithWeekday(draft.scheduleEnd),()=>window.KarhaUI?.openJalaliPicker?.(
           draft.scheduleEnd,value=>update('scheduleEnd',value)),{placeholder:'انتخاب تاریخ'});
-        person('مسئول تأیید','expenseApproverContactId');
+        const start=jalaliDayNumber(draft.scheduleStart),end=jalaliDayNumber(draft.scheduleEnd);
+        const days=start!==null && end!==null && end>=start ? end-start+1 : '';
+        ftNumberRow(fields,'مدت',days,value=>{
+          const n=Number(toEnglishDigits(String(value)));
+          if(!Number.isInteger(n) || n<1 || n>36500)return;
+          if(start===null)return toast('ابتدا تاریخ شروع را انتخاب کنید');
+          draft.scheduleEnd=scheduleDate(start+n-1);
+        },{suffix:'روز',onCommit:paint});
+        panel('زمان‌بندی',days?days.toLocaleString('fa-IR')+' روز':'',3);
+        textRow('شرح کوتاه','description');
+        panel('توضیحات',draft.description,1);
         ftNumberRow(fields,'مبلغ',draft.amount,value=>{draft.amount=toEnglishDigits(String(value)).replace(/[^\d]/g,'');},
           {suffix:'تومان',onCommit:paint});
+        panel('هزینه و پیوست',draft.amount?Number(draft.amount).toLocaleString('fa-IR')+' تومان':'',1,[attachment]);
         const action=attachment.querySelector('.filepond--label-action');
         if(action)action.textContent=photoLabel();
       };
@@ -1150,6 +1201,7 @@ export async function openStandaloneWorkSheet({projectId,onChanged,saveStandalon
       return true;
     },
   });
+  sheet.classList.add('wbs-task-form-overlay');
   const observer=new MutationObserver(()=>{
     if(sheet.isConnected)return;
     uploader?.destroy();observer.disconnect();

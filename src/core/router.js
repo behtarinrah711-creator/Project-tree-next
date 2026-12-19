@@ -55,7 +55,7 @@ export class AppRouter{
     }
   }
 
-  navigate(projectId, moduleId = 'dashboard', { replace = false } = {}){
+  navigate(projectId, moduleId = 'dashboard', { replace = false, settingsSection = "" } = {}){
     if(!projectId) return false;
     const requestedModule = moduleId || 'dashboard';
     const currentRoute = parseRoute();
@@ -75,7 +75,7 @@ export class AppRouter{
     ){
       return true;
     }
-    const route = `#/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(requestedModule)}`;
+    const route = `#/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(requestedModule)}` + (settingsSection ? `?section=${encodeURIComponent(settingsSection)}` : "");
     if(window.location.hash !== route){
       const state=window.KarhaBrowserHistory?.stateForRoute({projectId,moduleId:requestedModule,hash:route});
       window.KarhaBrowserHistory?.[replace?'replace':'push'](state,route);

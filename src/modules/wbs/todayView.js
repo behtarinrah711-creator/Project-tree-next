@@ -1,4 +1,4 @@
-import {collectShoppingItems as purchasesForOddJobs} from '../../domain/wbs/shoppingDomain.js';
+
 import {createExportButton} from './viewHeader.js';
 import {openPurchaseLine} from './quickPurchase.js';
 import {cardPhotoEntries,loadCoverPhoto} from './reportCover.js';
@@ -12,7 +12,7 @@ import {canDeletePlanning,canWritePlanning,planningAccessLevel} from '../roleMan
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {openStageEditSheet} from './stageEditSheet.js';
 import {requestPlanningItemDelete} from './planningItemDelete.js';
-import {numericButton,openIndependentPurchase,openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
+import {numericButton,promoteOddJob,openIndependentPurchase,openCreateWorkTaskSheet,openStandaloneWorkSheet,requestPlanningTaskDelete,workFormResponsibleIds} from './workTaskView.js';
 import {createStandaloneWork,updateStandaloneWork,deleteStandaloneWork} from '../../domain/wbs/workTaskApi.js';
 import {contractActionsMenu} from '../contracts/contractActionsMenu.js';
 import {openConfirm} from '../../ui/confirm.js';
@@ -715,6 +715,8 @@ function renderTodaySummary(documentRef,project,item,today,onChanged,returnToCal
     const canDelete=projectPermissionState(project.id,['execution:today']).levels['execution:today']==='full';
     const menu=contractActionsMenu({
       onEdit:()=>openStandaloneWorkSheet({projectId:project.id,existing:entity,onChanged,saveStandalone:draft=>updateStandaloneWork(project.id,draft)}),
+      extraActions:canDelete && canWriteProjectModule(project.id,'planning:tree') && canWriteProjectModule(project.id,'planning:timeline') && entity.oddJobType!=='خرید فوری'
+        ? [['تبدیل به کار اصلی','<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V4m0 8h15m-6-6 6 6-6 6"/></svg>',()=>promoteOddJob(project.id,entity,onChanged)]]:[],
       onDelete:canDelete?()=>openConfirm('این خرده‌کار حذف شود؟',()=>{
         const result=deleteStandaloneWork(project.id,entity.id);
         if(!result.ok)window.KarhaLegacy?.showToast?.('حذف خرده‌کار انجام نشد');
@@ -1049,11 +1051,7 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
   if(!toolbarFilters.has(filterKey))toolbarFilters.set(filterKey,{branch:'',details:{}});
   const filters=toolbarFilters.get(filterKey);
   const selectedMode=shopping?shopping.mode:standalone?standaloneMode:activeMode;
-  const collect=shopping?shopping.collect:standalone?(source,day,options)=>[
-    ...collectStandaloneWorks(source,day),
-    ...(projectPermissionState(source.id,['execution:shopping']).visible
-      ? purchasesForOddJobs(source,day,options).filter(row=>row.kind==='task' && row.entity.fromOddJobs):[]),
-  ]:collectTodayItems;
+  const collect=shopping?shopping.collect:standalone?collectStandaloneWorks:collectTodayItems;
   const all=collect(project,today,{includeApproved:true});
   let items=selectedMode==='all'?collect(project,today)
     :shopping ? all.filter(item=>shopping.matchesPurchaseMode(item,selectedMode,today))
@@ -1146,21 +1144,15 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
         return result;
       },
     });
-    footer.append(add);
+    tools.append(add);
   }
-  if((shopping || standalone) && canWriteProjectModule(project.id,'planning:tree') && ['full','create'].includes(projectPermissionState(project.id,['execution:shopping']).levels['execution:shopping']) &&
-    (!standalone || canWriteProjectModule(project.id,'execution:today'))){
-    const add=linkButton(documentRef,'wbs-tree-mode-tab today-task-filter','+ خرید','ثبت خرید');
+  if(shopping && canWriteProjectModule(project.id,'planning:tree') && ['full','create'].includes(projectPermissionState(project.id,['execution:shopping']).levels['execution:shopping'])){
+    const add=linkButton(documentRef,'wbs-view-tool purchase-add','+','ثبت خرید');
     add.onclick=()=>openIndependentPurchase(project.id,task=>{
-      const mode=timeState(task,tehranTodayJalali());
-      if(shopping)shopping.setMode(mode);else standaloneMode=mode;
+      shopping.setMode(timeState(task,tehranTodayJalali()));
       onChanged?.();
-    },null,standalone);
-    if(shopping){
-      add.className='wbs-view-tool purchase-add';
-      add.textContent='+';
-      tools.append(add);
-    }else header.append(add);
+    });
+    tools.append(add);
   }
   if(shopping){
     const output=createExportButton(documentRef);

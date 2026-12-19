@@ -1,3 +1,4 @@
+import {purchaseStageTree} from './branchingPolicy.js';
 import {policyOf,purchaseIssue,needsQuoteReview} from './purchasePolicy.js';
 import { purchaseOrderApprovalRequired, validatePurchaseOrder } from './purchaseOrder.js';
 import { validatePurchaseItems } from './purchaseItems.js';
@@ -224,13 +225,24 @@ export function affectsSchedule(patch){
 export const workTaskApi = {
   list:(projectId, workId) => workTaskRepository.list(projectId, workId),
   get:(projectId, workId, taskId) => workTaskRepository.get(projectId, workId, taskId),
-  create(projectId, workId, draft, clock = Date.now){
+  create(projectId, workId, draft, clock = Date.now, promotion=null){
+    let source;
+    if(promotion){
+      const project=projectRepository.find(projectId);
+      source=project?.standaloneWorks?.find(row=>row.id===promotion.id && !row.trashed);
+      const valid=nodes=>nodes.some(node=>node.id==='branch:'+workId ? node.final : valid(node.children));
+      if(!source?.oddJobType || source.updatedAt!==promotion.updatedAt || source.oddJobType==='خرید فوری' ||
+        draft.type==='خرید' || draft.isSubwork || !valid(purchaseStageTree(project).children) ||
+        projectPermissionState(projectId,['execution:today']).levels['execution:today']!=='full' ||
+        !canWriteProjectModule(projectId,'planning:tree') || !canWriteProjectModule(projectId,'planning:timeline'))
+        return {ok:false,code:'promotion'};
+    }
     const work = workTaskRepository.work(projectId, workId);
     const parent=draft.parentTaskId?activeWorkTasks(work).find(task=>String(task.id)===String(draft.parentTaskId)):work;
     if(draft.isSubwork && (!parent || parent.isSubwork))return {ok:false,code:'work'};
     const checked = validate(projectId, workId, inheritSubworkFields(draft,parent));
     if(!checked.ok) return checked;
-    const now = clock(); const id = uid();
+    const now = clock(); const id = source?.id || uid();
     const dependencyCheck = validatePredecessors(projectRepository.find(projectId)?.tasks || [], id, draft.predecessorIds || []);
     if(!dependencyCheck.ok) return dependencyCheck;
     const firstTask = activeWorkTasks(work).length === 0;
@@ -241,14 +253,19 @@ export const workTaskApi = {
       : [];
     const explicitIds = predecessorIds(checked.value.predecessorIds);
     const task = normalizeWorkTask({
+      ...source,
       ...checked.value,
       predecessorIds:explicitIds.length ? explicitIds : inherited,
       dependencies:explicitIds.length
         ? (checked.value.dependencies || [])
         : inheritedDependencies,
       id, workId, completed:false, completedAt:null, createdAt:now, updatedAt:now,
+      ...(source && {completed:source.completed,completedAt:source.completedAt,createdAt:source.createdAt,
+        amount:source.amount,description:source.description,invoices:source.invoices}),
     }, workId);
-    const saved = workTaskRepository.save(projectId, workId, task, { clearWorkPredecessors:!draft.isSubwork && firstTask && inherited.length > 0 });
+    const clearWorkPredecessors=!draft.isSubwork && firstTask && inherited.length > 0;
+    const saved=source ? workTaskRepository.promote(projectId,workId,task,source,clearWorkPredecessors)
+      : workTaskRepository.save(projectId,workId,task,{clearWorkPredecessors});
     if(!saved) return { ok:false, code:'persist' };
     syncContractFromWorkTask(projectId,workId,saved,clock);
     syncWorkCompletion(projectId, workId); publish(projectId);
