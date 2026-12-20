@@ -552,7 +552,9 @@ test('statement handoff requires contract and finance permissions for their resp
   result=await act('approve_finance');
   assert.equal(result.status,200);
   record=result.result.contract;
-  assert.equal((await act('record_payment',{amount:31})).status,400);
+  result=await act('record_payment',{amount:31});
+  assert.equal(result.status,409);
+  assert.equal(result.result.message,'مبلغ بیشتر از مانده واقعی قابل پرداخت است');
   result=await act('record_payment',{amount:30});
   assert.equal(result.status,200);
   assert.equal(result.result.contract.paidAmount,30);
