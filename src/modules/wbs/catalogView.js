@@ -21,7 +21,13 @@ function sizeLabel(row){
   const a=read('عرض'),b=read('ارتفاع');
   return a&&b&&row.category?.includes('پروفیل')?a/10+'×'+b/10:'';
 }
-const caption=row=>join([row.name,sizeLabel(row),row.brand,row.specification,row.unit,row.code,row.factoryCode,row.aliases]);
+function boxAliases(row){
+  const match=lookupKey(row.name).match(/^(?:پروفیل )?(?:قوطی )?(\d+)×(\d+)$/);
+  if(!match||!compactPath(row.category).endsWith(' / پروفیل'))return '';
+  const size=(match[1]+' در '+match[2]).replace(/\d/g,n=>Number(n).toLocaleString('fa-IR'));
+  return join(['قوطی '+size,'پروفیل '+size,size==='۲ در ۲'?'پروفیل دو در دو، قوطی دو در دو':'']);
+}
+const caption=row=>join([row.name,row.starter?'':boxAliases(row),sizeLabel(row),row.brand,row.specification,row.unit,row.code,row.factoryCode,row.aliases]);
 function matchesProduct(row,query){
   const words=join([caption(row),row.category,...row.colors.flatMap(c=>[c.name,c.factoryCode])]);
   return lookupKey(words).includes(lookupKey(query));
@@ -617,6 +623,7 @@ export function catalogSettings(body,list,id){
     if(!allowed(id,settings))return;
     try{
       const item=row.legacy||row.starter?row:await request(id,row.id);
+      if(item!==row&&item.version===row.version)item.category=row.category;
       if(!panel.isConnected||!allowed(id,settings))return;
       openWbsSheet({title:item.name,historyKey:'catalog-view:'+id,showSave:false,body(root,dismiss){
         const preview=document.createElement('div');

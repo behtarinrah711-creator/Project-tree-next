@@ -64,17 +64,35 @@ export function simpleDirectory(directory){
 export function lookupKey(value){
   return catalogText(value).replace(/(\d)\s*(?:در|x|×|\*)\s*(?=\d)/g,'$1×');
 }
+// Apply only unambiguous corrections within the old profile branch.
+export function organizeSteel(row,directory){
+  let category=steelPath(row.category);
+  const title=lookupKey(row.name);
+  if(compactPath(category)===root+' / پروفیل'){
+    const group=/^تسمه(?:\s|\d|$)/.test(title)?'تسمه':/^ورق\s+پانچ(?:\s|$)/.test(title)?'ورق':'';
+    const target=root+' / '+group;
+    if(group&&directory.categories.includes(target))category=target;
+  }
+  return category===row.category?row:{...row,category};
+}
+
+function equivalentKey(p){
+  const name=lookupKey(p.name).replace(/^پروفیل (?:قوطی )?(?=\d+×\d+$)/,'قوطی ');
+  const flat=name.replace(/^تسمه (\d+)(?: سانتی متر)?$/,'تسمه $1');
+  const unit=catalogText(p.unit);
+  const six=unit==='شاخه 6 متری'||(unit==='شاخه'&&catalogText(p.specification)==='شاخه 6 متری');
+  const plain=six&&['','شاخه 6 متری'].includes(catalogText(p.specification));
+  return JSON.stringify([compactPath(p.category),flat,plain?'شاخه 6 متری':unit,plain?'':catalogText(p.specification)]);
+}
+
 export function withSteel(directory,rows){
-  rows=rows.map(row=>{
-    const category=steelPath(row.category);
-    return category===row.category?row:{...row,category};
-  });
+  rows=rows.map(row=>organizeSteel(row,directory));
   const ids=new Set([...rows.map(p=>p.id),...(directory.hiddenSteel||[])]);
-  const names=new Set(rows.filter(p=>!p.brand&&!p.colors?.length&&!p.attributes?.length)
-    .map(p=>lookupKey(p.name)+'|'+p.unit+'|'+catalogText(p.specification)));
+  const names=new Set(rows.filter(p=>!p.brand&&!p.factoryCode&&!p.colors?.length&&!p.attributes?.length&&
+    !p.conversions?.some(c=>c.unit!=='متر'||c.factor!==6)).map(equivalentKey));
   return rows.concat(items.map(p=>{
     const category=steelPath(directory.steelCategories?.[p.id]||p.category);
     return category===p.category?p:{...p,category};
   }).filter(p=>!ids.has(p.id)&&directory.categories.includes(p.category)&&
-    !names.has(lookupKey(p.name)+'|'+p.unit+'|'+catalogText(p.specification))));
+    !names.has(equivalentKey(p))));
 }

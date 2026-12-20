@@ -1,4 +1,4 @@
-import {simpleDirectory,withSteel} from '../../src/domain/wbs/steelItems.js';
+import {simpleDirectory,withSteel,organizeSteel} from '../../src/domain/wbs/steelItems.js';
 import {availableUnits,changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
 import {randomUUID} from 'node:crypto';
 import {acceptedMembership} from './acceptedMembership.js';
@@ -127,6 +127,7 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
     summary.colors=input.colors.map(c=>({name:c.name.trim(),factoryCode:c.factoryCode||''}));
     summary.photo=typeof input.thumb==='string' && input.thumb.length<65000 &&
       /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(input.thumb)?input.thumb:'';
+    summary.category=organizeSteel(summary,stored).category;
     const product={...summary,photo:input.photo,colors:input.colors.map((c,i)=>({...summary.colors[i],photo:c.photo}))};
     await client.query(
       `INSERT INTO app_snapshots(account_id,scope,revision,payload,source) VALUES ($1,$2,1,$3::jsonb,'browser')
