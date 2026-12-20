@@ -43,7 +43,19 @@ for(const path of steelPaths){
   add(group,'type-'+(hash>>>0).toString(36),name,unit,length);
 }
 export const steelItems=items;
-export const compactPath=path=>(path||'').split(' / ').slice(0,2).join(' / ');
+// The tree merges equivalent Persian labels. Use one spelling for steel paths
+// before indexing them, keeping the complete suffix on older product records.
+export function steelPath(path){
+  if(!path)return path;
+  const [first,second,...rest]=path.split(' / ');
+  if(catalogText(first).replaceAll(' ','')!=='آهنآلات')return path;
+  if(second===undefined)return root;
+  const group=groupsByKey.get(catalogText(second));
+  return [root,group||second,...rest].join(' / ');
+}
+const groupsByKey=new Map(steelPaths.filter(p=>p.split(' / ').length===2)
+  .map(p=>p.split(' / ')[1]).map(group=>[catalogText(group),group]));
+export const compactPath=path=>(steelPath(path)||'').split(' / ').slice(0,2).join(' / ');
 export function simpleDirectory(directory){
   const categories=new Set(directory.categories.map(compactPath));
   if(!directory.simpleSteel)for(const path of steelPaths)categories.add(compactPath(path));
@@ -52,13 +64,35 @@ export function simpleDirectory(directory){
 export function lookupKey(value){
   return catalogText(value).replace(/(\d)\s*(?:در|x|×|\*)\s*(?=\d)/g,'$1×');
 }
+// Apply only unambiguous corrections within the old profile branch.
+export function organizeSteel(row,directory){
+  let category=steelPath(row.category);
+  const title=lookupKey(row.name);
+  if(compactPath(category)===root+' / پروفیل'){
+    const group=/^تسمه(?:\s|\d|$)/.test(title)?'تسمه':/^ورق\s+پانچ(?:\s|$)/.test(title)?'ورق':'';
+    const target=root+' / '+group;
+    if(group&&directory.categories.includes(target))category=target;
+  }
+  return category===row.category?row:{...row,category};
+}
+
+function equivalentKey(p){
+  const name=lookupKey(p.name).replace(/^پروفیل (?:قوطی )?(?=\d+×\d+$)/,'قوطی ');
+  const flat=name.replace(/^تسمه (\d+)(?: سانتی متر)?$/,'تسمه $1');
+  const unit=catalogText(p.unit);
+  const six=unit==='شاخه 6 متری'||(unit==='شاخه'&&catalogText(p.specification)==='شاخه 6 متری');
+  const plain=six&&['','شاخه 6 متری'].includes(catalogText(p.specification));
+  return JSON.stringify([compactPath(p.category),flat,plain?'شاخه 6 متری':unit,plain?'':catalogText(p.specification)]);
+}
+
 export function withSteel(directory,rows){
+  rows=rows.map(row=>organizeSteel(row,directory));
   const ids=new Set([...rows.map(p=>p.id),...(directory.hiddenSteel||[])]);
-  const names=new Set(rows.filter(p=>!p.brand&&!p.colors?.length&&!p.attributes?.length)
-    .map(p=>lookupKey(p.name)+'|'+p.unit+'|'+catalogText(p.specification)));
+  const names=new Set(rows.filter(p=>!p.brand&&!p.factoryCode&&!p.colors?.length&&!p.attributes?.length&&
+    !p.conversions?.some(c=>c.unit!=='متر'||c.factor!==6)).map(equivalentKey));
   return rows.concat(items.map(p=>{
-    const category=directory.steelCategories?.[p.id]||p.category;
+    const category=steelPath(directory.steelCategories?.[p.id]||p.category);
     return category===p.category?p:{...p,category};
   }).filter(p=>!ids.has(p.id)&&directory.categories.includes(p.category)&&
-    !names.has(lookupKey(p.name)+'|'+p.unit+'|'+catalogText(p.specification))));
+    !names.has(equivalentKey(p))));
 }
