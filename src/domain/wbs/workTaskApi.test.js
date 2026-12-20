@@ -6,8 +6,8 @@ import { createStandaloneWork, deleteStandaloneWork, updateStandaloneWork, workT
 import { rollupProgress } from './estimate.js';
 import { contractApi } from '../contractApi.js';
 
-function installFixture(){
-  const store = createAppDataStore({ storage:null });
+function installFixture(storage=null){
+  const store = createAppDataStore({ storage });
   store.replaceSnapshot({ schemaVersion:8, activeTab:'p1', viewMode:'simple', starredOrder:[], projects:[{
     id:'p1',
     contacts:[{ id:'c1', name:'مهندس احمدی' },{id:'c2',name:'مهندس محمدی'}],
@@ -344,7 +344,9 @@ test('purchase order reuses item IDs and requires a saved quote only when config
 });
 
 test('contractor conversion keeps the existing schedule, predecessor lag, identity and reviewers',()=>{
-  installFixture();
+  const data=new Map();
+  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+  installFixture(storage);
   const prior=workTaskApi.create('p1','w1',draft(),()=>100).task;
   const source=workTaskApi.create('p1','w1',draft({title:'سفارش شیشه‌ها',
     scheduleMode:'auto',scheduleDuration:3,scheduleStart:'1405/06/06',scheduleEnd:'1405/06/08',
@@ -355,7 +357,10 @@ test('contractor conversion keeps the existing schedule, predecessor lag, identi
     type:'خرید',purchaseRecord:{review:true},executionApproverContactIds:['c2'],hasPreInvoice:false,
     scheduleMode:'manual',scheduleStart:'',scheduleEnd:'',scheduleDuration:0,predecessorIds:[],dependencies:[]
   },()=>300,{fromForm:true,forceSchedule:true});
-  assert.equal(result.ok,true);
+  assert.equal(result.ok,true,result.code);
+  const restored=createAppDataStore({storage});
+  restored.loadFromStorage();
+  globalThis.KarhaAppData=restored;
   const after=workTaskApi.get('p1','w1',source.id);
   assert.equal(after.type,'خرید');
   assert.equal(after.formHistory.length,1);
