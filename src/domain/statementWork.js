@@ -5,7 +5,7 @@ export function statementWorkRows(contract,records){
     const key=String(row.id ?? index);
     const measured=row.pricingMode==='quantity';
     const limit=measured?(isUnmeasuredRow(row,contract) || row.quantity==null || row.quantity===''?null:numericValue(row.quantity)):numericValue(row.agreedPrice);
-    const history=records.filter(record=>!record.statementType || record.statementType==='interim')
+    const history=records.filter(record=>!record.statementType || record.statementType==='interim' || !!record.completion)
       .flatMap(record=>record.operations||[]).filter(item=>item.contractRowId===key);
     const previous=history.reduce((sum,item)=>sum+numericValue(measured?item.quantity:item.agreedPrice),0);
     const billed=history.reduce((sum,item)=>sum+rowAmount(item),0);
