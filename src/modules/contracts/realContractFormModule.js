@@ -1,4 +1,4 @@
-import {contractLinks,linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
+import {contractProjectPath,contractLinks,linkKey,taskTargets} from '../../domain/wbs/taskLinks.js';
 import {projectPermissionState} from '../roleManagement/permissionState.js';
 import {selectableWbsTree,openExecutionBranchFilter} from '../wbs/executionBranchFilter.js';
 import { responsibleContactPicker } from '../../ui/responsibleContactPicker.js';
@@ -528,6 +528,10 @@ function renderContractForm() {
       tree.title='کارهای مرتبط با قرارداد';
       openExecutionBranchFilter(project,tree,ids=>{
         state.wbsLinks=ids.map(id=>choices.get(id)?.link).filter(Boolean);
+        const previous=new Set(links.map(linkKey));
+        if(!state.projectItemPath || previous.size!==state.wbsLinks.length || state.wbsLinks.some(link=>!previous.has(linkKey(link)))){
+          state.projectItemPath=contractProjectPath(state,project);
+        }
         dirty=true;
         renderContractForm();
       },null,{selectionMode:true,multiple:true,selectedIds:links.map(linkKey),canSelect:node=>choices.has(node.id)});

@@ -1,3 +1,4 @@
+import {contractProjectPath} from '../../domain/wbs/taskLinks.js';
 import { cloneTemplateIntoContract } from '../../domain/contractTemplateItems.js';
 export { cloneTemplateIntoContract };
 import { ensureAgreedRows } from './contractPricing.js';
@@ -101,6 +102,9 @@ export function resolveProjectItemActivityTemplate(project, projectItemId){
 /** Resolve lazy template content consistently without writing to stored records. */
 export function resolveContractDocumentDraft(contract, project, today=''){
   const draft=makeRealContractDraft(contract,today);
+  if(!draft.projectItemPath && draft.wbsLinks?.length){
+    draft.projectItemPath=contractProjectPath(draft,project);
+  }
   if(project && !contract?.id && !Array.isArray(contract?.items)){
     const templates=(project.contractTemplates||[]).filter(t=>!t.trashed);
     const template=templates.find(t=>String(t.id)===String(draft.templateId || ''));
