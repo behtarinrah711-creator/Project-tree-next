@@ -555,6 +555,11 @@ export function projectWithInterruptionEntity(project,ref,entity){
 
 export function rescheduleAutomaticTasks(project, clock = Date.now, forecast = null, interruptionStarts = null){
   const rows=flattenDependencyCandidates(project?.tasks);
+  // Standalone jobs consume WBS dates without becoming nodes or predecessors.
+  if(!forecast)for(const item of project?.standaloneWorks||[]){
+    if(item?.oddJobType && !item.trashed && item.scheduleMode==='auto')
+      rows.push({id:String(item.id),kind:'workTask',item});
+  }
   if(!forecast && !rows.some(row=>row.kind==='workTask' && row.item.scheduleMode==='auto'))return project;
   const byId=new Map(rows.map(row=>[row.id,row]));
   const changes=new Map(), ranges=new Map(), visiting=new Set();
@@ -674,7 +679,15 @@ function applyScheduleChanges(project,changes,updatedAt){
     const subtasks=item.subtasks && apply(item.subtasks);
     return {...item,...(updatedAt===undefined?changes.get(String(item.id)):null),...(workTasks?{workTasks}:{}),...(subtasks?{subtasks}:{})};
   });
-  return {...project,tasks:apply(project.tasks||[])};
+  const next={...project,tasks:apply(project.tasks||[])};
+  if(project.standaloneWorks?.some(item=>item?.oddJobType && changes.has(String(item.id)))){
+    next.standaloneWorks=project.standaloneWorks.map(item=>{
+      const dates=changes.get(String(item?.id));
+      if(!dates || !item?.oddJobType || item.trashed)return item;
+      return {...item,...dates,dueDate:dates.scheduleEnd,updatedAt:Math.max(updatedAt||0,(Number(item.updatedAt)||0)+1)};
+    });
+  }
+  return next;
 }
 
 

@@ -85,7 +85,14 @@ test('odd jobs use collapsible sections and an optional final stage',async({page
   await expect(form.locator('details[open]')).toHaveCount(1);
   await form.locator('summary').filter({hasText:'مسئولان'}).click();
   await expect(form.locator('details[open]')).toHaveCount(1);
-  await form.getByText('مرحله (اختیاری)',{exact:true}).click();
+  const header=page.locator('#wbsSheetOverlay .sheet-caption');
+  await expect(header.getByRole('textbox',{name:'عنوان خرده‌کار'})).toBeVisible();
+  await expect(form.locator(':scope > details.task-info')).toHaveCount(5);
+  await form.getByText('زمان‌بندی',{exact:true}).click();
+  await expect(form.locator('[name="taskScheduleMode"]')).toHaveValue('manual');
+  for(const name of ['taskStart','taskEnd','taskDuration'])await expect(form.locator('[name="'+name+'"]')).toBeVisible();
+  await expect(form.locator('.wbs-dependency-add')).toBeVisible();
+  await header.getByText('مرحله (اختیاری)',{exact:true}).click();
   const picker=page.locator('.execution-branch-filter');
   await expect(picker.getByRole('checkbox',{name:'مصالح'})).toBeVisible();
   await expect(picker).not.toContainText('اجرای آهن');
