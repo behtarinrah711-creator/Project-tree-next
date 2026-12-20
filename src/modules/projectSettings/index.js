@@ -29,6 +29,13 @@ export default {
       appRouter.navigate(projectId, 'people');
       return { projectId, moduleId:this.id };
     }
+    const section=new URLSearchParams(window.location.hash.split('?')[1]).get('section');
+    const heading=body.closest?.('#projectSettingsPage')?.querySelector('h2');
+    if(heading)heading.textContent=section==='catalog'?'بانک کالا':section==='purchase'?'تنظیمات خرید':this.title;
+    if(section==='catalog'){
+      catalogSettings(body,null,projectId);
+      return {projectId,moduleId:this.id};
+    }
     const list = document.createElement('div');
     list.className = 'workspace-option-list';
     const group = document.createElement('fieldset');
@@ -158,10 +165,7 @@ export default {
       calendar.append(row);
     }
     list.append(group,delays,calendar);
-    const purchasing=new URLSearchParams(window.location.hash.split('?')[1]).get('section')==='purchase';
-    const heading=body.closest?.('#projectSettingsPage')?.querySelector('h2');
-    if(heading)heading.textContent=purchasing?'تنظیمات خرید':this.title;
-    if(purchasing){
+    if(section==='purchase'){
       const panel=purchaseSettings(project,isProjectOwner(projectId) && canEditCalendar(),purchaseRules=>{
         if(!isProjectOwner(projectId) || !canEditCalendar())return;
         const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,purchaseRules}}));
