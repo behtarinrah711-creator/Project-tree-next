@@ -17,7 +17,13 @@ export function taskTargets(project,documentPath=false){
       const next=[...path,node.text||node.title||(documentPath?node.name:'')].filter(Boolean);
       const add=(taskId,title)=>{
         const link={workId:String(node.id),taskId:String(taskId||'')};
-        targets.set(linkKey(link),{link,path:[...next,title].filter(Boolean).join(documentPath?' / ':' ← ')});
+        const target={link,path:[...next,title].filter(Boolean).join(documentPath?' / ':' ← ')};
+        if(documentPath){
+          // Siblings share the same parent array, even when separate stages have identical names.
+          target.parent=taskId?next:path;
+          target.label=taskId?title:next.at(-1);
+        }
+        targets.set(linkKey(link),target);
       };
       const tasks=(node.workTasks||[]).filter(t=>t && !t.trashed);
       if(!tasks.length && node.kind!=='stage' && !node.subtasks?.some(child=>child && !child.trashed))add('');
@@ -35,8 +41,20 @@ export function contractProjectPath(contract,project){
   const links=contractLinks(contract);
   if(!links.length || !project?.tasks?.length)return '';
   const targets=taskTargets(project,true);
-  const paths=links.map(link=>targets.get(linkKey(link))?.path).filter(Boolean);
-  return [...new Set(paths)].join('، ');
+  const groups=new Map();
+  for(const link of links){
+    const target=targets.get(linkKey(link));
+    if(!target?.path)continue;
+    const {parent,label}=target;
+    if(!groups.has(parent))groups.set(parent,new Set());
+    if(label)groups.get(parent).add(label);
+  }
+  return Array.from(groups,([parent,labels])=>{
+    const names=[...labels];
+    const last=names.pop();
+    const list=names.length?names.join('، ')+' و '+last:last;
+    return [...parent,list].filter(Boolean).join(' / ');
+  }).join('، ');
 }
 
 export function canEditTaskLinks(modules,legacyEdit){
