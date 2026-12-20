@@ -75,3 +75,21 @@ test('directory API exposes ready items and persists archive only with full sett
   assert.equal((await send(archive)).status,200);
   assert.equal(await exists(),false);
 });
+
+test('existing spaced steel root and seeded ZWNJ root share one visible profile branch',()=>{
+  const existing=Array.from({length:8},(_,i)=>({id:'mine-'+i,name:'کالای '+i,unit:'عدد',category:'آهن آلات / پروفیل'}));
+  const saved={categories:['آهن آلات','آهن آلات / پروفیل','آهن‌آلات',profile],simpleSteel:true};
+  const directory=simpleDirectory(directoryOf(saved,existing));
+  assert.deepEqual(directory.categories,['آهن‌آلات',profile]);
+  const rows=withSteel(directory,existing);
+  const visible=rows.filter(p=>compactPath(p.category)===profile);
+  assert.equal(visible.length,8+steelItems.filter(p=>p.category===profile).length);
+  assert.equal(visible.filter(p=>p.name==='قوطی ۲×۲').length,1);
+  assert.ok(visible.every(p=>p.category===profile));
+  assert.equal(existing[0].category,'آهن آلات / پروفیل');
+  const moved=changeDirectory(directory,rows,{kind:'category',parent:'آهن‌آلات',previous:profile,name:'پروفیل ساختمانی',version:0});
+  assert.equal(moved.changed.length,8);
+  assert.equal(withSteel(moved.directory,moved.changed).length,visible.length);
+  assert.equal(compactPath('آهن آلات / پروفيل / قوطی مربع'),profile);
+  assert.equal(compactPath('سایر / پروفیل'),'سایر / پروفیل');
+});

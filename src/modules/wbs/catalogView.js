@@ -663,7 +663,7 @@ export function catalogSettings(body,list,id){
     const families=new Map();
     for(const row of products){
       if(brandFilter.value&&row.brand!==brandFilter.value)continue;
-      if(categoryFilter.value&&!under(row.category,categoryFilter.value))continue;
+      if(categoryFilter.value&&!under(compactPath(row.category),categoryFilter.value))continue;
       if(!matchesProduct(row,search.value))continue;
       const card=button('',()=>view(row));
       card.classList.add('goods-card');
@@ -692,7 +692,7 @@ export function catalogSettings(body,list,id){
   function refresh(saved){
     products=[saved,...products.filter(p=>p.id!==saved.id&&productKey(p)!==productKey(saved))];
     directory=directoryOf(directory,[saved]);updateFilters();
-    if(tab==='category')for(const path of directory.categories)if(under(saved.category,path))expanded.add(path);
+    if(tab==='category')for(const path of directory.categories)if(under(compactPath(saved.category),path))expanded.add(path);
     search.value=brandFilter.value=categoryFilter.value='';paint();
   }
   const add=button('＋ افزودن کالا',()=>tab==='products'?editor(id,directory,refresh,null,{category:categoryFilter.value,brand:brandFilter.value}):manage(tab));

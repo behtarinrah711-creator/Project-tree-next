@@ -1,3 +1,4 @@
+import {steelPath} from './steelItems.js';
 import {units} from './catalogSteel.js';
 import {catalogText} from './purchaseCatalog.js';
 import {productKey} from './catalogProduct.js';
@@ -6,12 +7,12 @@ export const availableUnits=d=>[...units,...(d?.units||[])].filter(u=>!d?.hidden
 export const under=(path,root)=>path===root||!!path?.startsWith(root+' / ');
 export function directoryOf(stored,products){
   const brands=new Map((stored?.brands||[]).map(b=>[b.name,b]));
-  const categories=new Set(stored?.categories||[]);
+  const categories=new Set((stored?.categories||[]).map(steelPath));
   for(const {brand,category} of products){
     if(brand&&!brands.has(brand))brands.set(brand,{name:brand});
     if(!category)continue;
     let path='';
-    for(const part of category.split(' / ').slice(0,stored?.simpleSteel?2:Infinity)){
+    for(const part of steelPath(category).split(' / ').slice(0,stored?.simpleSteel?2:Infinity)){
       path=path?path+' / '+part:part;
       categories.add(path);
     }
