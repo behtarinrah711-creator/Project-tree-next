@@ -120,7 +120,7 @@ async function resize(source,size,sample){
 function picture(src,size){
   const img=document.createElement('img');
   img.alt='';img.width=img.height=size;img.src=src;img.loading='lazy';
-  img.style.cssText='object-fit:contain;border-radius:9px;flex:none';
+  img.classList.add('goods-picture');
   return img;
 }
 
@@ -131,12 +131,12 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
   let draft={...nextProduct(),...seed,unit:seed.unit||'عدد',...original,colors:(original?.colors||[]).map(c=>({...c}))};
   let body,close,pending=0,saving=false;
   const actions=document.createElement('div');
-  actions.style.cssText='display:flex;gap:8px;padding:12px;background:white;flex:none';
+  actions.classList.add('goods-actions');
   function upload(target,colorField){
     const file=document.createElement('input');
     file.type='file';file.accept='image/*';file.hidden=true;
     const pick=button('＋ عکس',()=>file.click());
-    pick.style.cssText='width:72px;min-height:54px;padding:3px;flex:none';
+    pick.classList.add('goods-photo');
     pick.setAttribute('aria-label','انتخاب عکس');
     const show=()=>pick.replaceChildren(target.photo?picture(target.photo,52):'＋ عکس');
     show();
@@ -177,7 +177,7 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
       const set=value=>{draft[key]=value;pick.textContent=value||'انتخاب';clear.hidden=!value;};
       const pick=button(draft[key]||'انتخاب',()=>key==='brand'?chooseBrand(directory,set):
         chooseCategory(id,directory,draft.category,set));
-      const clear=button('×',()=>set(''));clear.style.width='36px';clear.hidden=!draft[key];
+      const clear=button('×',()=>set(''));clear.classList.add('goods-icon');clear.hidden=!draft[key];
       const row=fieldRow(label,pick);row.append(clear);body.append(row);
     }
     const details=document.createElement('details'),summary=document.createElement('summary');
@@ -190,10 +190,10 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
     const variants=document.createElement('div');
     function colorRow(color){
       const row=document.createElement('div');
-      row.style.cssText='display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #ddd;border-radius:12px;margin:6px 0';
-      const field=input(color,'name','نام رنگ');field.placeholder='نام رنگ';field.style.minWidth='0';
+      row.classList.add('goods-variant');
+      const field=input(color,'name','نام رنگ');field.placeholder='نام رنگ';field.classList.add('goods-shrink');
       const remove=button('×',()=>{draft.colors=draft.colors.filter(c=>c!==color);row.remove();});
-      remove.style.width='36px';remove.setAttribute('aria-label','حذف رنگ');
+      remove.classList.add('goods-icon');remove.setAttribute('aria-label','حذف رنگ');
       row.append(upload(color,field),field,remove);variants.append(row);return field;
     }
     draft.colors.forEach(colorRow);
@@ -229,8 +229,7 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
   }
   for(const next of original||fromPurchase?[false]:[false,true]){
     const action=button('',()=>save(next));
-    action.style.cssText='flex:1;display:flex;align-items:center;justify-content:center;gap:6px;color:'+
-      (next?'#155bb3':'white;background:#155bb3');
+    action.classList.add(next?'goods-next':'goods-save');
     action.innerHTML='<svg width="26" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+
       (next?'M2 10l5 5L18 4M12 12l3 3L26 4':'M5 10l6 6L23 4')+'"/></svg>';
     action.append(next?'ثبت و بعدی':'ثبت');actions.append(action);
@@ -281,10 +280,10 @@ export function catalogSettings(body,list,id){
   const tabs=document.createElement('nav');
   tabs.className='project-catalog-tabs';
   const filters=document.createElement('div');
-  filters.style.cssText='display:flex;gap:8px';
+  filters.classList.add('goods-filters');
   const brandFilter=document.createElement('select'),categoryFilter=document.createElement('select');
   for(const field of [brandFilter,categoryFilter]){
-    field.className='wbs-input';field.style.minWidth='0';field.onchange=paint;filters.append(field);
+    field.className='wbs-input';field.classList.add('goods-shrink');field.onchange=paint;filters.append(field);
   }
   function options(field,label,names){
     const value=field.value;
@@ -303,7 +302,7 @@ export function catalogSettings(body,list,id){
     tab=value;search.value='';
     for(const item of tabs.children)item.setAttribute('aria-pressed',String(item.dataset.key===tab));
     search.placeholder='جست‌وجو در '+names[tab]+'…';
-    filters.hidden=tab!=='products';filters.style.display=filters.hidden?'none':'flex';
+    filters.hidden=tab!=='products';
     add.textContent='＋ افزودن '+({products:'کالا',category:'دسته',brand:'برند'})[tab];
     if(ready)paint();
   }
@@ -321,7 +320,7 @@ export function catalogSettings(body,list,id){
     const name=textInput(isBrand?previous:previous.split(' / ').pop());
     const english=textInput(current?.english),website=textInput(current?.website);
     const message=document.createElement('div');
-    message.setAttribute('role','alert');message.style.color='#af3630';
+    message.setAttribute('role','alert');message.className='goods-error';
     let close;
     openWbsSheet({title:(previous?'ویرایش ':'افزودن ')+(isBrand?'برند':'دسته'),historyKey:'goods-directory:'+id,
       body(root,dismiss){
@@ -380,7 +379,7 @@ export function catalogSettings(body,list,id){
     if(tab==='brand'){
       for(const b of directory.brands){
         if(!catalogText(join([b.name,b.english,b.website])).includes(query))continue;
-        const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px';
+        const row=document.createElement('div');row.classList.add('goods-brand');
         if(b.logo)row.append(picture(b.logo,46));
         const open=button(join([b.name,b.english,count(b.name)]),()=>{
           switchTab('products');categoryFilter.value='';brandFilter.value=b.name;paint();
@@ -389,10 +388,10 @@ export function catalogSettings(body,list,id){
         if(b.website&&/^https?:\/\//i.test(b.website)){
           const link=document.createElement('a');
           link.href=b.website;link.target='_blank';link.rel='noopener noreferrer';
-          link.textContent='وب‌سایت';link.style.whiteSpace='nowrap';row.append(link);
+          link.textContent='وب‌سایت';link.className='goods-url';row.append(link);
         }
         if(writable()){
-          const edit=button('ویرایش',()=>manage('brand',b.name));edit.style.width='auto';row.append(edit);
+          const edit=button('ویرایش',()=>manage('brand',b.name));edit.classList.add('goods-edit');row.append(edit);
         }
         results.append(row);
       }
@@ -402,13 +401,13 @@ export function catalogSettings(body,list,id){
         for(const child of node.children){
           const path=child.id;
           const row=document.createElement('div');
-          row.style.cssText='display:flex;align-items:center;gap:5px;padding-inline-start:'+Math.min(60,depth*14)+'px';
+          row.className='goods-category goods-depth-'+Math.min(5,depth);
           if(child.children.length&&!query){
             const fold=button(expanded.has(path)?'▾':'◂',()=>{
               if(expanded.has(path))expanded.delete(path);else expanded.add(path);
               paint();
             });
-            fold.style.width='36px';fold.setAttribute('aria-expanded',String(expanded.has(path)));row.append(fold);
+            fold.classList.add('goods-icon');fold.setAttribute('aria-expanded',String(expanded.has(path)));row.append(fold);
           }
           const open=button(join([query?path:child.title,count(path)]),()=>{
             switchTab('products');brandFilter.value='';categoryFilter.value=path;paint();
@@ -418,7 +417,7 @@ export function catalogSettings(body,list,id){
             const sub=button('＋',()=>manage('category','',path));
             sub.setAttribute('aria-label','افزودن زیردسته به '+path);
             const edit=button('ویرایش',()=>manage('category',path));
-            sub.style.width=edit.style.width='auto';row.append(sub,edit);
+            sub.classList.add('goods-edit');edit.classList.add('goods-edit');row.append(sub,edit);
           }
           if(catalogText(path).includes(query))results.append(row);
           if(query||expanded.has(path))draw(child,depth+1);
@@ -435,7 +434,7 @@ export function catalogSettings(body,list,id){
       if(!panel.isConnected||!allowed(id,settings))return;
       openWbsSheet({title:item.name,historyKey:'catalog-view:'+id,showSave:false,body(root){
         const preview=document.createElement('div');
-        preview.style.textAlign='center';
+        preview.className='goods-preview';
         const show=source=>preview.replaceChildren(...(source?[picture(source,160)]:[]));
         show(item.photo||item.colors[0]?.photo);
         root.append(preview);
@@ -468,13 +467,13 @@ export function catalogSettings(body,list,id){
       const words=join([caption(row),row.category,...row.colors.map(c=>c.name)]);
       if(!catalogText(words).includes(catalogText(search.value)))continue;
       const card=button('',()=>view(row));
-      card.style.cssText='display:flex;align-items:center;text-align:right;gap:12px;padding:12px;height:auto;width:100%;margin:8px 0;background:white;border:1px solid #ddd;border-radius:12px';
+      card.classList.add('goods-card');
       if(row.photo)card.append(picture(row.photo,64));
-      const info=document.createElement('div');info.style.overflowWrap='anywhere';
+      const info=document.createElement('div');info.className='goods-info';
       const name=document.createElement('strong');name.textContent=row.name;info.append(name);
       for(const line of [join([row.brand,row.specification]),join([row.code,row.unit,...row.colors.map(c=>c.name)])]){
         if(!line)continue;
-        const sub=document.createElement('small');sub.style.cssText='display:block;color:#546176';sub.textContent=line;
+        const sub=document.createElement('small');sub.classList.add('goods-meta');sub.textContent=line;
         info.append(sub);
       }
       card.append(info);results.append(card);

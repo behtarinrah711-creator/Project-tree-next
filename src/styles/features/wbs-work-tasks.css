@@ -436,3 +436,29 @@
 .oddjob-form > .task-info > summary{border-radius:8px}
 .oddjob-form > .task-info[open] > summary{border-radius:8px 8px 0 0}
 .oddjob-form textarea.wbs-input{min-height:64px;resize:vertical}
+
+/* Product catalog */
+.goods-picture{object-fit:contain;border-radius:9px;flex:none}
+.goods-actions{display:flex;gap:8px;padding:12px;background:white;flex:none}
+.wbs-input.goods-photo{width:72px;min-height:54px;padding:3px;flex:none}
+.goods-variant{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #ddd;border-radius:12px;margin:6px 0}
+.goods-filters:not([hidden]){display:flex;gap:8px}
+.goods-brand{display:flex;align-items:center;gap:8px}
+.wbs-input.goods-card{display:flex;align-items:center;text-align:right;gap:12px;padding:12px;height:auto;width:100%;margin:8px 0;background:white;border:1px solid #ddd;border-radius:12px}
+.goods-meta{display:block;color:#546176}
+.goods-actions .wbs-input{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+.goods-actions .goods-save{color:white;background:#155bb3}
+.goods-actions .goods-next{color:#155bb3}
+.wbs-input.goods-icon{width:36px;flex:none}
+.wbs-input.goods-shrink{min-width:0}
+.goods-error{color:#af3630}
+.goods-url{white-space:nowrap}
+.wbs-input.goods-edit{width:auto;flex:none}
+.goods-category{display:flex;align-items:center;gap:5px}
+.goods-depth-1{padding-inline-start:14px}
+.goods-depth-2{padding-inline-start:28px}
+.goods-depth-3{padding-inline-start:42px}
+.goods-depth-4{padding-inline-start:56px}
+.goods-depth-5{padding-inline-start:60px}
+.goods-preview{text-align:center}
+.goods-info{overflow-wrap:anywhere}
