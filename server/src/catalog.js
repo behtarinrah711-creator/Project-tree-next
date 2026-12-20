@@ -1,3 +1,4 @@
+import {defaultDirectory,units} from '../../src/domain/wbs/catalogSteel.js';
 import {changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
 import {randomUUID} from 'node:crypto';
 import {acceptedMembership} from './acceptedMembership.js';
@@ -25,32 +26,53 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
   if(!membership)return send(403,{error:'access'});
   const {owner_account_id:owner,permissions}=membership;
   const isOwner=String(owner)===String(account)&&!permissions?.adminAccess;
-  const rights=catalogRights(isOwner,permissions,modulesFor(permissions));
+  const modules=modulesFor(permissions);
+  const rights=catalogRights(isOwner,permissions,modules);
+  const canRemove=isOwner||modules?.['project-settings']==='full';
   const directoryOnly=url.searchParams.has('directory');
   const id=url.searchParams.get('id');
   if(!rights.read)return send(403,{error:'access'});
   if(request.method==='GET'){
     const result=await pool.query(
       `SELECT payload->'summary' AS summary,payload->'directory' AS directory, CASE WHEN scope=$2 THEN payload->'product' END AS product
-       FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND ($2::text IS NULL OR scope=$2)
+       FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND NOT (payload ? 'archived') AND ($2::text IS NULL OR scope=$2)
        ORDER BY updated_at DESC`,[owner,id?'goods.'+id:null]);
     if(id)return result.rows[0]?.product?send(200,result.rows[0].product):send(404,{error:'missing'});
     const products=result.rows.map(r=>r.summary).filter(Boolean);
-    if(directoryOnly)return send(200,{products,directory:directoryOf(result.rows.find(r=>r.directory)?.directory,products)});
+    if(directoryOnly)return send(200,{products,directory:defaultDirectory(directoryOf(result.rows.find(r=>r.directory)?.directory,products))});
     return send(200,products);
   }
   if(request.method!=='POST'||!rights.add|| ((id||directoryOnly)&&!rights.manage))return send(403,{error:'access'});
   const input=await readJson(request);
-  if(!directoryOnly&&!validProduct(input))return send(400,{error:'product'});
+  const archive=!!id&&!directoryOnly&&input?.archive===true;
+  if((archive||input?.remove)&&!canRemove)return send(403,{error:'access'});
+  if(!directoryOnly&&!archive&&!validProduct(input))return send(400,{error:'product'});
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
     await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE',[owner]);
-    const existing=await client.query("SELECT payload->'summary' AS item,payload->'directory' AS directory FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%'",[owner]);
+    const existing=await client.query("SELECT payload->'summary' AS item,payload->'directory' AS directory FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND NOT (payload ? 'archived')",[owner]);
     const rows=existing.rows.map(r=>r.item).filter(Boolean);
-    const stored=existing.rows.find(r=>r.directory)?.directory;
-    if(directoryOnly){
-      const {directory,changed}=changeDirectory(stored,rows,input);
+    const stored=defaultDirectory(directoryOf(existing.rows.find(r=>r.directory)?.directory,rows));
+    if(directoryOnly||archive){
+      let directory,changed=[];
+      if(archive){
+        const target=rows.find(p=>p.id===id);
+        if(!target||(!isOwner&&target.origin!==projectId)){
+          await client.query('ROLLBACK');return send(403,{error:'access'});
+        }
+        if(target.version!==input.version||input.directoryVersion!==stored.version){
+          await client.query('ROLLBACK');return send(409,{error:'changed'});
+        }
+        await client.query("UPDATE app_snapshots SET payload=payload || '{\"archived\":true}'::jsonb,revision=revision+1,updated_at=now() WHERE account_id=$1 AND scope=$2",[owner,'goods.'+id]);
+        directory={...stored,version:stored.version+1};
+        if(target.legacyId)directory.retired=[...(stored.retired||[]),[target.origin,target.legacyId]];
+      }else if(input?.remove===true&&input.kind==='legacy'){
+        if(input.version!==stored.version||typeof input.previous!=='string'||!input.previous||input.previous.length>500){
+          await client.query('ROLLBACK');return send(409,{error:'فهرست تغییر کرده است'});
+        }
+        directory={...stored,version:stored.version+1,retired:[...(stored.retired||[]),[projectId,input.previous]]};
+      }else ({directory,changed}=changeDirectory(stored,rows,input));
       if(!isOwner&&changed.some(row=>row.origin!==projectId)){
         await client.query('ROLLBACK');return send(403,{error:'access'});
       }
@@ -78,6 +100,13 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
     if(id&&(!old||(!isOwner&&old.origin!==projectId))){
       await client.query('ROLLBACK');return send(403,{error:'access'});
     }
+    if((input.category!==old?.category&&input.category.split('/').length>3)||
+       (input.directoryVersion===undefined&&stored.version>0&&!old&&
+         ((input.category&&!stored.categories.includes(input.category))||(input.brand&&!stored.brands.some(b=>b.name===input.brand))))||
+       (input.unit!==old?.unit&&![...units,...(stored.units||[])].includes(input.unit))||
+       (input.conversions||[]).some(c=>![...units,...(stored.units||[])].includes(c.unit))){
+      await client.query('ROLLBACK');return send(400,{error:'unit_or_category'});
+    }
     if((old&&old.version!==input.version)||rows.some(r=>r.id!==id&&productKey(r)===productKey(input))){
       await client.query('ROLLBACK');return send(409,{error:'duplicate_or_changed'});
     }
@@ -89,10 +118,11 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
       summary.legacyId=input.legacyId;
     if(rows.some(r=>r.id!==key&&r.code===summary.code))summary.code=productCode(key);
     for(const k of ['name','unit','category','brand','specification','aliases','factoryCode'])summary[k]=input[k].trim();
-    summary.colors=input.colors.map(c=>({name:c.name.trim()}));
+    for(const k of ['attributes','tags','conversions'])if(input[k])summary[k]=input[k];
+    summary.colors=input.colors.map(c=>({name:c.name.trim(),factoryCode:c.factoryCode||''}));
     summary.photo=typeof input.thumb==='string' && input.thumb.length<65000 &&
       /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(input.thumb)?input.thumb:'';
-    const product={...summary,photo:input.photo,colors:input.colors.map(c=>({name:c.name.trim(),photo:c.photo}))};
+    const product={...summary,photo:input.photo,colors:input.colors.map((c,i)=>({...summary.colors[i],photo:c.photo}))};
     await client.query(
       `INSERT INTO app_snapshots(account_id,scope,revision,payload,source) VALUES ($1,$2,1,$3::jsonb,'browser')
        ON CONFLICT(account_id,scope) DO UPDATE SET revision=app_snapshots.revision+1,payload=EXCLUDED.payload,updated_at=now()`,

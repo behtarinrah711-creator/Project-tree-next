@@ -30,9 +30,22 @@ export function canChangeCatalog(previous,next,{manage,add}){
 export function combinedLines(rows){
   const groups=new Map();
   for(const row of rows){
-    const key=JSON.stringify([row.catalogId||'',catalogKey(row)]);
+    // Convert only a mixed-unit group with an explicit, saved conversion.
+    const factor=row.unit===row.baseUnit?1:row.conversions?.find(c=>c.unit===row.unit)?.factor;
+    const known=row.catalogId&&row.sku&&row.baseUnit&&Number.isFinite(factor)&&factor>0;
+    const key=known?JSON.stringify([row.catalogId,row.sku,row.baseUnit]):
+      JSON.stringify([row.catalogId||'',catalogKey(row)]);
     const line=groups.get(key);
-    if(line)line.quantity=Number((line.quantity+Number(row.quantity)).toPrecision(15));
+    if(line){
+      const prior=line.unit===line.baseUnit?1:line.conversions?.find(c=>c.unit===line.unit)?.factor;
+      if(known&&(line.unit!==row.unit||prior!==factor)){
+        if(line.unit!==line.baseUnit){
+          line.quantity/=prior;
+          line.unit=line.baseUnit;
+        }
+        line.quantity=Number((line.quantity+Number(row.quantity)/factor).toPrecision(15));
+      }else line.quantity=Number((line.quantity+Number(row.quantity)).toPrecision(15));
+    }
     else groups.set(key,{...row,quantity:Number(row.quantity)});
   }
   return [...groups.values()];

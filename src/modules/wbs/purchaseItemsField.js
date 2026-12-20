@@ -1,3 +1,5 @@
+import {chooseUnit} from './catalogFields.js';
+import {units} from '../../domain/wbs/catalogSteel.js';
 import {pickCatalog} from './catalogView.js';
 import { uid } from '../../data/projectFactories.js';
 import { fieldRow } from './wbsSheet.js';
@@ -34,21 +36,37 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
     const name=input('نام قلم',item.name,true);
     const specification=input('مشخصات (اختیاری)',item.specification,false);
     const unit=input('واحد',item.unit,true);
-    unit.placeholder='مثلاً متر، عدد یا کیلوگرم';
+    unit.readOnly=true;
+    unit.placeholder='انتخاب واحد';
+    unit.setAttribute('role','button');
     const quantity=numericButton('purchaseQuantity',item.quantity,{decimal:true,unit:()=>unit.value.trim()});
     quantity.disabled=readOnly;
     quantity.setAttribute('aria-label','مقدار موردنیاز');
     row.append(fieldRow('مقدار موردنیاز',quantity));
     const entry={id:item.id || uid(),row,title,name,specification,unit,quantity};
     entry.catalogId=item.catalogId;
-    for(const field of [name,unit,specification])field.addEventListener('input',()=>{entry.catalogId=null;});
+    const bind=source=>{
+      entry.sku=source.sku;
+      entry.baseUnit=source.baseUnit;
+      entry.conversions=source.conversions||[];
+    };
+    bind(item);
+    name.addEventListener('input',()=>{entry.catalogId=null;bind({});});
+    if(!readOnly){
+      unit.onclick=()=>chooseUnit(entry.sku?[entry.baseUnit,...entry.conversions.map(c=>c.unit)]:
+        entry.catalogId?[unit.value]:units,selected=>{
+        unit.value=selected;
+        row.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      unit.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();unit.click();}};
+    }
     if(projectId && !readOnly){
       const choose=documentRef.createElement('button');
       choose.type='button';choose.className='wbs-input catalog-select';
       choose.textContent=item.name||'انتخاب از بانک کالا';
       choose.onclick=()=>pickCatalog(projectId,selected=>{
         name.value=selected.name;unit.value=selected.unit;specification.value=selected.specification;
-        entry.catalogId=selected.id;
+        entry.catalogId=selected.id;bind(selected);
         choose.textContent=selected.name;
         row.dispatchEvent(new Event('change',{bubbles:true}));
       },{name:name.value,unit:unit.value,specification:specification.value});
@@ -81,8 +99,8 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
   add.addEventListener('click',()=>{const entry=addRow({});(entry.row.querySelector('.catalog-select')||entry.name).focus();});
   return {
     element,
-    value:()=>rows.map(({id,name,specification,unit,quantity,catalogId})=>({
-      ...(catalogId?{catalogId}:{}),
+    value:()=>rows.map(({id,name,specification,unit,quantity,catalogId,sku,baseUnit,conversions})=>({
+      ...(catalogId?{catalogId}:{}),...(sku?{sku,baseUnit,conversions}:{}),
       id,name:name.value,specification:specification.value,unit:unit.value,quantity:Number(quantity.dataset.value),
     })),
     focus(index){const entry=rows[index];(entry?.row.querySelector('.catalog-select')||entry?.name)?.focus();},
