@@ -1,3 +1,4 @@
+import {changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
 import {randomUUID} from 'node:crypto';
 import {acceptedMembership} from './acceptedMembership.js';
 import {readJson,sendJson} from './http.js';
@@ -25,25 +26,54 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
   const {owner_account_id:owner,permissions}=membership;
   const isOwner=String(owner)===String(account)&&!permissions?.adminAccess;
   const rights=catalogRights(isOwner,permissions,modulesFor(permissions));
+  const directoryOnly=url.searchParams.has('directory');
   const id=url.searchParams.get('id');
   if(!rights.read)return send(403,{error:'access'});
   if(request.method==='GET'){
     const result=await pool.query(
-      `SELECT payload->'summary' AS summary, CASE WHEN scope=$2 THEN payload->'product' END AS product
+      `SELECT payload->'summary' AS summary,payload->'directory' AS directory, CASE WHEN scope=$2 THEN payload->'product' END AS product
        FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND ($2::text IS NULL OR scope=$2)
        ORDER BY updated_at DESC`,[owner,id?'goods.'+id:null]);
     if(id)return result.rows[0]?.product?send(200,result.rows[0].product):send(404,{error:'missing'});
-    return send(200,result.rows.map(r=>r.summary).filter(Boolean));
+    const products=result.rows.map(r=>r.summary).filter(Boolean);
+    if(directoryOnly)return send(200,{products,directory:directoryOf(result.rows.find(r=>r.directory)?.directory,products)});
+    return send(200,products);
   }
-  if(request.method!=='POST'||!rights.add|| (id&&!rights.manage))return send(403,{error:'access'});
+  if(request.method!=='POST'||!rights.add|| ((id||directoryOnly)&&!rights.manage))return send(403,{error:'access'});
   const input=await readJson(request);
-  if(!validProduct(input))return send(400,{error:'product'});
+  if(!directoryOnly&&!validProduct(input))return send(400,{error:'product'});
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
     await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE',[owner]);
-    const existing=await client.query("SELECT payload->'summary' AS item FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%'",[owner]);
+    const existing=await client.query("SELECT payload->'summary' AS item,payload->'directory' AS directory FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%'",[owner]);
     const rows=existing.rows.map(r=>r.item).filter(Boolean);
+    const stored=existing.rows.find(r=>r.directory)?.directory;
+    if(directoryOnly){
+      const {directory,changed}=changeDirectory(stored,rows,input);
+      if(!isOwner&&changed.some(row=>row.origin!==projectId)){
+        await client.query('ROLLBACK');return send(403,{error:'access'});
+      }
+      for(const row of changed){
+        const patch={brand:row.brand,category:row.category,version:row.version};
+        await client.query(
+          `UPDATE app_snapshots SET payload=jsonb_build_object(
+            'product',(payload->'product') || $3::jsonb,
+            'summary',(payload->'summary') || $3::jsonb),
+            revision=revision+1,updated_at=now() WHERE account_id=$1 AND scope=$2`,
+          [owner,'goods.'+row.id,JSON.stringify(patch)]);
+      }
+      await client.query(
+        `INSERT INTO app_snapshots(account_id,scope,revision,payload,source)
+         VALUES ($1,'goods.directory',1,$2::jsonb,'browser')
+         ON CONFLICT(account_id,scope) DO UPDATE SET revision=app_snapshots.revision+1,
+         payload=EXCLUDED.payload,updated_at=now()`,[owner,JSON.stringify({directory})]);
+      await client.query('COMMIT');
+      return send(200,{directory});
+    }
+    if(input.directoryVersion!==undefined&&input.directoryVersion!==(stored?.version||0)){
+      await client.query('ROLLBACK');return send(409,{error:'directory_changed'});
+    }
     const old=id&&rows.find(r=>r.id===id);
     if(id&&(!old||(!isOwner&&old.origin!==projectId))){
       await client.query('ROLLBACK');return send(403,{error:'access'});
