@@ -2,7 +2,7 @@ import { paymentAccountFields, selectablePaymentAccounts } from '../../src/modul
 import {statementWorkRows,resolveStatementWork} from '../../src/domain/statementWork.js';
 import {rowAmount,numericValue} from '../../src/modules/contracts/contractPricing.js';
 import {contractApproverIds,canEditAdvanceRequest} from '../../src/domain/contractApproval.js';
-import {retentionLedger,contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
+import {actualPaid,completionSettlement,completionMatches,retentionLedger,contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
 
 const fail=message=>({ok:false,message});
 
@@ -23,6 +23,12 @@ export function saveStatement(project,parent,current,id,body,actor,at){
   if(records.some(record=>record.statementType && record.statementType!=='advance' && statementType!=='advance' && !approvedStatement(record) && record.status!=='draft' && record.approvalStatus!=='rejected'))return fail('ابتدا صورت‌وضعیت در جریان را تعیین تکلیف کنید');
   const basisProject=current?.accountingStatus==='accepted'
     ? {...project,contractStatusReports:project.contractStatusReports.filter(item=>item.id!==id)}:project;
+  const completion=body.completion && statementType==='retention-release'
+    ? completionSettlement(basisProject,account,id):null;
+  if(body.completion && (!completionMatches(completion,body.completion)||body.amount!==completion.due||body.operations!==undefined))
+    return fail('مبنای اتمام کار یا واریزی‌ها تغییر کرده است. اطلاعات را بازبینی کنید');
+  if(statementType==='advance'&&records.some(r=>r.completion&&approvedStatement(r)))
+    return fail('برای قرارداد تسویه‌شده نمی‌توان درخواست پرداخت قبلی ثبت کرد');
   const final=statementType==='final'?finalStatementSummary(project,account):null;
   if(final && !final.ready)return fail('صدور صورت‌وضعیت قطعی پس از پوشش کامل مبلغ قرارداد در صورت‌وضعیت‌های موقت تأییدشده امکان‌پذیر است');
   const workRows=statementType==='interim'?statementWorkRows(account,records.filter(approvedStatement)):[];
@@ -30,7 +36,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
   const resolved=linked?resolveStatementWork(workRows,body.workEntries):null;
   if(linked && !resolved)return fail('کارکرد عملیات قرارداد را در محدوده مانده هر ردیف وارد کنید');
   const totals=contractStatementTotals(basisProject,account,{pending:resolved||[]});
-  const operations=final?.operations || resolved || [];
+  const operations=completion?.operations || final?.operations || resolved || [];
   if(!final && !linked && body.operations!==undefined){
     if(!Array.isArray(body.operations) || !body.operations.length || body.operations.length>40)return fail('بین یک تا چهل عملیات وارد کنید');
     for(const row of body.operations){
@@ -54,7 +60,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
   }
   const gross=final?0:entered;
   const ledger=statementType==='retention-release'?retentionLedger(project,account,id):null;
-  if(ledger){
+  if(ledger&&!completion){
     if(entered<=0 || entered>ledger.available)return fail('مبلغ آزادسازی از مانده حسن انجام کار بیشتر است');
     if(!operations.length)operations.push({description:'آزادسازی حسن انجام کار',pricingMode:'agreed',agreedPrice:entered});
   }
@@ -101,10 +107,12 @@ export function saveStatement(project,parent,current,id,body,actor,at){
       approvalHistory:[...(current?.approvalHistory||[]),...(current?[{action:'edit_advance',at,actor}]:[])],
     }:{}),
     ...(onAccount?{paymentPurpose:'on-account'}:{}),
-    ...(ledger?{retentionLedger:ledger}:{}),
+    ...(ledger?{retentionLedger:ledger,completion:completion||null}:{}),
     onAccountDeduction,
     ...(linked?{statementBasis:totals.total}:{}),
-    operations,advanceRow:advanceRow?{key:advanceRow.key,number:advanceRow.number,description:advanceRow.description,dueText:advanceRow.dueText,total:advanceRow.total}:undefined,advanceDeduction,advanceDeductionPercent,workEntries:linked?body.workEntries:undefined,statementAmount:entered,...(final?{stageAmount:0,cumulativeAmount:final.gross,retentionAmount:0,netAmount:0,finalTotals:{gross:final.gross,retention:final.retention,net:final.net}}:{...amounts,netAmount:amounts.netAmount-advanceDeduction-onAccountDeduction}),status:statementType==='advance'?'draft':'final',isDraft:statementType==='advance',approvalStatus:statementType==='advance'?null:approvers.length?'pending':'approved',
+    operations,advanceRow:advanceRow?{key:advanceRow.key,number:advanceRow.number,description:advanceRow.description,dueText:advanceRow.dueText,total:advanceRow.total}:undefined,advanceDeduction,advanceDeductionPercent,workEntries:linked?body.workEntries:undefined,statementAmount:entered,...(final?{stageAmount:0,cumulativeAmount:final.gross,retentionAmount:0,netAmount:0,finalTotals:{gross:final.gross,retention:final.retention,net:final.net}}:{...amounts,netAmount:amounts.netAmount-advanceDeduction-onAccountDeduction}),...(completion?{stageAmount:completion.total,cumulativeAmount:completion.total,retentionAmount:0,
+      advanceDeduction:completion.advance,onAccountDeduction:completion.onAccount,netAmount:completion.due}:{}),
+    status:statementType==='advance'?'draft':'final',isDraft:statementType==='advance',approvalStatus:statementType==='advance'?null:approvers.length?'pending':'approved',
     approvalContactIds:approvers,approvedContactIds:[],approvalRejectionReason:'',submittedAt:statementType==='advance'?null:at,submittedBy:statementType==='advance'?null:actor,
     accountingStatus:null,signedAt:null,signedBy:null,signedFiles:[],signedFilesUpdatedAt:at,createdAt:current?.createdAt ?? at,updatedAt:at}};
 }
@@ -129,14 +137,14 @@ export function currentStatementBasis(project,parent,record){
 
 export function recordStatementPayment(statement,value,actor,at,receipts=[]){
   if(statement.statementType==='advance' && receipts.length!==1)return fail('برای هر پرداخت یک فیش واریزی بارگذاری کنید');
-  if(statement.accountingStatus!=='accepted' || !Number.isSafeInteger(value) || value<=0 || value>statement.netAmount-(statement.paidAmount||0)){
+  if(statement.accountingStatus!=='accepted' || !Number.isSafeInteger(value) || value<=0 || value>statement.netAmount-actualPaid(statement)){
     return fail('مبلغ پرداخت باید در محدوده مانده قابل پرداخت باشد');
   }
   const paymentEvent={action:'record_payment',at,actor,amount:value};
   return {ok:true,contract:{...statement,
     ...(statement.statementType==='advance'?{approvalHistory:[...(statement.approvalHistory||[]),paymentEvent],
       financeHistory:[...(statement.financeHistory||[]),paymentEvent]}:{}),
-    paidAmount:(statement.paidAmount||0)+value,updatedAt:at,
+    paidAmount:actualPaid(statement)+value,updatedAt:at,
     payments:[...(statement.payments||[]),{amount:value,actor,at,...(receipts.length?{receipts}:{})}]}};
 }
 

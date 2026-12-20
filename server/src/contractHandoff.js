@@ -6,7 +6,7 @@ import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
 import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
+import {completionSettlement,completionMatches,paymentLimit,retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
 import {saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
@@ -212,6 +212,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         if(statementParent.accountingStatus!=='accepted' && statementParent.approvalHistory?.some(event=>event.action==='edit_contract')){
           sendJson(response,409,{message:'قرارداد ویرایش شده است؛ ابتدا تأیید مالی قرارداد را تکمیل کنید'});return true;
         }
+        if(body.amount>paymentLimit(row.payload,statementParent,contract)){
+          sendJson(response,409,{message:'مبلغ بیشتر از مانده واقعی قابل پرداخت است'});return true;
+        }
         const receipts=[];
         if(body.receipts!==undefined){
           if(contract.statementType!=='advance' || !Array.isArray(body.receipts) || body.receipts.length>10){
@@ -316,7 +319,12 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         ['send_finance','approve_finance','record_payment'].includes(body.action)){
         const account={...statementParent,statementAddendumId:contract.addendumId||null};
         const balance=retentionLedger(row.payload,account,contract.id);
-        if(!(contract.netAmount>0) || contract.netAmount>balance.available){
+        const completed=contract.completion;
+        const valid=completed
+          ? (body.action==='record_payment'||completionMatches(completionSettlement(row.payload,account,contract.id),completed)) &&
+            contract.netAmount===completed.due && contract.stageAmount===completed.total
+          : contract.netAmount<=balance.available;
+        if(!(contract.netAmount>0) || !valid){
           sendJson(response,409,{message:'مانده حسن انجام کار برای این آزادسازی کافی نیست'});return true;
         }
       }

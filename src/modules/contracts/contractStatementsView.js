@@ -9,7 +9,7 @@ import {statementWorkRows,resolveStatementWork,statementLineProgress} from '../.
 import { contactApi } from '../../domain/contactApi.js';
 import { projectRepository } from '../../data/projectRepository.js';
 import { canReviewContract, canRevokeContractApproval, canWithdrawAdvanceRequest, canWithdrawPendingStatement, restoreRejectedStatement, canEditAdvanceRequest, hasAdvanceSubmission, contractApproverIds } from '../../domain/contractApproval.js';
-import { statementDue, retentionLedger, statementReceipts, accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
+import { paymentLimit, actualPaid, completionSettlement, releasedValue, statementDue, retentionLedger, statementReceipts, accountStatements, approvedStatement, statementAccount, statementAddenda, contractStatementTotals, finalStatementSummary, statementAmounts, statementsFor, contractAdvanceDeductionBalance, contractOnAccountBalance, isOnAccountPayment, advanceDeductionFromPercent, contractAdvanceRows } from '../../domain/contractStatements.js';
 import { canWriteProjectModule } from '../roleManagement/permissionState.js';
 import { currentExecutionActor } from '../wbs/executionActor.js';
 import { fieldRow, openWbsSheet, closeWbsSheet } from '../wbs/wbsSheet.js';
@@ -48,7 +48,7 @@ const financeScope=projectId=>{
 };
 const currentProject=project=>projectRepository.find(project.id)||project;
 export const statementTypes=[['interim','موقت'],['final','قطعی'],['retention-release','آزاد کردن حسن انجام کار'],['advance','پیش‌پرداخت'],['on-account','درخواست پرداخت علی‌الحساب']];
-const statementTitle=record=>record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'صورت‌وضعیت آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
+const statementTitle=record=>record.completion?'اتمام کار و آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'صورت‌وضعیت آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
 
 function table(rows){
   const node=element('table','contract-financial-table');
@@ -118,9 +118,11 @@ export function renderContractFinancialSummary(project,contract){
     ['مانده حسن انجام کار',totals.retained],
     ['حسن انجام کار آزادشده',totals.released],
     ['پرداخت ثبت‌شده',totals.paid],
+    ['مانده قرارداد پس از همه واریزی‌ها',totals.total===null?null:totals.total-totals.paid],
+    ['پیش‌پرداخت واریزشده',contractAdvanceDeductionBalance(project,contract.id).paid],
     ...(onAccount.paid?[['علی‌الحساب واریزشده',onAccount.paid],['مانده علی‌الحساب قابل کسر',onAccount.available]]:[]),
     ['مانده برای صورت‌وضعیت',totals.remaining],
-    ['مانده پرداخت صورت‌وضعیت‌ها',outstanding],
+    ['مانده پرداخت صورت‌وضعیت‌ها',totals.remaining===0?Math.min(outstanding,Math.max(0,totals.payable)):outstanding],
     ['مانده حساب پیمانکار',totals.payable],
   ]);
   return summary;
@@ -140,14 +142,31 @@ function operationSummary(rows){
   }));
 }
 
-function retentionSummary(ledger){
+function completionSummary(plan){
   return [
-    ['کارکرد تأییدشده',money(ledger.gross)],
+    ['کارکرد کامل این سند',money(plan.total)],
+    ['حسن انجام کار طبق درصد قرارداد',money(plan.estimatedRetention)],
+    ['مانده عادی کارکرد',money(plan.ordinary)],
+    ['سهم حسن انجام کار از مانده',money(plan.held)],
+    ['جمع قابل پرداخت پس از تأیید',money(plan.due)],
+  ];
+}
+
+function retentionSummary(ledger,completion){
+  const byType=type=>ledger.rows.filter(r=>r.type===type).reduce((sum,r)=>sum+r.received,0);
+  const advance=byType('advance'),onAccount=byType('on-account');
+  return [
+    ...(completion?[]:[['کارکرد تأییدشده',money(ledger.gross)]]),
+    ...(advance?[['پیش‌پرداخت واریزشده',money(advance)]]:[]),
+    ...(onAccount?[['علی‌الحساب واریزشده',money(onAccount)]]:[]),
+    ...(ledger.paid>advance+onAccount?[['سایر واریزی‌ها',money(ledger.paid-advance-onAccount)]]:[]),
     ['جمع واریزی‌های قبلی',money(ledger.paid)],
+    ...(completion?[]:[
     ['جمع کسورات حسن انجام کار',money(ledger.withheld)],
     ['آزادسازی تأییدشده قبلی',money(ledger.released)],
     ['واریزی بابت آزادسازی قبلی',money(ledger.releasePaid)],
     ['مانده قابل آزادسازی پیش از این سند',money(ledger.available)],
+    ]),
   ];
 }
 
@@ -167,7 +186,7 @@ function retentionHistory(ledger){
     for(const payment of entry.payments){
       const timestamp=Number(payment.at);
       const day=timestamp && Number.isFinite(new Date(timestamp).getTime())?date.format(timestamp):'';
-      rows.push([['واریز',day].filter(Boolean).join(' '),[money(payment.amount),...payment.receipts].join(' · ')]);
+      rows.push([['واریز',day].filter(Boolean).join(' '),money(payment.amount)]);
     }
   }
   const history=table(rows);
@@ -203,7 +222,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
   let legacyCorrectionAmount=record?.statementAmount ?? record?.stageAmount ?? 0;
   const documentRecord=record||{id:'statement-'+crypto.randomUUID(),statementType:type==='on-account'?'advance':type,...(type==='on-account'?{paymentPurpose:'on-account'}:{})};
   let releaseAmount=record?.netAmount??record?.statementAmount;
-  let ledger;
+  let ledger,completion=null;
   const statementType=documentRecord.statementType;
   const onAccount=isOnAccountPayment(documentRecord);
   const {available:availableOnAccount}=contractOnAccountBalance(source,contract.id,record?.id);
@@ -403,15 +422,32 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
           return;
         }
         ledger=retentionLedger(source,account,record?.id);
+        const plan=completionSettlement(source,account,record?.id);
         releaseAmount??=ledger.available;
-        fields.append(table([['حسن انجام کار طبق قرارداد',format.format(totals.rate)+'٪'],...retentionSummary(ledger)]));
+        fields.append(table([['مبلغ به‌روز',money(totals.total)],...(totals.total===null?[]:[['مانده پس از واریزی‌ها',money(totals.total-ledger.paid)]]),['حسن انجام کار طبق قرارداد',format.format(totals.rate)+'٪'],...retentionSummary(ledger,plan)]));
         if(ledger.rows.length){
           const history=element('details');
           history.append(element('summary','','ریز اسناد و واریزی‌ها'),retentionHistory(ledger));
           fields.append(history);
         }
+        if(plan){
+          fields.append(table(completionSummary(plan)));
+          if(plan.held<plan.estimatedRetention)fields.append(element('p','wbs-note',
+            'بخشی از حسن انجام کار قبلاً در واریزی‌ها پوشش داده شده است. فقط مانده واقعی درخواست می‌شود.'));
+          const operations=element('details');
+          operations.append(element('summary','','عملیات مشمول تأیید اتمام'),table(plan.operations.map(op=>[op.description||'عملیات',money(rowAmount(op))])));
+          fields.append(operations);
+          const check=document.createElement('input');
+          check.type='checkbox';check.checked=!!completion;
+          check.onchange=()=>{completion=check.checked?plan:null;refresh();};
+          fields.append(fieldRow('اتمام همه عملیات به مبلغ کامل و درخواست تسویه همراه آزادسازی را تأیید می‌کنم',check));
+          calculation.replaceChildren(element('p','wbs-note',completion
+            ?'این سند پس از تأیید مالی کارکرد و آزادسازی را ثبت می‌کند. واریز جداگانه ثبت می‌شود.'
+            :'برای درخواست تسویه، اتمام کامل عملیات را تأیید کنید.'));
+          return;
+        }
         if(!ledger.available){
-          fields.append(element('p','wbs-note','برای این بخش از قرارداد، کسور تأییدشده و آزاد‌نشده‌ای وجود ندارد.'));
+          fields.append(element('p','wbs-note','کسور قابل آزادسازی وجود ندارد. اگر کار تمام شده، مبلغ و مقدار نهایی عملیات و اسناد باز را بررسی کنید.'));
         }else{
           ftNumberRow(fields,'مبلغ آزادسازی این دوره',releaseAmount,value=>{releaseAmount=numericValue(value);},
             {suffix:'تومان',onCommit:refresh});
@@ -428,7 +464,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       }
       target.value=addendumId;
       target.disabled=!!record;
-      target.onchange=()=>{addendumId=target.value;releaseAmount=undefined;selectAccount();refresh();};
+      target.onchange=()=>{addendumId=target.value;releaseAmount=undefined;completion=null;selectAccount();refresh();};
       saveError=element('p','contract-rejection-reason');
       saveError.setAttribute('role','alert');saveError.tabIndex=-1;saveError.hidden=true;
       root.append(saveError);
@@ -493,7 +529,10 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
           return showSaveError('مبلغ کسورات را در محدوده مانده و مبلغ قابل پرداخت وارد کنید');
         }
       }
-      if(type==='retention-release' && (!Number.isSafeInteger(releaseAmount) || releaseAmount<=0 || releaseAmount>ledger.available)){
+      if(type==='retention-release'&&!completion&&completionSettlement(source,account,record?.id)){
+        return showSaveError('ابتدا اتمام کامل عملیات را تأیید کنید');
+      }
+      if(type==='retention-release' && !completion && (!Number.isSafeInteger(releaseAmount) || releaseAmount<=0 || releaseAmount>ledger.available)){
         return showSaveError('مبلغ آزادسازی باید مثبت و در محدوده مانده حسن انجام کار باشد');
       }
       const requestedAmount=numericValue(advanceAmount);
@@ -503,7 +542,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       const reason=correction?value('reason'):undefined;
       if(correction && reason.length<5){return showSaveError('دلیل اصلاح را وارد کنید');}
       saving=true;
-      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:{amount:releaseAmount}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
+      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:completion?{amount:completion.due,completion}:{amount:releaseAmount}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
         .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();if(correction)toast('درخواست اصلاح برای تأیید مالی ثبت شد');})
         .catch(error=>{if(root.isConnected)showSaveError(error.message);}).finally(()=>{saving=false;});
     },
@@ -609,7 +648,7 @@ function statementPreviewContent(project,contract,record,signature=null){
           ['ردیف پیش‌پرداخت در قرارداد',format.format(row.number)],['شرح پیش‌پرداخت',row.description||'—'],
           ['موعد یا شرط پرداخت',row.dueText||'—'],['مبلغ پیش‌پرداخت طبق قرارداد',money(row.total)],
         ]:[]),
-        ['مبلغ درخواستی این نوبت',money(record.statementAmount||0)],['پرداخت‌شده',money(record.paidAmount||0)],
+        ['مبلغ درخواستی این نوبت',money(record.statementAmount||0)],['پرداخت‌شده',money(actualPaid(record))],
         ['وضعیت تأیید',!hasAdvanceSubmission(record)?'ارسال نشده':record.approvalStatus==='approved'?'تأیید شده':record.approvalStatus==='pending'?'در انتظار تأیید':'ارسال نشده'],
         ['وضعیت مالی',approvedStatement(record)?'تأیید شده':record.accountingStatus==='sent'?'در انتظار تأیید':record.accountingStatus==='rejected'?'برگشت خورده':'ارسال نشده'],
         ...(record.note?.trim()||signature?[['توضیحات',record.note||'']]:[]),
@@ -660,20 +699,21 @@ function statementPreviewContent(project,contract,record,signature=null){
         [record.addendumId?'مبلغ الحاقیه':'مبلغ قرارداد',money(basis)],
         ['مربوط به',record.addendumId?record.addendumNo||'الحاقیه':'قرارداد اصلی'],
         ['نرخ حسن انجام کار',format.format(contractStatementTotals(project,account).rate)+'٪'],
-        ...retentionSummary(ledger),
+        ...retentionSummary(ledger,record.completion),
+        ...(record.completion?completionSummary(record.completion):[]),
         ['واریزی این سند',money(paid)],
         ['مانده پرداخت این سند',money(Math.max(0,amount-paid))],
       ]);
       pairTableRows(totals,2,'contract-document-statement-financial-label');
       const closing=table([
         ['مانده حسن انجام کار پس از تأیید این سند',money(Math.max(0,ledger.available-amount))],
-        ['خالص قابل پرداخت این صورت‌وضعیت',money(amount)],
+        [record.completion?'جمع تسویه و آزادسازی':'خالص قابل پرداخت این صورت‌وضعیت',money(amount)],
       ]);
       for(const node of [totals,closing])node.classList.add('contract-document-quantities','contract-document-statement-pairs');
       closing.classList.add('contract-document-statement-closing-totals');
       const financial=element('div','contract-document-statement-financial');
       financial.append(totals);
-      const rows=payments.length?[...ledger.rows,{type:'retention-release',sequence:record.sequence,date:record.date,credit:amount,payments}]:ledger.rows;
+      const rows=payments.length?[...ledger.rows,{type:'retention-release',sequence:record.sequence,date:record.date,credit:releasedValue(record),payments}]:ledger.rows;
       body.append(element('h3','contract-document-statement-band','ریز اسناد و واریزی‌ها'),retentionHistory({rows}),
         element('h3','contract-document-statement-band contract-document-statement-summary','خلاصه مالی'),financial,closing);
       appendPaymentDetails();
@@ -688,7 +728,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     const cumulative=Number(record.cumulativeAmount??record.stageAmount??0);
     const currentWork=record.statementType==='final'?0:Number(record.stageAmount??record.statementAmount??0);
     const currentNet=Number(record.netAmount??record.approvedAmount??record.stageAmount??0);
-    const currentPaid=Number(record.paidAmount||0);
+    const currentPaid=actualPaid(record);
     const order=(left,right)=>Number(left.createdAt||0)-Number(right.createdAt||0) ||
       Number(left.sequence||0)-Number(right.sequence||0);
     const earlier=accountStatements(project,account).filter(item=>item.id!==record.id &&
@@ -697,10 +737,10 @@ function statementPreviewContent(project,contract,record,signature=null){
     const sum=(records,value)=>records.reduce((total,item)=>total+(Number(value(item))||0),0);
     const priorGross=sum(previousWork,item=>item.approvedAmount??item.stageAmount??item.statementAmount);
     const priorNet=sum(previousWork,item=>item.netAmount??(Number(item.approvedAmount??item.stageAmount??0)-Number(item.retentionAmount||0)));
-    const priorPaid=sum(previousWork,item=>item.paidAmount);
+    const priorPaid=sum(previousWork,actualPaid);
     const retainedBefore=sum(previousWork,item=>Number(item.retentionAmount||0));
     const retainedNow=Number(record.retentionAmount||0);
-    const released=sum(earlier.filter(item=>item.statementType==='retention-release'),item=>item.netAmount??item.statementAmount??-item.retentionAmount);
+    const released=sum(earlier.filter(item=>item.statementType==='retention-release'),releasedValue);
     const retentionBalance=Math.max(0,retainedBefore+retainedNow-released);
     const retentionValue=element('div');
     retentionValue.append(summaryMoney(retentionBalance));
@@ -725,15 +765,12 @@ function statementPreviewContent(project,contract,record,signature=null){
     const priorRemaining=Math.max(0,priorNet-priorPaid);
     const priorApprovedNet=priorNet+sum(previousWork,item=>item.netAmount==null?0:
       (Number(item.advanceDeduction)||0)+(Number(item.onAccountDeduction)||0));
-    const priorReceipts=sum(statementsFor(project,contract.id).filter(item=>item.id!==record.id),item=>{
-      const payments=item.payments||[];
+    const priorReceipts=sum(accountStatements(project,account).filter(item=>item.id!==record.id && approvedStatement(item)),item=>{
+      const payments=statementReceipts(item);
       const datedReceipts=sum(payments,payment=>payment.at && record.createdAt
         ? (Number(payment.at)<Number(record.createdAt)?payment.amount:0)
         : (order(item,record)<0?payment.amount:0));
-      const legacyReceipts=order(item,record)<0
-        ? Math.max(0,(Number(item.paidAmount)||0)-sum(payments,payment=>payment.amount))
-        : 0;
-      return datedReceipts+legacyReceipts;
+      return datedReceipts;
     });
     const totalAmountLabel=basis===null && statementWorkRows(account,[]).some(row=>row.measured && row.limit===null)
       ? 'پس از تعیین مقدار نهایی عملیات محاسبه می‌شود'
@@ -917,10 +954,10 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
   const {selected:active}=selection;
   const current=selection.current?.id;
   const financeWritable=finance && canWriteProjectModule(project.id,financeScope(project.id));
-  const paid=Number(record.paidAmount||0);
-  const remaining=Math.max(0,Number(record.netAmount)-paid);
+  const paid=actualPaid(record);
+  const remaining=approvedStatement(record)?paymentLimit(project,contract,record):statementDue(record);
   const overpayment=Math.max(0,paid-Number(record.netAmount));
-  const paymentStatus=paid===0 && record.netAmount===0?'بدون مبلغ قابل پرداخت':paid===0?'در انتظار پرداخت':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
+  const paymentStatus=!remaining && statementDue(record)>0?'مانده قابل پرداخت قرارداد صفر است':paid===0 && record.netAmount===0?'بدون مبلغ قابل پرداخت':paid===0?'در انتظار پرداخت':overpayment?'اضافه‌پرداخت':remaining?'پرداخت جزئی':'پرداخت کامل';
   let pending=false;
   const run=async(action,options={})=>{
     if(pending)return false;
@@ -1068,6 +1105,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
           root.append(actionButton('ثبت پرداخت',()=>{
             if(uploader?.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
             if(advance && files.length!==1){toast('برای هر پرداخت یک فیش واریزی بارگذاری کنید');return;}
+            if(numericValue(amountValue)>remaining){toast('مبلغ از مانده قابل پرداخت بیشتر است');return;}
             run('record_payment',{amount:numericValue(amountValue),...(advance?{receipts:files.map(file=>file.id)}:{})});
           }));
         }
@@ -1148,8 +1186,8 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
 
   if(record.accountingStatus==='sent')main.children[1].append(' | در انتظار تأیید مالی');
   if(approvedStatement(record) && record.netAmount>0){
-    const due=statementDue(record);
-    main.children[1].append(due?' | در انتظار پرداخت '+money(due):' | پرداخت‌شده');
+    const due=paymentLimit(project,contract,record);
+    main.children[1].append(due?' | در انتظار پرداخت '+money(due):statementDue(record)>0?' | مانده قابل پرداخت صفر':' | پرداخت‌شده');
   }
   heading.children[2].hidden=true;
   row.append(heading,renderContractWorkflowPanel(document,record,project,{onOpen:open,expanded:true,heading,openCompleted:true}));

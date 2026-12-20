@@ -1,4 +1,4 @@
-import {statementWorkRows} from './statementWork.js';
+import {statementWorkRows,resolveStatementWork} from './statementWork.js';
 import {hasPaymentRowData,rowAmount} from '../modules/contracts/contractPricing.js';
 
 export const statementsFor=(project,id)=>(project.contractStatusReports||[]).filter(record=>!record.trashed && String(record.contractId)===String(id));
@@ -30,15 +30,22 @@ export function hasDependentStatement(project,record){
     (Number(item.sequence)>Number(record.sequence) || (!item.sequence && item.createdAt>record.createdAt)));
 }
 
+export function actualPaid(record){
+  return statementReceipts(record).reduce((sum,p)=>sum+p.amount,0);
+}
+
+export const hasWork=item=>!item.statementType || item.statementType==='interim' || !!item.completion;
+export const releasedValue=item=>amount(item.completion?.held??item.netAmount??item.statementAmount??-item.retentionAmount);
+
 export function statementDue(record){
   const net=record.netAmount??(amount(record.approvedAmount??record.stageAmount)-amount(record.retentionAmount));
-  return Math.max(0,amount(net)-amount(record.paidAmount));
+  return Math.max(0,amount(net)-actualPaid(record));
 }
 
 export function contractAdvanceRows(project,contract,excludeId){
   const requests=statementsFor(project,contract.id).filter(record=>record.statementType==='advance' && !isOnAccountPayment(record) && record.id!==excludeId);
   const reserved=record=>record.status!=='draft' && record.approvalStatus!=='rejected' &&
-    record.accountingStatus!=='rejected' ? amount(record.statementAmount) : amount(record.paidAmount);
+    record.accountingStatus!=='rejected' ? amount(record.statementAmount) : actualPaid(record);
   const rows=(contract.advanceRows||[]).filter(hasPaymentRowData).map((row,index)=>{
     const key=row.id || 'advance-'+index;
     const total=rowAmount(row);
@@ -60,7 +67,7 @@ export function contractAdvanceRows(project,contract,excludeId){
 function paymentDeductionBalance(project,contractId,excludeId,onAccount){
   const records=statementsFor(project,contractId).filter(record=>record.id!==excludeId);
   const paid=records.filter(record=>record.statementType==='advance' && isOnAccountPayment(record)===onAccount && approvedStatement(record))
-    .reduce((sum,record)=>sum+amount(record.paidAmount),0);
+    .reduce((sum,record)=>sum+actualPaid(record),0);
   const committed=records.filter(record=>record.status!=='draft' &&
     record.approvalStatus!=='rejected' && !['rejected','withdrawn'].includes(record.accountingStatus))
     .reduce((sum,record)=>sum+amount(onAccount?record.onAccountDeduction:record.advanceDeduction),0);
@@ -84,7 +91,7 @@ export function advanceDeductionFromPercent(paid,percent){
 function scopeAmount(project,account,pending=[]){
   const original=account.amount==null || account.amount===''?null:amount(account.amount);
   const records=accountStatements(project,account).filter(approvedStatement);
-  const operations=[...records.filter(item=>!item.statementType || item.statementType==='interim')
+  const operations=[...records.filter(hasWork)
     .flatMap(item=>item.operations||[]),...pending];
   if(!operations.some(op=>op.completed===true))return original;
   const rows=statementWorkRows(account,[]);
@@ -108,10 +115,10 @@ export function contractStatementTotals(project,contract,{combined=false,pending
   const total=current===null?null:current+adjustments;
   const rate=Math.max(0,Math.min(100,amount(contract.retentionPercent)));
   const approved=(combined?statementsFor(project,contract.id):accountStatements(project,contract)).filter(approvedStatement);
-  const gross=approved.reduce((sum,record)=>sum+amount(record.approvedAmount ?? record.stageAmount),0);
+  const gross=approved.filter(hasWork).reduce((sum,record)=>sum+amount(record.approvedAmount ?? record.stageAmount ?? record.statementAmount),0);
   const retained=approved.reduce((sum,record)=>sum+amount(record.retentionAmount),0);
-  const released=approved.filter(record=>record.statementType==='retention-release').reduce((sum,record)=>sum+amount(record.netAmount),0);
-  const paid=approved.reduce((sum,record)=>sum+amount(record.paidAmount),0);
+  const released=approved.filter(record=>record.statementType==='retention-release').reduce((sum,record)=>sum+releasedValue(record),0);
+  const paid=approved.reduce((sum,record)=>sum+actualPaid(record),0);
   const estimatedRetention=total===null?null:Math.round(total*rate/100);
   return {original,adjustments,total,rate,gross,retained,released,paid,estimatedRetention,
     remaining:total===null?null:total-gross,payable:gross-retained-paid};
@@ -133,9 +140,9 @@ export function statementAmounts(totals,contract,gross,type){
 export function finalStatementSummary(project,contract){
   const totals=contractStatementTotals(project,contract);
   const interim=accountStatements(project,contract).filter(record=>
-    (!record.statementType || record.statementType==='interim') && approvedStatement(record));
+    hasWork(record) && approvedStatement(record));
   const gross=interim.reduce((sum,record)=>sum+amount(record.approvedAmount ?? record.stageAmount),0);
-  const retention=interim.reduce((sum,record)=>sum+amount(record.retentionAmount),0);
+  const retention=interim.reduce((sum,record)=>sum+amount(record.completion?.held??record.retentionAmount),0);
   const net=gross-retention;
   const operations=interim.flatMap(record=>{
     const rows=record.operations?.length?record.operations:[
@@ -153,7 +160,8 @@ export function finalStatementSummary(project,contract){
 export function statementReceipts(record){
   const rows=(record.payments||[]).filter(p=>p && !p.trashed && amount(p.amount)>0)
     .map(p=>({amount:amount(p.amount),at:p.at||null,receipts:(p.receipts||[]).map(f=>f.name||f.originalName||f.id||'فیش')}));
-  const legacy=amount(record.paidAmount)-rows.reduce((sum,p)=>sum+p.amount,0);
+  const recorded=(record.payments||[]).reduce((sum,p)=>sum+Math.max(0,amount(p?.amount)),0);
+  const legacy=amount(record.paidAmount)-recorded;
   if(legacy>0)rows.push({amount:legacy,at:null,receipts:[]});
   return rows;
 }
@@ -164,9 +172,9 @@ export function retentionLedger(project,account,excludeId){
   for(const item of accountStatements(project,account)){
     if((excludeId && item.id===excludeId) || !approvedStatement(item))continue;
     const release=item.statementType==='retention-release';
-    const work=!item.statementType || item.statementType==='interim';
-    const deduction=work?amount(item.retentionAmount):0;
-    const credit=release?Math.max(0,amount(item.netAmount??item.statementAmount??-item.retentionAmount)):0;
+    const work=hasWork(item);
+    const deduction=work?amount(item.completion?.held??item.retentionAmount):0;
+    const credit=release?Math.max(0,releasedValue(item)):0;
     const payments=statementReceipts(item);
     const received=payments.reduce((sum,p)=>sum+p.amount,0);
     const stage=work?amount(item.approvedAmount??item.stageAmount??item.statementAmount):0;
@@ -174,10 +182,53 @@ export function retentionLedger(project,account,excludeId){
     withheld+=deduction;
     released+=credit;
     paid+=received;
-    if(release)releasePaid+=received;
+    if(release)releasePaid+=Math.max(0,received-(item.completion?.ordinary||0));
     rows.push({id:item.id,type:isOnAccountPayment(item)?'on-account':item.statementType||'interim',
       sequence:item.sequence,date:item.date,stage,deduction,credit,received,payments,
       advanceDeduction:amount(item.advanceDeduction),onAccountDeduction:amount(item.onAccountDeduction)});
   }
   return {rows,gross,withheld,released,releasePaid,paid,available:Math.max(0,withheld-released)};
+}
+
+// A combined completion/release is opt-in. The server rebuilds it at each approval.
+// Do not infer completion from payments or close contracts with unknown quantities.
+export function completionSettlement(project,account,excludeId){
+  if(account.statementAddendumId)return null;
+  const records=accountStatements(project,account).filter(r=>r.id!==excludeId);
+  if(records.some(r=>r.statementType!=='advance'||!approvedStatement(r)||statementDue(r)>0))return null;
+  const {total,estimatedRetention,rate}=contractStatementTotals({...project,contractStatusReports:records},account);
+  const ledger=retentionLedger(project,account,excludeId);
+  if(!Number.isSafeInteger(total)||total<=0||!estimatedRetention||!ledger.paid||ledger.paid>=total)return null;
+  const advance=contractAdvanceDeductionBalance(project,account.id,excludeId).available;
+  const onAccount=contractOnAccountBalance(project,account.id,excludeId).available;
+  if(advance+onAccount!==ledger.paid)return null;
+  const rows=statementWorkRows(account,[]);
+  if(!rows.length||rows.some(row=>row.limit===null))return null;
+  const operations=resolveStatementWork(rows,rows.filter(row=>!row.closed).map(row=>({
+    key:row.key,value:row.limit,method:row.measured?'quantity':'amount',complete:true,
+  })));
+  if(!operations||operations.reduce((sum,row)=>sum+rowAmount(row),0)!==total)return null;
+  const due=total-ledger.paid;
+  const held=Math.min(estimatedRetention,due);
+  return {total,rate,advance,onAccount,paid:ledger.paid,estimatedRetention,held,ordinary:due-held,due,operations};
+}
+
+export function completionMatches(expected,actual){
+  return !!expected&&!!actual&&['total','rate','advance','onAccount','paid','estimatedRetention','held','ordinary','due']
+    .every(key=>expected[key]===actual[key])&&Array.isArray(actual.operations)&&
+    expected.operations.length===actual.operations.length&&expected.operations.every((op,i)=>
+      ['contractRowId','description','pricingMode','unit','quantity','unitPrice','agreedPrice','completed'].every(
+        key=>op[key]===actual.operations[i]?.[key]));
+}
+
+// On completed scopes the remaining document amount cannot override the cash ledger.
+// During progress billing the approved amortisation schedule continues to apply.
+export function paymentLimit(project,parent,record){
+  const due=statementDue(record);
+  const addendum=record.addendumId&&statementAddenda(project,parent).find(a=>a.id===record.addendumId);
+  if(record.addendumId&&!addendum)return 0;
+  const account=statementAccount(parent,addendum);
+  const totals=contractStatementTotals(project,account);
+  if(totals.total===null||totals.remaining>0)return due;
+  return Math.min(due,Math.max(0,totals.total-totals.paid-Math.max(0,totals.retained)));
 }
