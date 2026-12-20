@@ -9,15 +9,15 @@ export function linkKey(link){
   return taskId?'task:'+workId+':'+taskId:'branch:'+workId;
 }
 
-export function taskTargets(project){
+export function taskTargets(project,documentPath=false){
   const targets=new Map();
   function visit(nodes,path){
     for(const node of nodes||[]){
       if(!node || node.trashed)continue;
-      const next=[...path,node.text||node.title].filter(Boolean);
+      const next=[...path,node.text||node.title||(documentPath?node.name:'')].filter(Boolean);
       const add=(taskId,title)=>{
         const link={workId:String(node.id),taskId:String(taskId||'')};
-        targets.set(linkKey(link),{link,path:[...next,title].filter(Boolean).join(' ← ')});
+        targets.set(linkKey(link),{link,path:[...next,title].filter(Boolean).join(documentPath?' / ':' ← ')});
       };
       const tasks=(node.workTasks||[]).filter(t=>t && !t.trashed);
       if(!tasks.length && node.kind!=='stage' && !node.subtasks?.some(child=>child && !child.trashed))add('');
@@ -27,6 +27,16 @@ export function taskTargets(project){
   }
   visit(project.tasks,[]);
   return targets;
+}
+
+// Preserve the document snapshot unless the user explicitly changes the selection.
+export function contractProjectPath(contract,project){
+  if(contract?.workTaskId || contract?.projectItemId || contract?.projectItemRootTaskId)return contract.projectItemPath||'';
+  const links=contractLinks(contract);
+  if(!links.length || !project?.tasks?.length)return '';
+  const targets=taskTargets(project,true);
+  const paths=links.map(link=>targets.get(linkKey(link))?.path).filter(Boolean);
+  return [...new Set(paths)].join('، ');
 }
 
 export function canEditTaskLinks(modules,legacyEdit){
