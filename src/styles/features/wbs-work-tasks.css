@@ -427,9 +427,12 @@
 .buy-editor .catalog-select{color:#14599f;font-weight:600;margin-block:6px}
 
 .today-task-secondary .oddjobs-add{flex:0 0 34px;width:34px;height:34px;padding:0;align-self:center}
-.oddjob-form .ft-row{min-height:42px;padding-block:5px;font-size:13px}
-.oddjob-form .task-info{border-bottom:1px solid #e4e4e4;margin:0}
-.oddjob-form .task-info > summary{min-height:44px;font-size:13px}
-.oddjob-form .task-info > summary span:last-child{color:#777;font-size:12px}
-.oddjob-form .task-info[open] > summary span:last-child{visibility:hidden}
-.oddjob-form .task-panel-fields{display:grid;grid-template-columns:minmax(0,1fr)}
+
+.oddjob-stage{display:flex;align-items:center;justify-content:center;max-width:100%;gap:4px}
+.oddjob-stage button{background:transparent;border:0;padding:0;cursor:pointer}
+.oddjob-stage .wbs-sheet-path{min-width:0;pointer-events:auto}
+.oddjob-stage button:last-child{color:#ba3030;font-size:16px}
+.wbs-task-form-overlay .oddjob-form > details.task-info{border:1px solid #dedfe2;border-radius:8px;margin:0 0 8px}
+.oddjob-form > .task-info > summary{border-radius:8px}
+.oddjob-form > .task-info[open] > summary{border-radius:8px 8px 0 0}
+.oddjob-form textarea.wbs-input{min-height:64px;resize:vertical}

@@ -1,6 +1,6 @@
 import { openSearchPicker } from './searchPickerAdapter.js';
 
-export function responsibleContactPicker({contacts, ids, label, contextKey, onChange, readOnly=false}){
+export function responsibleContactPicker({contacts, ids, label, contextKey, onChange, readOnly=false, single=false}){
   const root=document.createElement('div');
   const name=contact=>[contact.type,contact.firstName,contact.lastName].filter(Boolean).join(' ') || contact.name || 'بدون نام';
   let selected=[...new Set(ids.map(String).filter(Boolean))];
@@ -24,7 +24,7 @@ export function responsibleContactPicker({contacts, ids, label, contextKey, onCh
       remove.onclick=()=>update(selected.filter(value=>value!==id));
       row.append(text,remove);root.append(row);
     }
-    if(readOnly)return;
+    if(readOnly || (single && selected.length))return;
     const add=document.createElement('button');
     add.type='button';add.className='wbs-input wbs-approver-add-inline';
     add.textContent='+ افزودن شخص';add.setAttribute('aria-label','افزودن '+label);

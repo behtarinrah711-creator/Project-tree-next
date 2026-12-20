@@ -150,6 +150,8 @@ export function createStandaloneWork(projectId,draft,clock=Date.now){
   const end=draft.scheduleEnd||draft.dueDate||start;
   const checked=validate(projectId,null,{
     title:draft.title,type:'',weight:1,priority:draft.priority,assigneeContactId:draft.assigneeContactId,
+    scheduleMode:draft.scheduleMode||'manual',scheduleDuration:draft.scheduleDuration||0,
+    predecessorIds:draft.predecessorIds||[],dependencies:draft.dependencies||[],
     scheduleStart:start,scheduleEnd:end,amount:draft.amount,
   });
   if(!checked.ok)return checked;
@@ -173,6 +175,8 @@ export function updateStandaloneWork(projectId,draft,clock=Date.now){
   const end=draft.scheduleEnd||start;
   const checked=validate(projectId,null,{
     title:draft.title,type:'',weight:1,priority:draft.priority,assigneeContactId:draft.assigneeContactId,
+    scheduleMode:draft.scheduleMode||'manual',scheduleDuration:draft.scheduleDuration||0,
+    predecessorIds:draft.predecessorIds||[],dependencies:draft.dependencies||[],
     scheduleStart:start,scheduleEnd:end,amount:Number(draft.amount)||0,
   });
   if(!checked.ok)return checked;
