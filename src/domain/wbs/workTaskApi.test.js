@@ -342,3 +342,24 @@ test('purchase order reuses item IDs and requires a saved quote only when config
   assert.equal(workTaskApi.get('p1','w1',id).purchaseItems[0].quantity,100);
   assert.equal(save({hasPreInvoice:false,purchaseQuote:null,purchaseOrder}).ok,true);
 });
+
+test('contractor conversion keeps the existing schedule, predecessor lag, identity and reviewers',()=>{
+  installFixture();
+  const prior=workTaskApi.create('p1','w1',draft(),()=>100).task;
+  const source=workTaskApi.create('p1','w1',draft({title:'سفارش شیشه‌ها',
+    scheduleMode:'auto',scheduleDuration:3,scheduleStart:'1405/06/06',scheduleEnd:'1405/06/08',
+    predecessorIds:[prior.id],dependencies:[{predecessorId:prior.id,type:'FS',lagDays:2}],
+    executionApproverContactIds:['c2']}),()=>200).task;
+  const before=workTaskApi.get('p1','w1',source.id);
+  const result=workTaskApi.update('p1','w1',source.id,{
+    type:'خرید',purchaseRecord:{review:true},executionApproverContactIds:['c2'],hasPreInvoice:false,
+    scheduleMode:'manual',scheduleStart:'',scheduleEnd:'',scheduleDuration:0,predecessorIds:[],dependencies:[]
+  },()=>300,{fromForm:true,forceSchedule:true});
+  assert.equal(result.ok,true);
+  const after=workTaskApi.get('p1','w1',source.id);
+  assert.equal(after.type,'خرید');
+  assert.equal(after.approvalContactId,'c2');
+  for(const key of ['id','scheduleMode','scheduleDuration','scheduleStart','scheduleEnd','predecessorIds','dependencies'])
+    assert.deepEqual(after[key],before[key],key);
+  assert.equal(workTaskApi.list('p1','w1').length,2);
+});

@@ -281,7 +281,12 @@ export const workTaskApi = {
   update(projectId, workId, taskId, patch, clock = Date.now, {fromForm=false,forceSchedule=false}={}){
     const current = workTaskRepository.get(projectId, workId, taskId);
     if(!current) return { ok:false, code:'not_found' };
-    const partial=fromForm && !forceSchedule && !affectsSchedule(patch);
+    const converting=fromForm && current.type!=='خرید' && patch.type==='خرید';
+    if(converting){
+      // A type switch never rewrites dates, dependencies, baselines or placement.
+      patch=Object.fromEntries(Object.entries(patch).filter(([key])=>detailKeys.has(key)));
+    }
+    const partial=converting || (fromForm && !forceSchedule && !affectsSchedule(patch));
     const fields=partial?new Set(Object.keys(patch)):null;
     const changed=(...keys)=>!partial || keys.some(key=>fields.has(key));
     if(partial && !fields.size)return {ok:true,task:current,unchanged:true};
