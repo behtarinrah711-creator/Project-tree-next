@@ -126,6 +126,13 @@ test('shopping list exports only selected items without internal amounts',async(
 });
 
 test('purchase under a final stage keeps one schedule and adds lines from its card',async({page})=>{
+  // This browser fixture uses a fake session and does not run the authenticated goods API.
+  await page.route('**/api/v1/projects/e2e-wbs-shopping/goods?directory=1',route=>route.fulfill({
+    json:{
+      products:[{id:'e2e-adhesive',name:'چسب کاشی آزمایشی',unit:'بسته',code:'K-E2E',colors:[]}],
+      directory:{version:0,brands:[],categories:[]},
+    },
+  }));
   await page.locator('.wbs-tab[aria-label="خریدها"]').click();
   await page.evaluate(()=>{
     window.KarhaSaosaWorkspaceAccess={'e2e-wbs-shopping':{role:'owner'}};
@@ -155,4 +162,5 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
   await expect(sheet.locator('.purchase-form')).toHaveCount(0);
   await sheet.getByText('انتخاب از بانک کالا').click();
   await expect(page.getByText('انتخاب کالا',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('چسب کاشی آزمایشی · بسته · K-E2E',{exact:true})).toBeVisible();
 });
