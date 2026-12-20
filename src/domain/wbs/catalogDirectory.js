@@ -2,6 +2,7 @@ import {units} from './catalogSteel.js';
 import {catalogText} from './purchaseCatalog.js';
 import {productKey} from './catalogProduct.js';
 
+export const availableUnits=d=>[...units,...(d?.units||[])].filter(u=>!d?.hiddenUnits?.includes(u));
 export const under=(path,root)=>path===root||!!path?.startsWith(root+' / ');
 export function directoryOf(stored,products){
   const brands=new Map((stored?.brands||[]).map(b=>[b.name,b]));
@@ -10,7 +11,7 @@ export function directoryOf(stored,products){
     if(brand&&!brands.has(brand))brands.set(brand,{name:brand});
     if(!category)continue;
     let path='';
-    for(const part of category.split(' / ')){
+    for(const part of category.split(' / ').slice(0,stored?.simpleSteel?2:Infinity)){
       path=path?path+' / '+part:part;
       categories.add(path);
     }
@@ -24,6 +25,17 @@ export function changeDirectory(stored,products,change){
   if(!change||directory.version!==change.version)reject('فهرست تغییر کرده، دوباره باز کنید',409);
   const {kind,previous='',parent='',english='',website='',logo=''}=change;
   const name=typeof change.name==='string'?change.name.trim():'';
+  if(directory.simpleSteel&&kind==='feature')reject('تعریف ویژگی غیرفعال است');
+  if(kind==='unit'&&previous){
+    if(typeof previous!=='string'||!availableUnits(directory).includes(previous))reject('واحد پیدا نشد',409);
+    if(products.some(p=>p.unit===previous||p.conversions?.some(c=>c.unit===previous)))reject('این واحد در بانک کالا استفاده شده است',409);
+    if(units.includes(previous))directory.hiddenUnits=[...(directory.hiddenUnits||[]),previous];
+    directory.units=(directory.units||[]).filter(u=>u!==previous);
+    if(change.remove){
+      directory.version++;
+      return {directory,rows:products,changed:[]};
+    }
+  }
   if(change.remove){
     if(typeof previous!=='string'||!previous)reject('موردی انتخاب نشده است');
     if(kind==='category'&&directory.categories.includes(previous)){
@@ -61,12 +73,13 @@ export function changeDirectory(stored,products,change){
     const feature=kind==='feature';
     if(feature&&!categories.includes(parent))reject('دسته را انتخاب کنید');
     const values=feature?(directory.features||[]).filter(f=>under(parent,f.category)).map(f=>f.name):
-      [...units,...(directory.units||[])];
+      availableUnits(directory);
     if(values.some(v=>catalogText(v)===catalogText(name)))reject('قبلاً ثبت شده است',409);
     if(feature){
       if(change.unit&&![...units,...(directory.units||[])].includes(change.unit))reject('واحد نامعتبر است');
       directory.features=[...(directory.features||[]),{name,category:parent,unit:change.unit||'',variant:!!change.variant}];
-    }else directory.units=[...(directory.units||[]),name];
+    }else if(directory.hiddenUnits?.includes(name))directory.hiddenUnits=directory.hiddenUnits.filter(u=>u!==name);
+    else directory.units=[...(directory.units||[]),name];
     directory.version++;
     return {directory,rows:products,changed:[]};
   }
@@ -85,7 +98,7 @@ export function changeDirectory(stored,products,change){
     const move=value=>previous&&under(value,previous)?path+value.slice(previous.length):value;
     const next=categories.map(move);
     if(!previous)next.push(path);
-    if(next.some((p,i)=>p!==categories[i]&&(p.length>500||p.split(' / ').length>3)))reject('حداکثر سه سطح دسته‌بندی مجاز است');
+    if(next.some((p,i)=>p!==categories[i]&&(p.length>500||p.split(' / ').length>(directory.simpleSteel?2:3))))reject('حداکثر دو سطح دسته‌بندی مجاز است');
     directory.features=(directory.features||[]).map(f=>({...f,category:move(f.category)}));
     if(new Set(next.map(catalogText)).size!==next.length)reject('دستهٔ تکراری در این سطح',409);
     directory.categories=next;
@@ -96,6 +109,10 @@ export function changeDirectory(stored,products,change){
   const rows=products.map(row=>{
     const patch=transform(row);
     if(!patch)return row;
+    if(row.starter){
+      directory.steelCategories={...directory.steelCategories,[row.id]:patch.category};
+      return {...row,...patch};
+    }
     const updated={...row,...patch,version:row.version+1};
     changed.push(updated);
     return updated;

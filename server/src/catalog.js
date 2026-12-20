@@ -1,5 +1,5 @@
-import {defaultDirectory,units} from '../../src/domain/wbs/catalogSteel.js';
-import {changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
+import {simpleDirectory,withSteel} from '../../src/domain/wbs/steelItems.js';
+import {availableUnits,changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
 import {randomUUID} from 'node:crypto';
 import {acceptedMembership} from './acceptedMembership.js';
 import {readJson,sendJson} from './http.js';
@@ -39,26 +39,30 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
        ORDER BY updated_at DESC`,[owner,id?'goods.'+id:null]);
     if(id)return result.rows[0]?.product?send(200,result.rows[0].product):send(404,{error:'missing'});
     const products=result.rows.map(r=>r.summary).filter(Boolean);
-    if(directoryOnly)return send(200,{products,directory:defaultDirectory(directoryOf(result.rows.find(r=>r.directory)?.directory,products))});
+    if(directoryOnly){
+      const directory=simpleDirectory(directoryOf(result.rows.find(r=>r.directory)?.directory,products));
+      return send(200,{products:withSteel(directory,products),directory});
+    }
     return send(200,products);
   }
   if(request.method!=='POST'||!rights.add|| ((id||directoryOnly)&&!rights.manage))return send(403,{error:'access'});
   const input=await readJson(request);
   const archive=!!id&&!directoryOnly&&input?.archive===true;
-  if((archive||input?.remove)&&!canRemove)return send(403,{error:'access'});
+  if((archive||input?.remove||(input?.kind==='unit'&&input.previous))&&!canRemove)return send(403,{error:'access'});
   if(!directoryOnly&&!archive&&!validProduct(input))return send(400,{error:'product'});
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
     await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE',[owner]);
     const existing=await client.query("SELECT payload->'summary' AS item,payload->'directory' AS directory FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND NOT (payload ? 'archived')",[owner]);
-    const rows=existing.rows.map(r=>r.item).filter(Boolean);
-    const stored=defaultDirectory(directoryOf(existing.rows.find(r=>r.directory)?.directory,rows));
+    const saved=existing.rows.map(r=>r.item).filter(Boolean);
+    const stored=simpleDirectory(directoryOf(existing.rows.find(r=>r.directory)?.directory,saved));
+    const rows=withSteel(stored,saved);
     if(directoryOnly||archive){
       let directory,changed=[];
       if(archive){
         const target=rows.find(p=>p.id===id);
-        if(!target||(!isOwner&&target.origin!==projectId)){
+        if(!target||(!isOwner&&!target.starter&&target.origin!==projectId)){
           await client.query('ROLLBACK');return send(403,{error:'access'});
         }
         if(target.version!==input.version||input.directoryVersion!==stored.version){
@@ -66,6 +70,7 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
         }
         await client.query("UPDATE app_snapshots SET payload=payload || '{\"archived\":true}'::jsonb,revision=revision+1,updated_at=now() WHERE account_id=$1 AND scope=$2",[owner,'goods.'+id]);
         directory={...stored,version:stored.version+1};
+        if(target.id.startsWith('steel-'))directory.hiddenSteel=[...(stored.hiddenSteel||[]),id];
         if(target.legacyId)directory.retired=[...(stored.retired||[]),[target.origin,target.legacyId]];
       }else if(input?.remove===true&&input.kind==='legacy'){
         if(input.version!==stored.version||typeof input.previous!=='string'||!input.previous||input.previous.length>500){
@@ -97,14 +102,14 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
       await client.query('ROLLBACK');return send(409,{error:'directory_changed'});
     }
     const old=id&&rows.find(r=>r.id===id);
-    if(id&&(!old||(!isOwner&&old.origin!==projectId))){
+    if(id&&(!old||(!isOwner&&!old.starter&&old.origin!==projectId))){
       await client.query('ROLLBACK');return send(403,{error:'access'});
     }
-    if((input.category!==old?.category&&input.category.split('/').length>3)||
+    if((input.category!==old?.category&&input.category.split('/').length>2)||
        (input.directoryVersion===undefined&&stored.version>0&&!old&&
          ((input.category&&!stored.categories.includes(input.category))||(input.brand&&!stored.brands.some(b=>b.name===input.brand))))||
-       (input.unit!==old?.unit&&![...units,...(stored.units||[])].includes(input.unit))||
-       (input.conversions||[]).some(c=>![...units,...(stored.units||[])].includes(c.unit))){
+       (input.unit!==old?.unit&&!availableUnits(stored).includes(input.unit))||
+       (input.conversions||[]).some(c=>!availableUnits(stored).includes(c.unit))){
       await client.query('ROLLBACK');return send(400,{error:'unit_or_category'});
     }
     if((old&&old.version!==input.version)||rows.some(r=>r.id!==id&&productKey(r)===productKey(input))){

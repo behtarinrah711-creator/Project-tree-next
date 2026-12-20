@@ -484,3 +484,9 @@
 .goods-section .wbs-field{position:relative}
 .goods-section .wbs-field:has(.goods-icon){padding-inline-end:38px}
 .goods-section .wbs-field>.goods-icon{position:absolute;inset-inline-end:0;bottom:0}
+.goods-tree-item,.goods-unit-row{display:flex;align-items:center;text-align:start;gap:8px;min-height:48px;width:100%;padding:8px;background:white;color:#142942;border:0;border-bottom:1px solid #e6e9ed;font:inherit;overflow-wrap:anywhere}
+.goods-tree-item{cursor:pointer;flex-wrap:wrap}
+.goods-tree-item small{color:#647287;font-size:.81em;margin-inline-start:auto}
+.goods-tree-item img{border-radius:6px;object-fit:cover}
+.goods-nested .goods-tree-item{border-inline-start:2px solid #d8e6eb;padding-inline-start:12px}
+.goods-unit-row{justify-content:space-between}
