@@ -358,6 +358,10 @@ test('contractor conversion keeps the existing schedule, predecessor lag, identi
   assert.equal(result.ok,true);
   const after=workTaskApi.get('p1','w1',source.id);
   assert.equal(after.type,'خرید');
+  assert.equal(after.formHistory.length,1);
+  assert.deepEqual(after.formHistory[0].typeChange,{from:'پیمانکار',to:'خرید'});
+  assert.match(after.formHistory[0].reason,/نوع کار از «پیمانکار» به «خرید» تغییر کرد/);
+  assert.equal(after.formHistory[0].at,300);
   assert.equal(after.approvalContactId,'c2');
   for(const key of ['id','scheduleMode','scheduleDuration','scheduleStart','scheduleEnd','predecessorIds','dependencies'])
     assert.deepEqual(after[key],before[key],key);
