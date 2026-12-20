@@ -78,6 +78,25 @@ export class WorkTaskRepository{
     return saved ? this.work(projectId, workId) : null;
   }
 
+  promote(projectId,workId,task,source,clearWorkPredecessors){
+    const normalized=normalizeWorkTask(task,workId);
+    const saved=this.projectRepository.updateProject(projectId,project=>{
+      const records=project.standaloneWorks || [];
+      const current=records.find(row=>row.id===source.id);
+      if(!current || current.trashed || current.updatedAt!==source.updatedAt)return null;
+      const duplicate=nodes=>(nodes||[]).some(node=>node.id===source.id ||
+        node.workTasks?.some(row=>row.id===source.id) || duplicate(node.subtasks));
+      if(duplicate(project.tasks))return null;
+      const result=updateWork(project.tasks,workId,work=>({
+        ...work,predecessorIds:clearWorkPredecessors?[]:work.predecessorIds,
+        workTasks:[...(work.workTasks||[]),normalized],
+      }));
+      if(!result.changed)return null;
+      return {...project,tasks:result.nodes,standaloneWorks:records.filter(row=>row.id!==source.id)};
+    });
+    return saved ? this.get(projectId,workId,source.id) : null;
+  }
+
   save(projectId, workId, task, { clearWorkPredecessors = false } = {}){
     const normalized = normalizeWorkTask(task, workId);
     const work = this.mutate(projectId, workId, current => ({

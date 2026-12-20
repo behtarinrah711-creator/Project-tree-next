@@ -5,7 +5,7 @@ import {openWbsSheet} from './wbsSheet.js';
 export function executionFilterTree(project,day,items=collectTodayItems(project,day,{includeApproved:true})){
   const byWork=new Map();
   for(const item of items){
-    const key=String(item.kind==='standalone'?item.entity.linkedWbsId||'':item.workId);
+    const key=String(item.kind==='standalone'?String(item.entity.linkedWbsId||'').replace(/^branch:/,''):item.workId);
     if(!byWork.has(key))byWork.set(key,[]);
     byWork.get(key).push(item);
   }

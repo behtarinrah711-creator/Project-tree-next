@@ -158,11 +158,21 @@ export default {
       calendar.append(row);
     }
     list.append(group,delays,calendar);
-    list.append(purchaseSettings(project,isProjectOwner(projectId) && canEditCalendar(),purchaseRules=>{
-      if(!isProjectOwner(projectId) || !canEditCalendar())return;
-      const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,purchaseRules}}));
-      if(saved){markDirty(projectId);persist();window.KarhaUI?.showToast?.("تنظیمات خرید ذخیره شد");}
-    }));
+    const purchasing=new URLSearchParams(window.location.hash.split('?')[1]).get('section')==='purchase';
+    const heading=body.closest?.('#projectSettingsPage')?.querySelector('h2');
+    if(heading)heading.textContent=purchasing?'تنظیمات خرید':this.title;
+    if(purchasing){
+      const panel=purchaseSettings(project,isProjectOwner(projectId) && canEditCalendar(),purchaseRules=>{
+        if(!isProjectOwner(projectId) || !canEditCalendar())return;
+        const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,purchaseRules}}));
+        if(saved){markDirty(projectId);persist();window.KarhaUI?.showToast?.("تنظیمات خرید ذخیره شد");}
+      });
+      panel.open=true;
+      panel.querySelector('summary').hidden=true;
+      list.replaceChildren(panel);
+      body.append(list);
+      return {projectId,moduleId:this.id};
+    }
     catalogSettings(body,list,projectId);
     return { projectId, moduleId:this.id };
   },
