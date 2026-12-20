@@ -462,7 +462,7 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     const prior=new Map((previous?.executionHistory||[])
       .filter(entry=>restrictedHistory.has(entry?.type)).map(entry=>[entry.id,entry]));
     return (item.executionHistory||[]).some(entry=>{
-      if(!restrictedHistory.has(entry?.type) || JSON.stringify(prior.get(entry.id))===JSON.stringify(entry))return false;
+      if(!restrictedHistory.has(entry?.type) || isDeepStrictEqual(prior.get(entry.id),entry))return false;
       const at=new Date(entry.at);
       const managerStatus=previous && manageDaily && entry.type==='daily_status' &&
         (!prior.has(entry.id) || prior.get(entry.id).type==='daily_status');
@@ -587,12 +587,13 @@ export function hasDeniedExecutionChanges(current,incoming,permissions,phone,acc
     });
   };
   const changed=(previous,next)=>EXECUTION_MUTATION_FIELDS.some(key=>
-    JSON.stringify(comparable(previous,key))!==JSON.stringify(comparable(next,key)));
+    !isDeepStrictEqual(comparable(previous,key),comparable(next,key)));
   const check=(before=[],after=[])=>{
     const records=new Map(before.filter(Boolean).map(item=>[String(item.id),item]));
     return after.some(item=>{
       if(!item)return false;
       const previous=records.get(String(item.id));
+      if(previous && previous.type!=='خرید' && item.type==='خرید' && !canWriteExecutionItem(permissions,item))return true;
       return (changed(previous,item) && (!canWriteExecutionItem(permissions,previous||item) || !canWriteExecutionItem(permissions,item)))
         || deniedPurchaseReports(previous,item) || deniedDailyHistory(previous,item) || deniedMultipleApprovals(previous,item) || deniedCommentEdit(previous,item)
         || check(previous?.subtasks||[],item.subtasks||[]) || check(previous?.workTasks||[],item.workTasks||[]);

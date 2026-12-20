@@ -39,5 +39,8 @@ export function workFormHistoryEntry(project, previous, patch, actor, at){
         changes.push(label+' تغییر کرد.');
     }
   }
-  return changes.length ? {id:uid(),action:'work_form_saved',at,actor,reason:changes.join('\n')} : null;
+  const typeChange=Object.hasOwn(patch,'type') && previous.type!==patch.type
+    ? {from:previous.type||'',to:patch.type||''} : null;
+  return changes.length ? {id:uid(),action:'work_form_saved',at,actor,
+    ...(typeChange && {typeChange}),reason:changes.join('\n')} : null;
 }

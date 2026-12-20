@@ -640,7 +640,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
       const documents=[];
       let notes;
       if(!subwork){
-        purchaseRecord=purchaseRecordFields({includeDocuments:!!purchaseSection,task:task||{},projectId,contacts,rules,numericButton,dateField,readOnly});
+        purchaseRecord=purchaseRecordFields({includeDocuments:!!purchaseSection,task:editing && task.type!=='خرید' ? {...task,approvalContactId:initialResponsibilities.workApproval[0]||''} : task||{},projectId,contacts,rules,numericButton,dateField,readOnly});
         purchaseFields.append(purchaseRecord.element);
         purchaseRecord.element.addEventListener('change',()=>refreshPurchaseApprovers());
         notes=purchaseRecord.element.querySelector('details');
@@ -920,15 +920,28 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
         documentRef.defaultView?.KarhaUI?.showToast?.('عنوان خرید را وارد کنید');
         return false;
       }
+      const converting=editing && !saveStandalone && task.type!=='خرید' && draft.type==='خرید';
+      if(converting){
+        draft.activityId='';
+        draft.counterpartyContactId='';
+        if(!canWriteProjectModule(projectId,'execution:shopping')){
+          window.KarhaUI?.showToast?.('دسترسی ثبت خرید ندارید');return false;
+        }
+      }
       const issue=purchaseIssue({...task,...draft},rules);
       if(issue){window.KarhaUI?.showToast?.(issue);return false;}
       if(insertion){
         draft.ganttPlacement=insertion.placement;
       }
       const patch=initialDraft?workFormChanges(initialDraft,draft):draft;
-      const milestoneChanged=Boolean(milestoneField?.changed?.());
+      if(converting){
+        for(const key of ['executionApproverContactIds','assigneeContactIds','assigneeContactId','financeContactIds',
+          'activityId','counterpartyContactId','contractorContactId','hasProgressReport','hasPreInvoice','hasInvoice'])
+          patch[key]=draft[key];
+      }
+      const milestoneChanged=!converting && Boolean(milestoneField?.changed?.());
       if(initialDraft && !milestoneChanged && !Object.keys(patch).length)return true;
-      const timing=!initialDraft || milestoneChanged || affectsSchedule(patch);
+      const timing=!converting && (!initialDraft || milestoneChanged || affectsSchedule(patch));
       const dependencyCheck = timing && draft.scheduleMode && root._taskDependency?.validate();
       if(dependencyCheck && !dependencyCheck.ok){
         revealPanel('.task-schedule-panel');
@@ -975,7 +988,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
         return false;
       }
       if(!saveStandalone && (!editing || milestoneChanged))milestoneField?.save(projectId,result.task.id);
-      if(result.partial){
+      if(result.partial && !converting){
         // The repository has persisted the local edit. Let the sheet dismiss before
         // rendering and confirming the queued workspace snapshot.
         setTimeout(()=>{
@@ -994,6 +1007,14 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
           const project=snapshot?.projects?.find(row=>String(row.id)===String(projectId));
           const confirmed=findInTree(project?.tasks||[],work.id)?.item.workTasks?.find(row=>String(row.id)===String(task.id));
           if(!confirmed || confirmed.updatedAt!==result.task.updatedAt)throw new Error('HTTP 200 · work_edit_not_confirmed');
+          if(converting){
+            if(confirmed.type!=='خرید')throw new Error('تغییر نوع به خرید ثبت نشد');
+            const links=row=>(row.dependencies||[]).map(link=>[link.predecessorId,link.type,link.lagDays]);
+            const plan=row=>[row.scheduleMode,row.scheduleDuration,row.predecessorIds,links(row),row.baselineStart,row.baselineEnd];
+            if(JSON.stringify(plan(confirmed))!==JSON.stringify(plan(result.task)))throw new Error('زمان‌بندی یا پیش‌نیازها با سرور یکسان نیست');
+            if(JSON.stringify(executionApproverIds(confirmed))!==JSON.stringify(executionApproverIds(result.task)))
+              throw new Error('مسئول تأیید خرید ثبت نشد');
+          }
           if(confirmed.scheduleStart!==result.task.scheduleStart || confirmed.scheduleEnd!==result.task.scheduleEnd){
             throw new Error('HTTP 200 · work_schedule_not_confirmed');
           }
