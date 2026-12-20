@@ -9,6 +9,7 @@ import { stageModeOf } from '../../src/domain/wbs/branchingPolicy.js';
 import {breaksActiveWorkContract,canDeleteContact,canDeleteActivity} from '../../src/domain/deleteGuard.js';
 import {isDeepStrictEqual} from 'node:util';
 import {executionApproverIds,pendingExecutionApproverIds,executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
+import {catalogRequest} from './catalog.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import {findInTree} from '../../src/domain/wbs/normalize.js';
 import {stageGanttColor} from '../../src/domain/wbs/stageGanttColors.js';
@@ -54,7 +55,7 @@ function snapshotScope(pathname){
   const match = /^\/api\/v1\/snapshots\/([^/]+)$/.exec(pathname);
   if(!match) return null;
   const scope = decodeURIComponent(match[1]);
-  return SCOPE_PATTERN.test(scope) ? scope : null;
+  return !scope.startsWith('goods.') && SCOPE_PATTERN.test(scope) ? scope : null;
 }
 
 function requestIp(request){
@@ -1581,6 +1582,15 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
             WHERE id=$1 RETURNING id,expires_at`,[item.id,hashToken(rawToken,sessionSecret),String(INVITATION_LIFETIME_DAYS),smsSent,emailSent],
         );
         return sendJson(response,200,{id:resent.rows[0].id,status:'invited',expiresAt:resent.rows[0].expires_at,smsSent,emailSent});
+      }
+
+      const goods=/^\/api\/v1\/projects\/([^/]+)\/goods$/.exec(url.pathname);
+      if(goods){
+        const id=decodeURIComponent(goods[1]);
+        if(!PROJECT_ID_PATTERN.test(id))return sendJson(response,400,{error:'invalid_project'});
+        const account=await authenticate(request,pool,sessionSecret);
+        if(!account)return sendJson(response,401,{error:'unauthorized'});
+        return await catalogRequest(pool,request,response,account,id,modulePermissions,url);
       }
 
       const adminAccessRoute=/^\/api\/v1\/projects\/([^/]+)\/admin-access$/.exec(url.pathname);
