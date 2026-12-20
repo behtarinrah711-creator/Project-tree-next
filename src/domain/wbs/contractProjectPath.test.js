@@ -18,3 +18,13 @@ test('selection follows link order, supports clearing, and preserves prior docum
   assert.equal(contractProjectPath({wbsLinks:[]},project),'');
   assert.equal(contractProjectPath({wbsLinks:[link]},{tasks:[]}),'');
 });
+
+test('group sibling work titles in selection order without splitting slashes in titles',()=>{
+  const tasks=[{id:'p',text:'داخلی',subtasks:[{id:'paint',text:'نقاشی',workTasks:[
+    {id:'a',title:'سقف'},{id:'b',title:'بدنه'},{id:'c',title:'درب / پنجره'}
+  ]},{id:'other',text:'کف'}]}];
+  const [a,b,c]=['a','b','c'].map(taskId=>({workId:'paint',taskId}));
+  const format=wbsLinks=>contractProjectPath({wbsLinks},{tasks});
+  assert.equal(format([b,a]),'داخلی / نقاشی / بدنه و سقف');
+  assert.equal(format([a,{workId:'other'},b,a,c]),'داخلی / نقاشی / سقف، بدنه و درب / پنجره، داخلی / کف');
+});
