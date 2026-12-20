@@ -85,6 +85,12 @@ export function catalogSettings(body,list,id){
   panel.append(search);
   if(writable())panel.append(button('＋ افزودن کالا',()=>editor(id,paint)));
   panel.append(results);
+  if(!list){
+    panel.classList.add('project-catalog-direct');
+    paint();
+    body.replaceChildren(panel);
+    return;
+  }
   function show(catalog){
     tree.setAttribute('aria-pressed',String(!catalog));goods.setAttribute('aria-pressed',String(catalog));
     if(catalog)paint();

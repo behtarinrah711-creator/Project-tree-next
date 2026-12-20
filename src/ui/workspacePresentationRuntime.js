@@ -392,7 +392,7 @@ function renderSettingsWorkspace(){
   projectSettingsRow.innerHTML='<span class="workspace-option-main"><span class="workspace-option-title">تنظیمات درخت پروژه</span></span><span class="workspace-option-arrow"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span>';
   projectSettingsRow.onclick=()=>window.KarhaApp?.router?.navigate(p.id, 'project-settings'); wrap.appendChild(projectSettingsRow);
   const financeLabel=({locked:'الزامی برای همهٔ خریدها',required:'پیش‌فرض: لازم است'})[p.settings?.purchaseFinanceApproval] || 'پیش‌فرض: لازم نیست';
-  for(const [section,label] of [['purchase','تنظیمات خرید'],['approval','تأیید مالی خرید'],['roles','مسئولان پیش‌فرض']]){
+  for(const [section,label] of [['purchase','تنظیمات خرید'],['catalog','بانک کالا'],['approval','تأیید مالی خرید'],['roles','مسئولان پیش‌فرض']]){
     const row=detailsRow.cloneNode(true);
     row.querySelector('.workspace-option-title').textContent=label;
     if(section==='approval'){
@@ -401,7 +401,7 @@ function renderSettingsWorkspace(){
       meta.textContent=financeLabel;
       row.querySelector('.workspace-option-main').append(meta);
     }
-    row.onclick=()=>window.KarhaApp?.router?.navigate(p.id,section==='purchase'?'project-settings':'project-details',{settingsSection:section});
+    row.onclick=()=>window.KarhaApp?.router?.navigate(p.id,['purchase','catalog'].includes(section)?'project-settings':'project-details',{settingsSection:section});
     wrap.appendChild(row);
   }
   const access=window.KarhaSaosaWorkspaceAccess?.[p.id] || null;
