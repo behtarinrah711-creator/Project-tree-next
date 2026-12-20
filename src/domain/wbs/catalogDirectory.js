@@ -1,3 +1,4 @@
+import {units} from './catalogSteel.js';
 import {catalogText} from './purchaseCatalog.js';
 import {productKey} from './catalogProduct.js';
 
@@ -14,7 +15,7 @@ export function directoryOf(stored,products){
       categories.add(path);
     }
   }
-  return {version:stored?.version||0,brands:[...brands.values()],categories:[...categories]};
+  return {...stored,version:stored?.version||0,brands:[...brands.values()],categories:[...categories]};
 }
 
 export function changeDirectory(stored,products,change){
@@ -23,10 +24,52 @@ export function changeDirectory(stored,products,change){
   if(!change||directory.version!==change.version)reject('فهرست تغییر کرده، دوباره باز کنید',409);
   const {kind,previous='',parent='',english='',website='',logo=''}=change;
   const name=typeof change.name==='string'?change.name.trim():'';
+  if(change.remove){
+    if(typeof previous!=='string'||!previous)reject('موردی انتخاب نشده است');
+    if(kind==='category'&&directory.categories.includes(previous)){
+      if(products.some(p=>under(p.category,previous)))reject('ابتدا کالاهای این شاخه را منتقل کنید',409);
+      directory.categories=directory.categories.filter(path=>!under(path,previous));
+      directory.features=(directory.features||[]).filter(f=>!under(f.category,previous));
+    }else if(kind==='brand'&&directory.brands.some(b=>b.name===previous)){
+      if(products.some(p=>p.brand===previous))reject('این برند هنوز کالا دارد',409);
+      directory.brands=directory.brands.filter(b=>b.name!==previous);
+    }else reject('مورد پیدا نشد',409);
+    directory.version++;
+    return {directory,rows:products,changed:[]};
+  }
+  if(kind==='reorder'){
+    const a=directory.categories.indexOf(previous),b=directory.categories.indexOf(change.target);
+    const parentOf=p=>p.split(' / ').slice(0,-1).join(' / ');
+    if(a<0||b<0||parentOf(previous)!==parentOf(change.target))reject('فقط جابه‌جایی در یک سطح مجاز است');
+    // Keep parents before descendants so categoryTree preserves sibling order.
+    const tree=directory.categories;
+    const siblings=tree.filter(p=>parentOf(p)===parentOf(previous));
+    const index=siblings.indexOf(change.target);
+    siblings.splice(siblings.indexOf(previous),1);
+    siblings.splice(index,0,previous);
+    const branch=siblings.flatMap(key=>tree.filter(p=>under(p,key)));
+    const other=tree.filter(p=>!siblings.some(key=>under(p,key)));
+    directory.categories=other.concat(branch);
+    directory.version++;
+    return {directory,rows:products,changed:[]};
+  }
   if(!catalogText(name)||name.length>120||name.includes('/')||typeof previous!=='string')reject('نام نامعتبر است');
   const {brands,categories}=directory;
   const duplicate=value=>catalogText(value)===catalogText(name)&&value!==previous;
   let transform;
+  if(kind==='unit'||kind==='feature'){
+    const feature=kind==='feature';
+    if(feature&&!categories.includes(parent))reject('دسته را انتخاب کنید');
+    const values=feature?(directory.features||[]).filter(f=>under(parent,f.category)).map(f=>f.name):
+      [...units,...(directory.units||[])];
+    if(values.some(v=>catalogText(v)===catalogText(name)))reject('قبلاً ثبت شده است',409);
+    if(feature){
+      if(change.unit&&![...units,...(directory.units||[])].includes(change.unit))reject('واحد نامعتبر است');
+      directory.features=[...(directory.features||[]),{name,category:parent,unit:change.unit||'',variant:!!change.variant}];
+    }else directory.units=[...(directory.units||[]),name];
+    directory.version++;
+    return {directory,rows:products,changed:[]};
+  }
   if(kind==='brand'){
     if(previous&&!brands.some(b=>b.name===previous))reject('برند پیدا نشد',409);
     if(brands.some(b=>duplicate(b.name)))reject('این برند قبلاً ثبت شده است',409);
@@ -42,7 +85,8 @@ export function changeDirectory(stored,products,change){
     const move=value=>previous&&under(value,previous)?path+value.slice(previous.length):value;
     const next=categories.map(move);
     if(!previous)next.push(path);
-    if(next.some(p=>p.length>500||p.split(' / ').length>24))reject('مسیر دسته بیش از حد طولانی است');
+    if(next.some((p,i)=>p!==categories[i]&&(p.length>500||p.split(' / ').length>3)))reject('حداکثر سه سطح دسته‌بندی مجاز است');
+    directory.features=(directory.features||[]).map(f=>({...f,category:move(f.category)}));
     if(new Set(next.map(catalogText)).size!==next.length)reject('دستهٔ تکراری در این سطح',409);
     directory.categories=next;
     transform=row=>move(row.category)!==row.category?{category:move(row.category)}:null;

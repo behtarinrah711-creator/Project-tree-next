@@ -31,3 +31,26 @@ test('only final stages selectable, activities never shown',()=>{
   assert.equal(tree.children[0].final,false);
   assert.deepEqual(tree.children[0].children.map(x=>[x.id,x.final,x.children.length]),[['branch:a',true,0]]);
 });
+
+import {orderProduct,productKey} from '../src/domain/wbs/catalogProduct.js';
+import {template,grades,describe,validFields} from '../src/domain/wbs/catalogSteel.js';
+test('90 mm box groups by actual SKU, keeps separate grades, colors and historic lines',()=>{
+  const category='آهن‌آلات / پروفیل / قوطی مربع';
+  const products=grades.map(grade=>{
+    const values={'عرض':'۹۰','ارتفاع':'۹۰','رده وزنی':grade,'طول شاخه':'6'};
+    const attributes=template(category).filter(f=>values[f.name]).map(f=>({...f,value:values[f.name]}));
+    assert.ok(validFields(attributes));
+    return {name:'قوطی مربع',id:'box',category,unit:'شاخه',attributes,specification:describe(attributes),
+      conversions:[{unit:'متر',factor:6}]};
+  });
+  assert.equal(new Set(products.map(productKey)).size,3);
+  const lines=products.map((p,i)=>({...orderProduct(p),id:String(i),catalogId:p.id,quantity:12}));
+  const mixed=validatePurchaseItems([...lines,{...lines[0],id:'extra',quantity:24,unit:'متر',specification:'تحویل در انبار'}]);
+  assert.ok(mixed.ok);
+  assert.deepEqual(combinedLines(mixed.items).map(r=>r.quantity),[16,12,12]);
+  assert.equal(mixed.items[0].quantity,12);
+  assert.equal(combinedLines([...mixed.items].reverse()).at(0).quantity,16);
+  assert.equal(validatePurchaseItems([{...lines[0],unit:'کیلوگرم'}]).ok,false);
+  assert.notEqual(orderProduct(products[0],'سفید').sku,orderProduct(products[0],'مشکی').sku);
+  assert.equal(combinedLines([lines[0],{...lines[0],quantity:4,specification:'سایت دوم'}])[0].quantity,16);
+});

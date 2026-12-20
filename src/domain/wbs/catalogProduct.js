@@ -1,7 +1,10 @@
+import {describe,validFields} from './catalogSteel.js';
 import {catalogText} from './purchaseCatalog.js';
 
 export function productKey(item){
-  return JSON.stringify(['name','brand','unit','specification','factoryCode','category'].map(k=>catalogText(item[k])));
+  const values=['name','brand','unit','specification','factoryCode','category'].map(k=>catalogText(item[k]));
+  if(item.attributes?.length&&!(item.attributes.length===1&&item.attributes[0].name==='شرح قبلی'))values[3]=variantKey(item);
+  return JSON.stringify(values);
 }
 
 export function productCode(id){
@@ -33,17 +36,31 @@ export function validProduct(item){
   if(!item || !['name','unit','brand','category','specification','factoryCode','aliases'].every(k=>str(item[k])) ||
     !catalogText(item.name) || !catalogText(item.unit) || !image(item.photo) ||
     !Array.isArray(item.colors) || item.colors.length>50)return false;
+  if(item.attributes&&(!validFields(item.attributes)||describe(item.attributes)!==item.specification))return false;
+  if(item.tags&&(!Array.isArray(item.tags)||item.tags.length>50||item.tags.some(t=>!str(t)||!catalogText(t))||
+    new Set(item.tags.map(catalogText)).size!==item.tags.length||item.tags.join('، ')!==item.aliases))return false;
+  if(item.conversions&&(!Array.isArray(item.conversions)||item.conversions.length>20||
+    item.conversions.some(c=>!c||!str(c.unit)||!catalogText(c.unit)||!Number.isFinite(c.factor)||c.factor<=0)||
+    new Set([item.unit,...item.conversions.map(c=>c.unit)].map(catalogText)).size!==item.conversions.length+1))return false;
   const seen=new Set();
   for(const c of item.colors){
-    if(!c || !str(c.name) || !catalogText(c.name) || seen.has(catalogText(c.name)) || !image(c.photo))return false;
+    if(!c || (c.factoryCode!==undefined&&!str(c.factoryCode)) || !str(c.name) || !catalogText(c.name) || seen.has(catalogText(c.name)) || !image(c.photo))return false;
     seen.add(catalogText(c.name));
   }
   return true;
 }
 
+function variantKey(item){
+  return JSON.stringify((item.attributes||[]).filter(f=>f.variant)
+    .map(f=>[f.name,f.value,f.unit].map(catalogText)).sort());
+}
+
 export function orderProduct(item,color){
-  return {id:item.id,name:item.name,unit:item.unit,
-    specification:[item.specification,item.brand,item.factoryCode,color].filter(Boolean).join(' · ')};
+  const variant=item.colors?.find(c=>c.name===color);
+  const code=variant?.factoryCode||item.factoryCode;
+  const sku=JSON.stringify([item.id,variantKey(item),catalogText(color),catalogText(code)]);
+  return {id:item.id,name:item.name,unit:item.unit,sku,baseUnit:item.unit,conversions:item.conversions||[],
+    specification:[item.specification,item.brand,code,color].filter(Boolean).join(' · ')};
 }
 
 export function suggestColor(fileName,[r,g,b,a]){
