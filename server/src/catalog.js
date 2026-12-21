@@ -1,3 +1,4 @@
+import {visibleCatalog,recycle,checkDirectoryChange,blockedProduct} from '../../src/domain/wbs/catalogTrash.js';
 import {simpleDirectory,withSteel,organizeSteel} from '../../src/domain/wbs/steelItems.js';
 import {availableUnits,changeDirectory,directoryOf} from '../../src/domain/wbs/catalogDirectory.js';
 import {randomUUID} from 'node:crypto';
@@ -35,20 +36,24 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
   if(request.method==='GET'){
     const result=await pool.query(
       `SELECT payload->'summary' AS summary,payload->'directory' AS directory, CASE WHEN scope=$2 THEN payload->'product' END AS product
-       FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND NOT (payload ? 'archived') AND ($2::text IS NULL OR scope=$2)
+       FROM app_snapshots WHERE account_id=$1 AND scope LIKE 'goods.%' AND NOT (payload ? 'archived') AND ($2::text IS NULL OR scope=$2 OR scope='goods.directory')
        ORDER BY updated_at DESC`,[owner,id?'goods.'+id:null]);
-    if(id)return result.rows[0]?.product?send(200,result.rows[0].product):send(404,{error:'missing'});
+    const meta=result.rows.find(r=>r.directory)?.directory;
+    if(id){
+      const product=result.rows.find(r=>r.product)?.product;
+      return product&&(!meta||!blockedProduct(meta,product))?send(200,product):send(404,{error:'missing'});
+    }
     const products=result.rows.map(r=>r.summary).filter(Boolean);
     if(directoryOnly){
       const directory=simpleDirectory(directoryOf(result.rows.find(r=>r.directory)?.directory,products));
-      return send(200,{products:withSteel(directory,products),directory});
+      return send(200,visibleCatalog(directory,withSteel(directory,products),canRemove));
     }
-    return send(200,products);
+    return send(200,products.filter(p=>!meta||!blockedProduct(meta,p)));
   }
   if(request.method!=='POST'||!rights.add|| ((id||directoryOnly)&&!rights.manage))return send(403,{error:'access'});
   const input=await readJson(request);
   const archive=!!id&&!directoryOnly&&input?.archive===true;
-  if((archive||input?.remove||(input?.kind==='unit'&&input.previous))&&!canRemove)return send(403,{error:'access'});
+  if((archive||input?.kind==='restore'||input?.remove||(input?.kind==='unit'&&input.previous))&&!canRemove)return send(403,{error:'access'});
   if(!directoryOnly&&!archive&&!validProduct(input))return send(400,{error:'product'});
   const client=await pool.connect();
   try{
@@ -60,24 +65,25 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
     const rows=withSteel(stored,saved);
     if(directoryOnly||archive){
       let directory,changed=[];
-      if(archive){
-        const target=rows.find(p=>p.id===id);
-        if(!target||(!isOwner&&!target.starter&&target.origin!==projectId)){
-          await client.query('ROLLBACK');return send(403,{error:'access'});
+      if(archive||input?.kind==='restore'||(input?.kind==='category'&&input.remove)){
+        const action=archive?{kind:'product',id,itemVersion:input.version,version:input.directoryVersion}:input;
+        directory=recycle(stored,rows,action,row=>isOwner||row.starter||row.origin===projectId);
+        if(archive&&!rows.find(row=>row.id===id).starter){
+          // Invalidate edits opened before the item was moved to the bin.
+          await client.query(
+            `UPDATE app_snapshots SET payload=jsonb_set(jsonb_set(payload,'{summary,version}',to_jsonb($3::int)),
+              '{product,version}',to_jsonb($3::int)),revision=revision+1,updated_at=now()
+              WHERE account_id=$1 AND scope=$2`,[owner,'goods.'+id,input.version+1]);
         }
-        if(target.version!==input.version||input.directoryVersion!==stored.version){
-          await client.query('ROLLBACK');return send(409,{error:'changed'});
-        }
-        await client.query("UPDATE app_snapshots SET payload=payload || '{\"archived\":true}'::jsonb,revision=revision+1,updated_at=now() WHERE account_id=$1 AND scope=$2",[owner,'goods.'+id]);
-        directory={...stored,version:stored.version+1};
-        if(target.id.startsWith('steel-'))directory.hiddenSteel=[...(stored.hiddenSteel||[]),id];
-        if(target.legacyId)directory.retired=[...(stored.retired||[]),[target.origin,target.legacyId]];
       }else if(input?.remove===true&&input.kind==='legacy'){
         if(input.version!==stored.version||typeof input.previous!=='string'||!input.previous||input.previous.length>500){
           await client.query('ROLLBACK');return send(409,{error:'فهرست تغییر کرده است'});
         }
         directory={...stored,version:stored.version+1,retired:[...(stored.retired||[]),[projectId,input.previous]]};
-      }else ({directory,changed}=changeDirectory(stored,rows,input));
+      }else{
+        checkDirectoryChange(stored,input);
+        ({directory,changed}=changeDirectory(stored,rows,input));
+      }
       if(!isOwner&&changed.some(row=>row.origin!==projectId)){
         await client.query('ROLLBACK');return send(403,{error:'access'});
       }
@@ -96,12 +102,15 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
          ON CONFLICT(account_id,scope) DO UPDATE SET revision=app_snapshots.revision+1,
          payload=EXCLUDED.payload,updated_at=now()`,[owner,JSON.stringify({directory})]);
       await client.query('COMMIT');
-      return send(200,{directory});
+      return send(200,{directory:visibleCatalog(directory,[],canRemove).directory});
     }
     if(input.directoryVersion!==undefined&&input.directoryVersion!==(stored?.version||0)){
       await client.query('ROLLBACK');return send(409,{error:'directory_changed'});
     }
     const old=id&&rows.find(r=>r.id===id);
+    if((old&&blockedProduct(stored,old))||blockedProduct(stored,input)){
+      await client.query('ROLLBACK');return send(409,{error:'archived'});
+    }
     if(id&&(!old||(!isOwner&&!old.starter&&old.origin!==projectId))){
       await client.query('ROLLBACK');return send(403,{error:'access'});
     }
@@ -135,6 +144,10 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
       [owner,'goods.'+key,JSON.stringify({summary,product})]);
     await client.query('COMMIT');
     return send(200,summary);
-  }catch(error){await client.query('ROLLBACK');throw error;}
+  }catch(error){
+    await client.query('ROLLBACK');
+    if([400,403,409].includes(error.statusCode))return send(error.statusCode,{error:error.message});
+    throw error;
+  }
   finally{client.release();}
 }

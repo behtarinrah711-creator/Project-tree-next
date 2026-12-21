@@ -490,3 +490,8 @@
 .goods-tree-item img{border-radius:6px;object-fit:cover}
 .goods-nested .goods-tree-item{border-inline-start:2px solid #d8e6eb;padding-inline-start:12px}
 .goods-unit-row{justify-content:space-between}
+.goods-confirm{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border:1px solid #e6c6bf;border-radius:12px;background:#fffafa}
+.goods-confirm p{grid-column:1/-1;margin:0;line-height:1.9;overflow-wrap:anywhere}
+.goods-bin-row{flex-wrap:wrap}
+.goods-bin-row span{flex:1;min-width:120px}
+.goods-bin-row small:not(:empty){width:100%}
