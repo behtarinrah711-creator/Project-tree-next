@@ -1,10 +1,11 @@
+import {routeFinance} from './contractRouting.js';
 import {closureBlocker} from '../../src/domain/contractLifecycle.js';
 import {approveRequest,policyOf,needsQuoteReview} from '../../src/domain/wbs/purchasePolicy.js';
 import {approvePurchaseQuote} from '../../src/domain/wbs/purchaseOrder.js';
 import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
-import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
+import {requiresFinanceReview,canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import {completionSettlement,completionMatches,paymentLimit,retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
 import {saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
@@ -98,6 +99,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         await client.query('COMMIT');committed=true;sendJson(response,200,{entity});
         return true;
       }
+      routeFinance(row.payload);
       const stored=(row.payload[collection]||[]).find(c=>String(c.id)===contractId && (addendum || !c.trashed));
       const contract=statement?restoreRejectedStatement(stored):stored;
       const paidStatementAction=['request_statement_correction','approve_statement_correction','reject_statement_correction','void_statement_payment'].includes(body.action);
@@ -305,6 +307,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=transitionContractHandoff(source,body.action,actor,{files,reason:body.reason,allowFinanceReviewerReturn:body.action==='revoke_finance',projectName:row.payload.name||row.payload.title||'',activityName:activity?.name||activity?.title||''});
       }
       if(!transition.ok){sendJson(response,400,{message:transition.message});return true;}
+      if(statement && saveDraft && !requiresFinanceReview(row.payload,transition.contract) && transition.contract.netAmount>0 && !transition.contract.paymentDestination){
+        sendJson(response,400,{message:'برای پرداخت، حساب مقصد را انتخاب کنید'});return true;
+      }
       if(contract?.accountingStatus==='accepted' && transition.contract.accountingStatus!=='accepted'){
         const dependent=statement
           ? contract.statementType!=='advance' && hasDependentStatement(row.payload,contract)
@@ -331,8 +336,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(addendum || statement || reviewAction) transition.contract.handoffVersion=Number(contract?.handoffVersion||0)+1;
       row.payload[collection]=contract ? row.payload[collection].map(c=>String(c.id)===contractId?transition.contract:c)
         : [...(row.payload[collection]||[]),transition.contract];
+      routeFinance(row.payload);
       await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(row.payload)]);
-      await client.query('COMMIT');committed=true;sendJson(response,200,{contract:transition.contract});
+      await client.query('COMMIT');committed=true;sendJson(response,200,{contract:row.payload[collection].find(c=>String(c.id)===contractId)});
     }finally{if(!committed)await client.query('ROLLBACK');client.release();}
     return true;
   };

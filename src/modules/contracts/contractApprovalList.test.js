@@ -13,7 +13,7 @@ test('contract list includes pending reviews and searches beyond the first page'
  setAttribute(key,value){this[key]=value;},addEventListener(type,fn){this.listeners[type]=fn;},innerHTML:''});
  const body=make('body');globalThis.document={createElement:make,getElementById:id=>id==='contractsPageBody'?body:null};
  const original=[projectRepository.getActiveProject,contractApi.listPage,contactApi.lookup,activityApi.lookup];
- const p={id:'p',contacts:[{id:'reviewer',phone:'0912',firstName:'مدیر'}],projectMembers:[]};
+ const p={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},contacts:[{id:'reviewer',phone:'0912',firstName:'مدیر'}],projectMembers:[]};
  const records=Array.from({length:205},(_,i)=>({id:String(i),status:'final',title:'قرارداد '+i,contractNo:'CTR-'+i}));
  records[0]={...records[0],approvalStatus:'pending',approvalContactId:'reviewer'};
  records[1]={...records[1],approvalStatus:'pending',approvalContactId:'other'};

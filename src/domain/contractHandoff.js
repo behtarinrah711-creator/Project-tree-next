@@ -159,3 +159,8 @@ export function preserveContractHandoff(project,previous){
   for(const current of old.values())if((current.signedAt || isContractInFinance(current)) && !project.contracts.some(c=>String(c.id)===String(current.id)))project.contracts.push(JSON.parse(JSON.stringify(current)));
   return project;
 }
+
+export function requiresFinanceReview(project,record){
+  const key=record.statementType||record.parentContractId?'documents':'contracts';
+  return project?.settings?.contractFinanceReview?.[key]===true;
+}

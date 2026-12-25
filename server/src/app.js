@@ -1,3 +1,4 @@
+import {routeFinance,createFinanceReviewHandler} from './contractRouting.js';
 import {canChangeCatalog} from '../../src/domain/wbs/purchaseCatalog.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from '../../src/domain/wbs/purchaseHold.js';
 import {flattenProjectTasks,validTaskLinks,contractLinks,canEditTaskLinks,taskEstimateChanged} from '../../src/domain/wbs/taskLinks.js';
@@ -929,7 +930,7 @@ async function readWorkspace(pool, accountId){
         const canRead=key=>access.role==='owner' || (modules
           ? ['view','create','edit','full'].includes(modules[key])
           : row.permissions?.view===true || row.permissions?.edit===true);
-        const normalized=flattenProjectTasks(row.payload);
+        const normalized=flattenProjectTasks(routeFinance(row.payload));
         const visibleWorks=normalized.standaloneWorks?.filter(item=>canRead(item.type==='خرید'?'execution:shopping':'execution:today'));
         let project=canRead('execution:today') || visibleWorks?.length
           ? {...normalized,...(visibleWorks?{standaloneWorks:visibleWorks}:{})}
@@ -1071,7 +1072,11 @@ async function saveWorkspace(pool, accountId, snapshot){
           error.statusCode = 403;
           throw error;
         }
-        const currentPayload=flattenProjectTasks(existing.rows[0]?.payload||{});
+        const currentPayload=flattenProjectTasks(routeFinance(existing.rows[0]?.payload||{}));
+        // The dedicated owner endpoint is authoritative even for stale snapshots.
+        const review=currentPayload.settings?.contractFinanceReview;
+        if(review)project.settings={...project.settings,contractFinanceReview:review};
+        else if(project.settings)delete project.settings.contractFinanceReview;
         const permissions=membership.rows[0].permissions||{};
         const modulesForLinks=modulePermissions(permissions);
         const linkAccess=canEditTaskLinks(modulesForLinks,permissions.edit);
@@ -1271,6 +1276,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(ownerResponsibilities)savedProject=withProjectResponsibilities(savedProject,ownerResponsibilities);
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         if(catalog)savedProject={...savedProject,settings:{...savedProject.settings,purchaseCatalog:catalog}};
+        if(review)savedProject={...savedProject,settings:{...savedProject.settings,contractFinanceReview:review}};
         if(purchaseRules)savedProject={...savedProject,settings:{...savedProject.settings,purchaseRules}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
@@ -1321,6 +1327,7 @@ async function saveWorkspace(pool, accountId, snapshot){
 }
 
 export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms=async()=>{}, sendInvitationEmail=async()=>({skipped:true}), invitationBaseUrl='https://saosa.ir', fileStorage=null, logger = console}){
+  const handleReviewSettings=createFinanceReviewHandler({pool,sessionSecret});
   const handleHandoff=createContractHandoffHandler({pool,sessionSecret,storage:fileStorage});
   const handleFiles=createFileUploadHandler({pool,sessionSecret,storage:fileStorage});
   const handleProjectAssistant=createProjectAssistantHandler({pool,sessionSecret});
@@ -1328,6 +1335,7 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
   return async function app(request, response){
     try{
       const url = route(request);
+      if(await handleReviewSettings(request,response,url))return;
       if(await handleHandoff(request,response,url))return;
       if(await handleFiles(request,response,url))return;
       if(await handleProjectAssistant(request,response,url))return;

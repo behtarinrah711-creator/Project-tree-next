@@ -79,7 +79,7 @@ test('only contract writers can register documents and linked records remain vis
     appendChild(node){this.children.push(node);},replaceChildren(...nodes){this.children=nodes;},setAttribute(){},addEventListener(type,handler){this[type]=handler;}});
   globalThis.window={location:{hash:''}};
   globalThis.document={createElement:make};
-  const project={id:'p',tasks:[]};
+  const project={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},tasks:[]};
   window.KarhaAppData={getProjects:()=>[project]};
   const contract={id:'c',contractNo:'CTR-1',status:'final',isDraft:false,approvalStatus:'approved',contractApproverContactIds:[],signedAt:1,signedFiles:[{id:'signed'}],sentToAccountingAt:2,accountingStatus:'accepted',accountingPackage:{contract:{id:'c'},signedFiles:[{id:'signed'}]}};
   const addendaRow=card=>card.children.find(node=>node.className==='contract-addenda-row');
@@ -129,7 +129,7 @@ test('active contract sheets contain only stage actions and history opens separa
   const previous=[globalThis.window,globalThis.document];
   const make=tag=>({tag,className:'',children:[],dataset:{},append(...nodes){this.children.push(...nodes);},appendChild(node){this.children.push(node);},setAttribute(){},addEventListener(type,handler){this[type]=handler;}});
   globalThis.document={createElement:make};globalThis.window={location:{hash:''}};
-  const project={id:'p',tasks:[]};
+  const project={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},tasks:[]};
   const base={id:'c',contractNo:'CTR-1',status:'final',approvalStatus:'approved'};
   const file={id:'f',name:'signed.jpg',mime:'image/jpeg'};
   const nodes=root=>[root,...root.children.flatMap(nodes)];

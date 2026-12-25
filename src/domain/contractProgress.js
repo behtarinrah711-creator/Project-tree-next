@@ -1,4 +1,4 @@
-import {canReuseReturnedSignature,isContractSigned,isContractInFinance,requiresSignedContractUpload} from './contractHandoff.js';
+import {requiresFinanceReview,canReuseReturnedSignature,isContractSigned,isContractInFinance,requiresSignedContractUpload} from './contractHandoff.js';
 import { contractApprovalState, contractApproverIds, hasAdvanceSubmission } from './contractApproval.js';
 
 function linkedTask(project,contract){
@@ -29,7 +29,7 @@ export function contractProgressSteps(contract,project){
     steps.push({id:'finance',label:'ارسال به مالی',done:sent},
       {id:'finance-approved',label:'تأیید مالی',done:approved,rejected:contract.accountingStatus==='rejected'},
       {id:'paid',label:'پرداخت',done:approved && Number(contract.paidAmount||0)>=Number(contract.netAmount)});
-    return steps;
+    return requiresFinanceReview(project,contract)?steps:steps.filter(step=>!['finance','finance-approved'].includes(step.id));
   }
 
   const task=contract.workTaskId?linkedTask(project,contract):null;
@@ -48,5 +48,5 @@ export function contractProgressSteps(contract,project){
   steps.push({id:'finance-approved',label:rejected?'توسط مالی رد شد':'تأیید بخش مالی',rejected,done:isContractInFinance(contract) && contract.accountingStatus==='accepted'});
   if(contract.statementType)steps.push({id:'paid',label:'پرداخت',done:contract.accountingStatus==='accepted' &&
     Number(contract.paidAmount||0)>=Number(contract.netAmount??contract.approvedAmount??contract.stageAmount??0)});
-  return steps;
+  return requiresFinanceReview(project,contract)?steps:steps.filter(step=>!['finance','finance-approved'].includes(step.id));
 }
