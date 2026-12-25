@@ -36,7 +36,9 @@ test('financial rows list contracts once and legacy statement routes open contra
     createElement: tag => new FakeNode(tag),
   };
   const navigations = [];
+  const project={id:'project-1',settings:{}};
   globalThis.window = {
+    KarhaAppData:{getProjects:()=>[project]},
     KarhaApp: { router: { navigate: (...args) => navigations.push(args) } },
   };
 
@@ -59,6 +61,19 @@ test('financial rows list contracts once and legacy statement routes open contra
   accountingSectionModules.find(section=>section.id==='accounting-statements').mount({ projectId:'project-1' });
   assert.deepEqual(navigations.slice(6), [['project-1', 'accounting-contracts']]);
 
+  project.settings.contractFinanceReview={documents:true};
+  accounting.mount({projectId:project.id});
+  const review=body.children[0].children[0];
+  assert.match(review.innerHTML,/در انتظار تأیید مالی/);
+  review.listeners.click();
+  assert.deepEqual(navigations.at(-1),[project.id,'accounting-contracts',{settingsSection:'review'}]);
+  const modules={'accounting-contracts':'none','pending-payments':'full','account-ledger':'full'};
+  window.KarhaSaosaWorkspaceAccess={[project.id]:{role:'member',permissions:{modules}}};
+  accounting.mount({projectId:project.id});
+  assert.ok(!body.children[0].children.some(r=>/در انتظار تأیید مالی|در انتظار پرداخت|پرداخت‌های قرارداد/.test(r.innerHTML)));
+  modules['accounting-contracts']='view';
+  accounting.mount({projectId:project.id});
+  assert.ok(body.children[0].children.some(r=>r.innerHTML.includes('در انتظار پرداخت')));
   delete globalThis.document;
   delete globalThis.window;
 });

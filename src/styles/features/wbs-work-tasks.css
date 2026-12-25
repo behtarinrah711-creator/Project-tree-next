@@ -495,3 +495,13 @@
 .goods-bin-row{flex-wrap:wrap}
 .goods-bin-row span{flex:1;min-width:120px}
 .goods-bin-row small:not(:empty){width:100%}
+
+#accountingPageBody .fb-list{display:grid;gap:12px;padding:0 12px 24px;direction:rtl}
+#accountingPageBody .fb-card,#accountingPageBody .fb-total{display:grid;gap:9px;padding:14px;background:white;border:1px solid #dfe4ea;border-radius:12px;color:#17283d;overflow-wrap:anywhere;min-width:0}
+#accountingPageBody .fb-total{background:#eaf3ff;margin:12px;color:#0c396c}
+#accountingPageBody .fb-line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.92em}
+#accountingPageBody .fb-line b{font-variant-numeric:tabular-nums}
+#accountingPageBody .fb-status{justify-self:start;color:#17538d;background:#edf5ff;border-radius:16px;padding:4px 10px;font-size:.85em}
+#accountingPageBody .fb-card>small{color:#546477}
+#accountingPageBody .fb-card>button{background:#145ba8;color:white;border:0;border-radius:9px;min-height:44px;font:inherit}
+#accountingPageBody .fb-card>details>summary{padding-block:10px;border-top:1px solid #edf0f3;color:#145ba8;cursor:pointer}

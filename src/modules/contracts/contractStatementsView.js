@@ -45,7 +45,7 @@ const button=(text,action,classes='contract-review-action')=>{
 };
 const currentProject=project=>projectRepository.find(project.id)||project;
 export const statementTypes=[['interim','موقت'],['final','قطعی'],['retention-release','آزاد کردن حسن انجام کار'],['advance','پیش‌پرداخت'],['on-account','درخواست پرداخت علی‌الحساب']];
-const statementTitle=record=>record.completion?'اتمام کار و آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'صورت‌وضعیت آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
+export const statementTitle=record=>record.completion?'اتمام کار و آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='advance'?('درخواست پرداخت '+(isOnAccountPayment(record)?'علی‌الحساب':'پیش‌پرداخت')+' شمارهٔ ')+format.format(record.sequence||1):record.statementType==='retention-release'?'صورت‌وضعیت آزادسازی حسن انجام کار شماره '+format.format(record.sequence||1):record.statementType==='final'?'صورت‌وضعیت قطعی':'صورت‌وضعیت موقت شماره '+format.format(record.sequence||1);
 
 function table(rows){
   const node=element('table','contract-financial-table');
@@ -941,7 +941,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     return documentNode;
   }
 
-function openStatementStep(project,contract,record,onChanged,{finance=false,approval,step,openSheet=openWbsSheet}={}){
+export function openStatementStep(project,contract,record,onChanged,{finance=false,approval,step,openSheet=openWbsSheet}={}){
   record=restoreRejectedStatement(record);
   const writable=!finance && !approval && canWriteProjectModule(project.id,'contracts');
   const advance=record.statementType==='advance';

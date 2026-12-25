@@ -1,5 +1,21 @@
+import {projectRepository} from '../../data/projectRepository.js';
+import {projectPermissionState} from '../roleManagement/permissionState.js';
+
+const screens={'accounting-contracts':'contracts','pending-payments':'payments','account-ledger':'ledger'};
+function visible(id,section){
+  const access=window.KarhaSaosaWorkspaceAccess?.[id];
+  const permissions=access?.permissions||{};
+  const modules=permissions.modules||permissions;
+  const finance=Object.hasOwn(modules,'accounting-contracts')?'accounting-contracts':'accounting';
+  const canRead=key=>projectPermissionState(id,[key]).visible;
+  return canRead(finance) && (section==='accounting-contracts'||canRead(section));
+}
+function reviewEnabled(id){
+  const flags=projectRepository.find(id)?.settings?.contractFinanceReview;
+  return flags?.contracts===true||flags?.documents===true;
+}
 const ACCOUNTING_SECTIONS = Object.freeze([
-  Object.freeze({id:'accounting-contracts',title:'قراردادها',meta:'قراردادهای امضاشده و ارسال‌شده به واحد مالی'}),
+  Object.freeze({id:'accounting-contracts',title:'قراردادها',meta:'خلاصه مالی قراردادهای فعال، با سند و بدون سند'}),
   Object.freeze({
     id: 'accounting-statements',
     title: 'صورت وضعیت‌ها',
@@ -8,12 +24,12 @@ const ACCOUNTING_SECTIONS = Object.freeze([
   Object.freeze({
     id: 'pending-payments',
     title: 'در انتظار پرداخت',
-    meta: 'پرداخت‌های تأییدشده و سررسیدهای پیش رو',
+    meta: 'اسناد تأییدشده با مانده قابل پرداخت',
   }),
   Object.freeze({
     id: 'account-ledger',
     title: 'گردش حساب',
-    meta: 'مشاهده تمام دریافت‌ها و پرداخت‌های پروژه',
+    meta: 'واریزی‌های ثبت‌شده بابت قراردادها',
   }),
   Object.freeze({
     id: 'party-ledgers',
@@ -46,7 +62,10 @@ function renderAccountingRoot(projectId){
   const list = document.createElement('div');
   list.className = 'workspace-option-list';
 
-  ACCOUNTING_SECTIONS.filter(section=>section.id!=='accounting-statements').forEach(section => {
+  const sections=ACCOUNTING_SECTIONS.filter(section=>section.id!=='accounting-statements');
+  if(reviewEnabled(projectId))sections.unshift({id:'accounting-contracts',title:'در انتظار تأیید مالی',meta:'قراردادها و اسناد منتظر تصمیم مالی',review:true});
+  sections.forEach(section => {
+    if(screens[section.id]&&!visible(projectId,section.id))return;
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'workspace-option';
@@ -58,7 +77,8 @@ function renderAccountingRoot(projectId){
       <span class="workspace-option-arrow"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span>
     `;
     row.addEventListener('click', () => {
-      window.KarhaApp?.router?.navigate(projectId, section.id);
+      if(section.review)window.KarhaApp?.router?.navigate(projectId,section.id,{settingsSection:'review'});
+      else window.KarhaApp?.router?.navigate(projectId,section.id);
     });
     list.appendChild(row);
   });
@@ -88,7 +108,15 @@ export const accountingSectionModules = ACCOUNTING_SECTIONS.map(section => ({
     activeSection=section.id;
     renderEmptyAccountingSection();
     if(section.id==='accounting-statements')window.KarhaApp?.router?.navigate(projectId,'accounting-contracts');
-    if(section.id==='accounting-contracts'){const body=accountingBody();import('./accountingContracts.js').then(({renderAccountingContracts})=>{if(activeSection==='accounting-contracts' && body?.isConnected)renderAccountingContracts(body,projectId);});}
+    if(screens[section.id] && visible(projectId,section.id)){
+      const body=accountingBody();
+      const review=section.id==='accounting-contracts' && new URLSearchParams(window.location?.hash.split('?')[1]).get('section')==='review';
+      const mode=review && reviewEnabled(projectId)?'reviews':screens[section.id];
+      const token=activeSection={projectId,mode};
+      if(body?.isConnected)import('./financeBoard.js').then(({renderFinanceBoard})=>{
+        if(activeSection===token && body?.isConnected && visible(projectId,section.id))renderFinanceBoard(body,projectId,mode);
+      });
+    }
     return { projectId: projectId || null, moduleId: section.id };
   },
 }));
