@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-globalThis.window={location:{hash:'',search:''}};
+globalThis.window={KarhaSaosaWorkspaceAccess:{p:{role:'owner'}},location:{hash:'',search:''}};
 const {renderAccountingContracts}=await import('./accountingContracts.js');
 const {contractCreatedParts,renderContractCard}=await import('../contracts/contractsModule.js');
 const {projectRepository}=await import('../../data/projectRepository.js');
