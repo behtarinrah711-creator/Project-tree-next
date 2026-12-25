@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {financeBoard} from '../src/domain/contractFinanceBoard.js';
+
+const contract={id:'c',amount:100,accountingPackage:{contract:{}},sentToAccountingAt:1,accountingStatus:'accepted'};
+const invoice={id:'s',contractId:'c',statementType:'interim',accountingStatus:'accepted',stageAmount:40,netAmount:40};
+const build=(records=[],parent=contract)=>financeBoard({contracts:[parent],contractStatusReports:records});
+
+test('active contract without a document has no payable',()=>{
+  const b=build();
+  assert.equal(b.contracts[0].status,'بدون سند');
+  assert.equal(b.contracts[0].totals.total,100);
+  assert.equal(b.total,0);
+  assert.equal(b.payments.length,0);
+});
+test('partial payments stay separate, paid and void payments are handled once',()=>{
+  const b=build([{...invoice,payments:[{amount:10,at:1},{amount:5,trashed:true}],paidAmount:10},
+    {...invoice,id:'s2',netAmount:15,stageAmount:15},{...invoice,id:'s3',paidAmount:40},
+    {...invoice,id:'s4',trashed:true},{...invoice,id:'s5',accountingStatus:'rejected'}]);
+  assert.deepEqual(b.payments.map(p=>p.amount),[30,15]);
+  assert.equal(b.total,45);
+  assert.deepEqual(b.ledger.map(p=>p.amount),[10,40]);
+  assert.equal(b.contracts[0].totals.paid,50);
+});
+test('only enabled reviews show and pending corrections cannot be paid',()=>{
+  const pending={...invoice,accountingStatus:'sent'};
+  const data={contracts:[contract],contractStatusReports:[pending,{...invoice,id:'other',pendingStatementCorrection:{}}]};
+  assert.equal(financeBoard(data).reviews.length,0);
+  data.settings={contractFinanceReview:{documents:true}};
+  assert.equal(financeBoard(data).reviews.length,1);
+  assert.equal(financeBoard(data).payments.length,0);
+});
+test('closed scope cap is counted once across documents and history survives archive',()=>{
+  const records=[{...invoice,stageAmount:100,paidAmount:30,netAmount:100},{...invoice,id:'s2',statementType:'advance'}];
+  assert.equal(build(records).total,70);
+  const closed=build(records,{...contract,closedAt:1});
+  assert.equal(closed.contracts.length,0);
+  assert.equal(closed.ledger.length,1);
+});
