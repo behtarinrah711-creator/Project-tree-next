@@ -1,4 +1,4 @@
-import {canWriteProjectModule} from '../roleManagement/permissionState.js';
+import {canWriteContractFinance} from './contractFinanceAccess.js';
 import {openConfirm} from '../../ui/confirm.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
 import {canReturnFromFinance} from '../../domain/contractHandoff.js';
@@ -7,9 +7,8 @@ import {saveContractHandoff} from './contractHandoffApi.js';
 export function renderContractFinanceReview(project,contract,{onChanged=()=>{}}={}){
   const label=contract.parentContractId?'الحاقیه':'قرارداد';
   const root=document.createElement('div');root.className='contract-workflow-row contract-finance-actions';root.onclick=e=>e.stopPropagation();
-  const access=window.KarhaSaosaWorkspaceAccess?.[project.id],permissions=access?.permissions||{};
-  const module=Object.hasOwn(permissions.modules||permissions,'accounting-contracts')?'accounting-contracts':'accounting';
-  if(!canWriteProjectModule(project.id,module))return root;
+  const allowed=()=>canWriteContractFinance(project,contract.parentContractId||contract.id);
+  if(!allowed())return root;
   const feedback=document.createElement('p');
   feedback.className='contract-rejection-reason';
   feedback.setAttribute('role','alert');
@@ -21,8 +20,8 @@ export function renderContractFinanceReview(project,contract,{onChanged=()=>{}}=
   let busy=false;
   const run=async(action,options={})=>{
     if(busy)return false;
-    if(!canWriteProjectModule(project.id,module)){
-      showError('برای ثبت تصمیم مالی به دسترسی ویرایش نیاز دارید.');
+    if(!allowed()){
+      showError('مجوز ثبت تصمیم مالی این قرارداد را ندارید.');
       return false;
     }
     busy=true;

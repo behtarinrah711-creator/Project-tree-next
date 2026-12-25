@@ -152,12 +152,12 @@ test('saved addenda use the contract card layout and their own status, number an
 test('finance approval shows a failed save on the card and rerenders an accepted addendum after a successful save',async t=>{
   const original={window:globalThis.window,document:globalThis.document};
   t.after(()=>Object.assign(globalThis,original));
-  const parent={id:'c',contractNo:'CTR-1',amount:1000};
+  const parent={id:'c',contractNo:'CTR-1',amount:1000,financeContactIds:['reviewer']};
   const addendum={id:'addendum-00000000-0000-4000-8000-000000000001',parentContractId:'c',contractNo:'CTR-1-A01',
     createdAt:1,updatedAt:10,handoffVersion:2,status:'final',approvalStatus:'approved',amount:100,accountingStatus:'sent',
     sentToAccountingAt:9,accountingPackage:{contract:{amount:100,parentDocument:parent},signedFiles:[]}};
   const accepted={...addendum,accountingStatus:'accepted',updatedAt:11,handoffVersion:3};
-  const projects=[{id:'p',contracts:[parent],contractAddenda:[addendum]}];
+  const projects=[{id:'p',contacts:[{id:'reviewer',phone:'0912'}],contracts:[parent],contractAddenda:[addendum]}];
   const permissions={p:{role:'member',permissions:{modules:{'accounting-contracts':'full'}}}};
   globalThis.window={
     location:{hash:'',search:''},
@@ -194,6 +194,9 @@ test('finance approval shows a failed save on the card and rerenders an accepted
   const card=()=>renderAddendumCard(projects[0],projects[0].contractAddenda[0],()=>renderAccountingContracts(body,'p'),true);
   let detail=card();
   const actions=()=>detail.children.find(node=>node.className.includes('contract-finance-actions'));
+  parent.financeContactIds=['another-person'];
+  assert.equal(card().children.find(node=>node.className.includes('contract-finance-actions')).children.length,0);
+  parent.financeContactIds=['reviewer'];
   const approve=actions().children[0];
   assert.equal(approve.textContent,'تأیید الحاقیه');
   const confirmApproval=async()=>{
