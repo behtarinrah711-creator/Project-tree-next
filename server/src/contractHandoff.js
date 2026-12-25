@@ -8,7 +8,7 @@ import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractR
 import {requiresFinanceReview,canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
 import {completionSettlement,completionMatches,paymentLimit,retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
-import {saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
+import {editStatementPayment,saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 import {saveAddendumDraft} from './contractAddendum.js';
@@ -104,7 +104,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       const stored=(row.payload[collection]||[]).find(c=>String(c.id)===contractId && (addendum || !c.trashed));
       const contract=statement?restoreRejectedStatement(stored):stored;
       const paidStatementAction=['request_statement_correction','approve_statement_correction','reject_statement_correction','void_statement_payment'].includes(body.action);
-      const financeAction=paidStatementAction || ['approve_finance','reject_finance','revoke_finance','record_payment'].includes(body.action);
+      const editingPayment=body.action==='edit_payment';
+      const paymentAction=editingPayment||body.action==='record_payment';
+      const financeAction=editingPayment||paidStatementAction || ['approve_finance','reject_finance','revoke_finance','record_payment'].includes(body.action);
       const reviewAction=statement?['approve_statement','reject_statement'].includes(body.action):addendum ? ['approve_addendum','reject_addendum','revoke_addendum'].includes(body.action) : ['approve_contract','reject_contract'].includes(body.action);
       const permissions=row.permissions||{};
       const financeModule=Object.hasOwn(permissions.modules||permissions,'accounting-contracts')?'accounting-contracts':'accounting';
@@ -118,8 +120,8 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }
       const saveDraft=(addendum && body.action==='save_addendum') || (statement && body.action==='save_statement');
       const statementParent=statement && (row.payload.contracts||[]).find(record=>!record.trashed && String(record.id)===String(contract?.contractId ?? body.contractId));
-      if(statement && (!statementParent || (contract && !contract.statementType) || (!paidStatementAction && !['save_statement','submit_advance','withdraw_advance','withdraw_statement','delete_statement','approve_statement','reject_statement','save_signed','send_finance','approve_finance','reject_finance','revoke_finance','withdraw_finance','record_payment','reopen_signed_contract'].includes(body.action)))){sendJson(response,400,{message:'قرارداد یا عملیات صورت‌وضعیت نامعتبر است'});return true;}
-      if(!statement && (paidStatementAction || body.action==='record_payment')){sendJson(response,400,{message:'عملیات نامعتبر است'});return true;}
+      if(statement && (!statementParent || (contract && !contract.statementType) || (!paymentAction && !paidStatementAction && !['save_statement','submit_advance','withdraw_advance','withdraw_statement','delete_statement','approve_statement','reject_statement','save_signed','send_finance','approve_finance','reject_finance','revoke_finance','withdraw_finance','record_payment','reopen_signed_contract'].includes(body.action)))){sendJson(response,400,{message:'قرارداد یا عملیات صورت‌وضعیت نامعتبر است'});return true;}
+      if(!statement && (paidStatementAction || paymentAction)){sendJson(response,400,{message:'عملیات نامعتبر است'});return true;}
       if(contract?.trashed || (!contract && !saveDraft)){sendJson(response,404,{message:'قرارداد پیدا نشد'});return true;}
       if(financeAction){
         const mainId=statement?statementParent.id:addendum?contract.parentContractId:contract.id;
@@ -134,7 +136,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }
       const parent=statement?statementParent:addendum?parentContractOf(row.payload,contract||body):contract;
       const reopen=kind==='contracts' && body.action==='reopen_contract';
-      if(parent?.closedAt && !reopen){
+      if(parent?.closedAt && !reopen && !(editingPayment && body.amount===undefined)){
         sendJson(response,409,{message:'ابتدا قرارداد را از بایگانی خارج کنید'});return true;
       }
       if(statement && ['send_finance','approve_finance'].includes(body.action) &&
@@ -211,17 +213,17 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=transitionContractApproval(contract,'withdraw_submission',actor,{reason:body.reason,allowStatementWithdrawal:true});
       }
       else if(paidStatementAction)transition=changePaidStatement(row.payload,statementParent,contract,body,actor,Date.now());
-      else if(statement && body.action==='record_payment'){
-        if(contract.pendingStatementCorrection){sendJson(response,409,{message:'ابتدا درخواست اصلاح را تعیین تکلیف کنید'});return true;}
+      else if(statement && paymentAction){
+        if(contract.pendingStatementCorrection && (!editingPayment || body.amount!==undefined)){sendJson(response,409,{message:'ابتدا درخواست اصلاح را تعیین تکلیف کنید'});return true;}
         if(statementParent.accountingStatus!=='accepted' && statementParent.approvalHistory?.some(event=>event.action==='edit_contract')){
           sendJson(response,409,{message:'قرارداد ویرایش شده است؛ ابتدا تأیید مالی قرارداد را تکمیل کنید'});return true;
         }
-        if(body.amount>paymentLimit(row.payload,statementParent,contract)){
+        if(!editingPayment && body.amount>paymentLimit(row.payload,statementParent,contract)){
           sendJson(response,409,{message:'مبلغ بیشتر از مانده واقعی قابل پرداخت است'});return true;
         }
         const receipts=[];
         if(body.receipts!==undefined){
-          if(contract.statementType!=='advance' || !Array.isArray(body.receipts) || body.receipts.length>10){
+          if(!Array.isArray(body.receipts) || body.receipts.length>1){
             sendJson(response,400,{message:'فیش‌های پرداخت نامعتبرند'});return true;
           }
           for(const id of new Set(body.receipts)){
@@ -231,13 +233,15 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
             let file;
             try{file=await storage.metadata(projectId+'/advance-receipts/'+contractId+'/'+id);}
             catch(error){if(error.code!=='ENOENT')throw error;}
-            if(!file || String(file.uploadedBy)!==String(accountId)){
+            if(!file || file.id!==id || file.category!=='advance-receipts' || file.projectId!==projectId || file.recordId!==contractId || String(file.uploadedBy)!==String(accountId)){
               sendJson(response,400,{message:'فیش پرداخت معتبر پیدا نشد'});return true;
             }
             receipts.push(file);
           }
         }
-        transition=recordStatementPayment(contract,body.amount,actor,Date.now(),receipts);
+        transition=editingPayment
+          ? editStatementPayment(row.payload,statementParent,contract,body,actor,Date.now(),body.receipts===undefined?undefined:receipts)
+          : recordStatementPayment(contract,body.amount,actor,Date.now(),receipts);
       }
       else if(saveDraft) transition=saveAddendumDraft(row.payload,contract,body,actor,contractId,Date.now());
       else if(!addendum && !statement && body.action==='correct_paid_contract'){

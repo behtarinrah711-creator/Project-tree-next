@@ -71,6 +71,13 @@ export function renderFinanceBoard(body,id,mode,query=''){
           }
         }else{
           amount(card,'مبلغ واریز',item.amount);
+          if(r.statementType && item.paymentIndex!==undefined && r.accountingStatus==='accepted' &&
+            canWriteProjectModule(id,'account-ledger') && canWriteContractFinance(project,c.id)){
+            const edit=node('button',item.receipts.length?'ویرایش پرداخت و فیش':'ویرایش پرداخت یا افزودن فیش');
+            edit.type='button';
+            edit.onclick=()=>openStatementStep(project,c,r,refresh,{finance:true,step:{id:'paid'},focusPayment:item.paymentIndex});
+            card.append(edit);
+          }
           card.append(node('small',item.at?new Date(item.at).toLocaleDateString('fa-IR'):'تاریخ ثبت نشده'));
         }
       }
