@@ -1,3 +1,4 @@
+import {canWriteContractFinance} from './contractFinanceAccess.js';
 import { contactPaymentAccounts, paymentAccountFields, selectablePaymentAccounts } from '../people/contactBankAccounts.js';
 import { quantityTable } from './contractDocument.js';
 import {mountFileUploader} from '../files/fileUploader.js';
@@ -41,10 +42,6 @@ const button=(text,action,classes='contract-review-action')=>{
   node.type='button';
   node.onclick=event=>{event.stopPropagation();action(node);};
   return node;
-};
-const financeScope=projectId=>{
-  const permissions=window.KarhaSaosaWorkspaceAccess?.[projectId]?.permissions||{};
-  return Object.hasOwn(permissions.modules||permissions,'accounting-contracts')?'accounting-contracts':'accounting';
 };
 const currentProject=project=>projectRepository.find(project.id)||project;
 export const statementTypes=[['interim','موقت'],['final','قطعی'],['retention-release','آزاد کردن حسن انجام کار'],['advance','پیش‌پرداخت'],['on-account','درخواست پرداخت علی‌الحساب']];
@@ -953,7 +950,7 @@ function openStatementStep(project,contract,record,onChanged,{finance=false,appr
   if(!selection)return;
   const {selected:active}=selection;
   const current=selection.current?.id;
-  const financeWritable=finance && canWriteProjectModule(project.id,financeScope(project.id));
+  const financeWritable=finance && canWriteContractFinance(project,record.contractId);
   const paid=actualPaid(record);
   const remaining=approvedStatement(record)?paymentLimit(project,contract,record):statementDue(record);
   const overpayment=Math.max(0,paid-Number(record.netAmount));
@@ -1133,7 +1130,7 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
   const editable=record.statementType==='advance'?canEditAdvanceRequest(record):record.status==='draft';
   const buildDocument=()=>statementPreviewContent(project,contract,record);
   const writableFinance=finance && record.statementType==='interim' && approvedStatement(record) && record.paidAmount>0 &&
-    canWriteProjectModule(project.id,financeScope(project.id));
+    canWriteContractFinance(project,record.contractId);
   const paidStep=()=>open(undefined,{id:'paid'});
   const heading=renderContractCardHeading(project,contract,{
     extraActions:writableFinance?record.pendingStatementCorrection
