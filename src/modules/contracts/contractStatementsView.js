@@ -941,7 +941,7 @@ function statementPreviewContent(project,contract,record,signature=null){
     return documentNode;
   }
 
-export function openStatementStep(project,contract,record,onChanged,{finance=false,approval,step,openSheet=openWbsSheet}={}){
+export function openStatementStep(project,contract,record,onChanged,{finance=false,approval,step,openSheet=openWbsSheet,focusPayment=null}={}){
   record=restoreRejectedStatement(record);
   const writable=!finance && !approval && canWriteProjectModule(project.id,'contracts');
   const advance=record.statementType==='advance';
@@ -1070,8 +1070,9 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
         }
         const attach=(root,files,readOnly)=>mountFileUploader(root,{projectId:project.id,recordId:record.id,
           category:'advance-receipts',files,readOnly,singleFile:!readOnly,onError:toast,label:'افزودن فیش پرداخت',buttonLabel:true});
-        const payments=record.payments?.length?record.payments:correctable?[{amount:paid}]:[];
+        const payments=record.payments?.length?record.payments:paid?[{amount:paid}]:[];
         for(const [paymentIndex,payment] of payments.entries()){
+          if(payment.trashed || (focusPayment!==null && focusPayment!==paymentIndex))continue;
           const entry=showHistory({payment,showPaymentAmount:false});
           const details=element('div','contract-payment-receipt-row');
           details.dir='rtl';
@@ -1079,31 +1080,55 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
           if(payment.receipts?.length)uploaders.push(attach(receipt,payment.receipts,true));
           details.append(receipt,element('strong','',money(payment.amount)));
           entry.append(details);
-          if(correctable && !pending)entry.append(actionButton('ابطال ثبت پرداخت',()=>openContractReasonSheet({
+          if(financeWritable && approvedStatement(record)){
+            const edit=actionButton(payment.receipts?.length?'ویرایش پرداخت و فیش':'ویرایش پرداخت یا افزودن فیش',()=>{
+              edit.hidden=true;
+              const editor=element('section'),form=element('div','form-template'),container=element('section');
+              entry.append(editor);
+              let value=String(payment.amount);
+              const paint=()=>{
+                form.replaceChildren();
+                ftNumberRow(form,'مبلغ واریزی',value,next=>{value=next;},{suffix:'تومان',onCommit:paint});
+              };
+              if(!contract.closedAt&&!pending)paint();
+              editor.append(form,element('small','',payment.receipts?.length?'با انتخاب فیش جدید، فیش قبلی جایگزین می‌شود.':'تصویر فیش اختیاری است.'),container);
+              const files=[],uploader=attach(container,files,false);
+              uploaders.push(uploader);
+              editor.append(actionButton('ذخیره تغییرات',()=>{
+                if(uploader.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
+                const amount=numericValue(value);
+                if(amount===payment.amount&&!files.length){toast('تغییری ثبت نشده است');return;}
+                run('edit_payment',{paymentIndex,...(amount!==payment.amount?{amount}:{}),
+                  ...(files.length?{receipts:files.map(file=>file.id)}:{})});
+              }),actionButton('انصراف',()=>{
+                uploader.destroy();uploaders.splice(uploaders.indexOf(uploader),1);editor.remove();edit.hidden=false;
+              }));
+            });
+            entry.append(edit);
+            if(focusPayment===paymentIndex)edit.click();
+          }
+          if(correctable && !pending && !contract.closedAt)entry.append(actionButton('ابطال ثبت پرداخت',()=>openContractReasonSheet({
             title:'ابطال ثبت پرداخت',historyKey:'void-statement-payment:'+record.id,
             fieldLabel:'دلیل ابطال ثبت پرداخت (الزامی)',
             submit:reason=>run('void_statement_payment',{paymentIndex,reason}),
           }),'danger'));
         }
-        if(financeWritable && approvedStatement(record) && remaining && !pending){
+        if(focusPayment===null && !contract.closedAt && financeWritable && approvedStatement(record) && remaining && !pending){
           const form=element('div','form-template'),files=[];
           root.append(form);
           let amountValue='';
           const repaint=()=>{
             form.replaceChildren();
-            ftNumberRow(form,'مبلغ این فیش',amountValue,value=>{amountValue=value;},{suffix:'تومان',onCommit:repaint});
+            ftNumberRow(form,'مبلغ واریزی',amountValue,value=>{amountValue=value;},{suffix:'تومان',onCommit:repaint});
           };
           repaint();
-          let uploader;
-          if(advance){
-            const container=element('section');root.append(container);
-            uploader=attach(container,files,false);uploaders.push(uploader);
-          }
+          const container=element('section');
+          root.append(element('small','','تصویر فیش اختیاری است و بعداً هم می‌توانید آن را اضافه کنید.'),container);
+          const uploader=attach(container,files,false);uploaders.push(uploader);
           root.append(actionButton('ثبت پرداخت',()=>{
             if(uploader?.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
-            if(advance && files.length!==1){toast('برای هر پرداخت یک فیش واریزی بارگذاری کنید');return;}
             if(numericValue(amountValue)>remaining){toast('مبلغ از مانده قابل پرداخت بیشتر است');return;}
-            run('record_payment',{amount:numericValue(amountValue),...(advance?{receipts:files.map(file=>file.id)}:{})});
+            run('record_payment',{amount:numericValue(amountValue),...(files.length?{receipts:files.map(file=>file.id)}:{})});
           }));
         }
       }

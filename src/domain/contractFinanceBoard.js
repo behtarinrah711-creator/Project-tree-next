@@ -9,7 +9,11 @@ export function financeBoard(project){
     const documents=records.filter(r=>r.statementType && ['accepted','sent','rejected'].includes(r.accountingStatus));
     const addenda=(project.contractAddenda||[]).filter(r=>r.parentContractId===contract.id && isAddendumVisibleInFinance(r));
     for(const record of records){
-      for(const receipt of statementReceipts(record))ledger.push({contract,record,...receipt});
+      const indexes=(record.payments||[]).flatMap((p,i)=>p&&!p.trashed&&Number(p.amount)>0?[i]:[]);
+      for(const [i,receipt] of statementReceipts(record).entries()){
+        const paymentIndex=record.payments?.length?indexes[i]:0;
+        ledger.push({contract,record,paymentIndex,...receipt});
+      }
     }
     if(contract.closedAt)continue;
     const waiting=[contract,...addenda,...documents].filter(r=>r.accountingStatus==='sent' && requiresFinanceReview(project,r));

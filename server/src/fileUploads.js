@@ -1,3 +1,5 @@
+import {canManageContractFinance} from '../../src/domain/contractFinanceAccess.js';
+import {routeFinance} from './contractRouting.js';
 import {hasReportPhoto} from '../../src/domain/reportPhotoSources.js';
 import {executionFollowUpIds} from '../../src/domain/wbs/workTaskModel.js';
 import {acceptedMembership} from './acceptedMembership.js';
@@ -159,7 +161,11 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
     const canReadReport=attachedReportPhoto && (canAccessFiles(row,accountId,false,scope)
       || (scope==='execution:today' && canAccessFiles(row,accountId,false,'reports:reports')));
     const receipt=category==='advance-receipts';
-    const advance=receipt && (row?.payload?.contractStatusReports||[]).find(item=>!item.trashed && item.statementType==='advance' && String(item.id)===recordId);
+    if(receipt && row?.payload && write)routeFinance(row.payload);
+    const advance=receipt && (row?.payload?.contractStatusReports||[]).find(item=>!item.trashed && item.statementType && String(item.id)===recordId);
+    const receiptContact=advance && (assistant?row.assistantContactId:
+      row.payload.projectMembers?.find(m=>m.status==='active'&&m.mobile===row.phone)?.contactId ||
+      row.payload.contacts?.find(c=>!c.trashed&&(c.phones||[c.phone]).includes(row.phone))?.id);
     const advanceScope=Object.hasOwn(row?.permissions?.modules||row?.permissions||{},'accounting-contracts')?'accounting-contracts':'accounting';
     const receiptAttached=advance && (advance.payments||[]).some(payment=>payment.receipts?.some(file=>file.id===id));
     const invoice=category==='oddjob-invoices';
@@ -178,7 +184,9 @@ export function createFileUploadHandler({pool,sessionSecret,storage}){
       : purchaseQuote ? purchase?.type==='خرید' && (write ? planningAccess
       : planningAccess || (attachedQuote && canAccessFiles(row,accountId,false,'execution:shopping')))
       : receipt ? !!advance && (write
-      ? advance.accountingStatus==='accepted' && advance.netAmount>(advance.paidAmount||0) && canAccessFiles(row,accountId,true,advanceScope)
+      ? advance.accountingStatus==='accepted' && (advance.netAmount>0 || advance.paidAmount>0) &&
+        canManageContractFinance(row.payload,advance.contractId,{contactId:receiptContact,
+          owner:!assistant&&String(row.owner_account_id)===String(accountId),writable:canAccessFiles(row,accountId,true,advanceScope)})
       : canAccessFiles(row,accountId,false,advanceScope) || (receiptAttached && canAccessFiles(row,accountId,false,'contracts')))
       : invoice ? /^oddjob-[a-z0-9]+$/.test(recordId) && canAccessFiles(row,accountId,write,'execution:today')
       && (!write || !invoiceWork) : category==='reports' ? canUploadReport || canReadReport : category==='contacts'

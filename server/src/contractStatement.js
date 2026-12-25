@@ -2,7 +2,7 @@ import { paymentAccountFields, selectablePaymentAccounts } from '../../src/modul
 import {statementWorkRows,resolveStatementWork} from '../../src/domain/statementWork.js';
 import {rowAmount,numericValue} from '../../src/modules/contracts/contractPricing.js';
 import {contractApproverIds,canEditAdvanceRequest} from '../../src/domain/contractApproval.js';
-import {actualPaid,completionSettlement,completionMatches,retentionLedger,contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
+import {paymentLimit,actualPaid,completionSettlement,completionMatches,retentionLedger,contractStatementTotals,accountStatements,statementsFor,statementAccount,statementAddenda,approvedStatement,statementAmounts,finalStatementSummary,contractAdvanceDeductionBalance,contractOnAccountBalance,isOnAccountPayment,advanceDeductionFromPercent,contractAdvanceRows} from '../../src/domain/contractStatements.js';
 
 const fail=message=>({ok:false,message});
 
@@ -136,14 +136,14 @@ export function currentStatementBasis(project,parent,record){
 }
 
 export function recordStatementPayment(statement,value,actor,at,receipts=[]){
-  if(statement.statementType==='advance' && receipts.length!==1)return fail('برای هر پرداخت یک فیش واریزی بارگذاری کنید');
+  if(receipts.length>1)return fail('برای هر پرداخت فقط یک فیش انتخاب کنید');
   if(statement.accountingStatus!=='accepted' || !Number.isSafeInteger(value) || value<=0 || value>statement.netAmount-actualPaid(statement)){
     return fail('مبلغ پرداخت باید در محدوده مانده قابل پرداخت باشد');
   }
   const paymentEvent={action:'record_payment',at,actor,amount:value};
   return {ok:true,contract:{...statement,
-    ...(statement.statementType==='advance'?{approvalHistory:[...(statement.approvalHistory||[]),paymentEvent],
-      financeHistory:[...(statement.financeHistory||[]),paymentEvent]}:{}),
+    approvalHistory:[...(statement.approvalHistory||[]),paymentEvent],
+      financeHistory:[...(statement.financeHistory||[]),paymentEvent],
     paidAmount:actualPaid(statement)+value,updatedAt:at,
     payments:[...(statement.payments||[]),{amount:value,actor,at,...(receipts.length?{receipts}:{})}]}};
 }
@@ -214,4 +214,31 @@ export function changePaidStatement(project,parent,statement,body,actor,at){
   return save({...changes,pendingStatementCorrection:null,
     accountingPackage:{...statement.accountingPackage,contract:{...statement.accountingPackage?.contract,...changes}},
     accountingDecision:{status:'accepted',at,actor,reason:pending.reason}});
+}
+
+
+export function editStatementPayment(project,parent,statement,body,actor,at,receipts){
+  const paid=actualPaid(statement);
+  const payments=statement.payments?.length?[...statement.payments]:[{amount:paid}];
+  const index=body.paymentIndex;
+  const previous=Number.isInteger(index)&&index>=0?payments[index]:null;
+  if(statement.accountingStatus!=='accepted'||!previous||previous.trashed||!(previous.amount>0))
+    return fail('واریزی معتبر نیست');
+  const amount=body.amount===undefined?previous.amount:body.amount;
+  const delta=amount-previous.amount;
+  if(!Number.isSafeInteger(amount)||amount<=0||delta>paymentLimit(project,parent,statement))
+    return fail('مبلغ خارج از محدوده پرداخت است');
+  if(delta && (parent.closedAt||statement.pendingStatementCorrection||
+    statementsFor(project,parent.id).some(r=>r.id!==statement.id && r.statementType &&
+      r.accountingStatus!=='rejected' && (r.createdAt>statement.createdAt || !r.createdAt || !statement.createdAt))))
+    return fail('به دلیل وجود سند بعدی یا محدودیت قرارداد فقط فیش قابل ویرایش است');
+  const before=previous.receipts||[],after=receipts??before;
+  const receiptChanged=receipts!==undefined && (before.length||after.length);
+  if(!delta&&!receiptChanged)return fail('تغییری ثبت نشده است');
+  payments[index]={...previous,amount,receipts:after};
+  const event={action:'edit_payment',paymentIndex:index,actor,at,amount,previousAmount:previous.amount,
+    previousReceipts:before.map(r=>r.id),receiptIds:after.map(r=>r.id),paymentAt:previous.at};
+  return {ok:true,contract:{...statement,payments,paidAmount:paid+delta,updatedAt:at,
+    approvalHistory:[...(statement.approvalHistory||[]),event],
+    financeHistory:[...(statement.financeHistory||[]),event]}};
 }

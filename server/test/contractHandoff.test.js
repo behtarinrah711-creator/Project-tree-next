@@ -632,6 +632,8 @@ test('advance workflow edits drafts, routes approval and pays without a signed c
   assert.equal(record.payments[0].receipts[0].id,'receipt');
   assert.equal(record.approvalHistory.at(-1).action,'record_payment');
   assert.equal(await act('record_payment',{amount:1,receipts:['receipt']}),400);
+  assert.equal(await act('record_payment',{amount:1}),200);
+  assert.equal(record.paidAmount,26);
   const handler=createFileUploadHandler({pool:f.pool,sessionSecret:'s',storage:f.storage});
   const access=async method=>{
     let status;
@@ -795,4 +797,50 @@ test('automatic routing never authorizes payment by an unassigned financial writ
   f.payload.contracts[0].financeContactIds=['reviewer'];
   assert.equal((await pay()).status,200);
   assert.equal(f.payload.contractStatusReports[0].paidAmount,10);
+});
+
+test('late receipt on a settled statement preserves payment and audits authorized edits',async()=>{
+  const f=fixture();
+  delete f.payload.settings;
+  Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+  const id='statement-00000000-0000-4000-8000-000000000003';
+  const path='/api/v1/projects/p/statements/'+id+'/handoff';
+  assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
+    date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  f.setPermissions({modules:{contracts:'view',accounting:'full','accounting-contracts':'full'}});
+  const current=()=>f.payload.contractStatusReports[0];
+  const act=async(action,fields)=>(await f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path)).status;
+  for(const amount of [15,25])assert.equal(await act('record_payment',{amount}),200);
+  const at=current().payments[1].at;
+  let stored;
+  f.storage.put=async(key,metadata)=>{stored={key,metadata};};
+  f.storage.metadata=async key=>key===stored?.key?stored.metadata:null;
+  const handler=createFileUploadHandler({pool:f.pool,sessionSecret:'s',storage:f.storage});
+  const upload=async()=>{
+    let status;
+    const request=Readable.from([Buffer.from('%PDF-1.7\nexample')]);
+    request.method='POST';request.headers={authorization:'Bearer token'};
+    await handler(request,{writeHead(code){status=code;},end(){}},new URL('http://local/api/v1/projects/p/files/advance-receipts/'+id+'?name=receipt.pdf'));
+    return status;
+  };
+  f.payload.contracts[0].financeContactIds=['other'];
+  assert.equal(await act('edit_payment',{paymentIndex:1,amount:20}),403);
+  assert.equal(await upload(),403);
+  f.payload.contracts[0].financeContactIds=['reviewer'];
+  assert.equal(await upload(),201);
+  const receipts=[stored.metadata.id];
+  assert.equal(await act('edit_payment',{paymentIndex:1,receipts}),200);
+  assert.equal(current().paidAmount,40);
+  assert.equal(current().payments.length,2);
+  assert.equal(current().payments[1].at,at);
+  const event=current().approvalHistory.at(-1);
+  assert.equal(event.action,'edit_payment');
+  assert.equal(event.actor.id,'member');
+  assert.deepEqual(event.receiptIds,receipts);
+  assert.equal(await act('edit_payment',{paymentIndex:0,receipts}),400);
+  assert.notEqual(await act('edit_payment',{paymentIndex:1,amount:26}),200);
+  assert.equal(await act('edit_payment',{paymentIndex:1,amount:20}),200);
+  assert.equal(current().paidAmount,35);
+  assert.equal(current().financeHistory.at(-1).previousAmount,25);
+  assert.equal(current().payments[1].receipts[0].id,receipts[0]);
 });

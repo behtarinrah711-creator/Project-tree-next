@@ -1,6 +1,6 @@
 import {isOnAccountPayment} from '../../domain/contractStatements.js';
 import {openWbsSheet} from '../wbs/wbsSheet.js';
-const labels={close_contract:'قرارداد خاتمه یافت',reopen_contract:'قرارداد از بایگانی خارج شد',request_statement_correction:'درخواست اصلاح صورت‌وضعیت ثبت شد',approve_statement_correction:'اصلاح صورت‌وضعیت تأیید شد',reject_statement_correction:'درخواست اصلاح رد شد',void_statement_payment:'ثبت پرداخت ابطال شد',edit_advance:'پیش‌پرداخت ویرایش شد',record_payment:'پرداخت ثبت شد',complete_submit:'اعلام تکمیل شد و برای تأیید ارسال شد',edit_contract:'قرارداد ویرایش شد',edit_review:'مسئول تأیید قرارداد را ویرایش کرد',reopen_signed_contract:'قرارداد برای ویرایش به پیش‌نویس برگشت',confirm_signed:'نسخه امضاشده تأیید شد',approve_finance:'توسط بخش مالی تأیید شد',reject_finance:'توسط بخش مالی رد شد',revoke_finance:'تأیید مالی پس گرفته شد',add_signed:'نسخه امضاشده افزوده شد',remove_signed:'پیوست امضاشده حذف شد',replace_signed:'پیوست امضاشده جایگزین شد',send_finance:'به واحد مالی ارسال شد',withdraw_finance:'از واحد مالی پس گرفته شد',complete:'تکمیل قرارداد اعلام شد',cancel_completion:'اعلام تکمیل لغو شد',withdraw_submission:'از تأیید پس گرفته شد',create:'ایجاد شد',submit:'برای تأیید ارسال شد',approve:'تأیید شد',reject:'برای اصلاح برگشت داده شد',revoke:'تأیید لغو شد'};
+const labels={edit_payment:'ویرایش واریزی',close_contract:'قرارداد خاتمه یافت',reopen_contract:'قرارداد از بایگانی خارج شد',request_statement_correction:'درخواست اصلاح صورت‌وضعیت ثبت شد',approve_statement_correction:'اصلاح صورت‌وضعیت تأیید شد',reject_statement_correction:'درخواست اصلاح رد شد',void_statement_payment:'ثبت پرداخت ابطال شد',edit_advance:'پیش‌پرداخت ویرایش شد',record_payment:'پرداخت ثبت شد',complete_submit:'اعلام تکمیل شد و برای تأیید ارسال شد',edit_contract:'قرارداد ویرایش شد',edit_review:'مسئول تأیید قرارداد را ویرایش کرد',reopen_signed_contract:'قرارداد برای ویرایش به پیش‌نویس برگشت',confirm_signed:'نسخه امضاشده تأیید شد',approve_finance:'توسط بخش مالی تأیید شد',reject_finance:'توسط بخش مالی رد شد',revoke_finance:'تأیید مالی پس گرفته شد',add_signed:'نسخه امضاشده افزوده شد',remove_signed:'پیوست امضاشده حذف شد',replace_signed:'پیوست امضاشده جایگزین شد',send_finance:'به واحد مالی ارسال شد',withdraw_finance:'از واحد مالی پس گرفته شد',complete:'تکمیل قرارداد اعلام شد',cancel_completion:'اعلام تکمیل لغو شد',withdraw_submission:'از تأیید پس گرفته شد',create:'ایجاد شد',submit:'برای تأیید ارسال شد',approve:'تأیید شد',reject:'برای اصلاح برگشت داده شد',revoke:'تأیید لغو شد'};
 const historyDate=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'long',day:'numeric'});
 const historyTime=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const moment=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -60,6 +60,13 @@ export function renderContractHistory(documentRef,contract,{finance=false,compac
     if(entry.files?.length){const files=documentRef.createElement('p');files.textContent=entry.files.join('، ');row.appendChild(files);}
     if(showPaymentAmount && ['record_payment','void_statement_payment'].includes(entry.action) && entry.amount>0){
       const value=documentRef.createElement('p');value.textContent=new Intl.NumberFormat('fa-IR').format(entry.amount)+' تومان';row.appendChild(value);
+    }
+    if(entry.action==='edit_payment'){
+      const change=documentRef.createElement('p');
+      const info=['واریزی شماره '+(entry.paymentIndex+1).toLocaleString('fa-IR')];
+      if(entry.previousAmount!==entry.amount)info.push('مبلغ از '+entry.previousAmount.toLocaleString('fa-IR')+' به '+entry.amount.toLocaleString('fa-IR')+' تومان تغییر کرد');
+      if(entry.previousReceipts.join()!==entry.receiptIds.join())info.push(!entry.receiptIds.length?'فیش حذف شد':entry.previousReceipts.length?'فیش جایگزین شد':'فیش اضافه شد');
+      change.textContent=info.join(' · ');row.appendChild(change);
     }
     if(entry.action==='correct_paid_contract'){
       const change=documentRef.createElement('p');change.textContent=[entry.previousTitle,entry.title].filter(Boolean).join(' ← ');row.appendChild(change);
