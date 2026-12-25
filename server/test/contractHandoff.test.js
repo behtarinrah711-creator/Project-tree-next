@@ -7,7 +7,8 @@ import {createContractHandoffHandler} from '../src/contractHandoff.js';
 import {createFileUploadHandler} from '../src/fileUploads.js';
 const file={id:'file-one',projectId:'p',category:'contracts',recordId:'c',name:'signed.jpg',mime:'image/jpeg',uploadedBy:'member'};
 function fixture(){
-  let payload={id:'p',projectMembers:[{mobile:'0912',status:'active'}],contracts:[{id:'c',status:'final',approvalStatus:'approved',updatedAt:1}]};
+  let payload={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},
+    contacts:[{id:'reviewer',phones:['0912']}],projectMembers:[{mobile:'0912',status:'active'}],contracts:[{id:'c',financeContactIds:['reviewer'],status:'final',approvalStatus:'approved',updatedAt:1}]};
   let permissions={modules:{contracts:'create'}},active='active',commits=0;
   const client={async query(sql,args){
     if(sql.includes('FOR UPDATE'))return {rows:[{owner_account_id:'owner',payload:structuredClone(payload)}]};
@@ -760,4 +761,38 @@ test('finance acceptance unlocks new work before payment and protects dependent 
   assert.equal(totals.remaining,50);
   assert.equal(totals.payable,40);
   assert.deepEqual(f.payload.contractStatusReports.map(statementDue),[20,20,0]);
+});
+
+test('default routing completes handoff after signature without recording payment',async()=>{
+  const f=fixture();
+  delete f.payload.settings;
+  const signed=await f.call({action:'save_signed',version:0,updatedAt:1,files:[file]});
+  assert.equal(signed.status,200);
+  assert.equal(signed.result.contract.accountingStatus,'accepted');
+  assert.equal(signed.result.contract.signedBy.id,'member');
+  assert.equal(signed.result.contract.accountingDecision.actor.id,'system');
+  assert.equal(f.payload.contracts[0].paidAmount,undefined);
+});
+
+test('automatic routing never authorizes payment by an unassigned financial writer',async()=>{
+  const f=fixture();
+  delete f.payload.settings;
+  Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+  const path='/api/v1/projects/p/statements/statement-00000000-0000-4000-8000-000000000003/handoff';
+  const saved=await f.call({action:'save_statement',contractId:'c',statementType:'interim',
+    date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path);
+  assert.equal(saved.status,200);
+  const record=saved.result.contract;
+  assert.equal(record.accountingStatus,'accepted');
+  assert.equal(record.paidAmount||0,0);
+  f.setPermissions({modules:{'accounting-contracts':'full'}});
+  const pay=()=>f.call({action:'record_payment',amount:10,version:record.handoffVersion,updatedAt:record.updatedAt},path);
+  for(const ids of [[],['other']]){
+    f.payload.contracts[0].financeContactIds=ids;
+    assert.equal((await pay()).status,403);
+    assert.equal(f.commits,1);
+  }
+  f.payload.contracts[0].financeContactIds=['reviewer'];
+  assert.equal((await pay()).status,200);
+  assert.equal(f.payload.contractStatusReports[0].paidAmount,10);
 });
