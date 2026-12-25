@@ -14,8 +14,15 @@ test('on-account payments fund manual deductions only after payment',()=>{
   const accepted={...request.contract,accountingStatus:'accepted'};
   project.contractStatusReports.push(accepted);
   assert.equal(contractOnAccountBalance(project,'c').available,0);
-  assert.equal(recordStatementPayment(accepted,60,actor,2).ok,false);
-  project.contractStatusReports[0]=recordStatementPayment(accepted,60,actor,2,[{id:'receipt'}]).contract;
+  const first=recordStatementPayment(accepted,40,actor,2);
+  assert.equal(first.ok,true);
+  project.contractStatusReports[0]=first.contract;
+  assert.equal(contractOnAccountBalance(project,'c').available,40);
+  assert.equal(recordStatementPayment(first.contract,61,actor,3).ok,false);
+  const second=recordStatementPayment(first.contract,20,actor,3,[{id:'receipt'}]);
+  assert.equal(second.ok,true);
+  assert.equal(second.contract.payments[1].receipts[0].id,'receipt');
+  project.contractStatusReports[0]=second.contract;
   assert.equal(contractOnAccountBalance(project,'c').available,60);
   assert.equal(contractAdvanceDeductionBalance(project,'c').available,0);
   assert.equal(save('too-high',{statementType:'interim',amount:90,onAccountDeduction:61}).ok,false);
