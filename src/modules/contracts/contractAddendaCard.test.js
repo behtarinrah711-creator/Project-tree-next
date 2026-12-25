@@ -28,7 +28,7 @@ test('saved addenda use the contract card layout and their own status, number an
     signedAt:2000,sentToAccountingAt:3000,amount:100,
     accountingPackage:{contract:{parentDocument:parent},signedFiles:[{id:'file'}]},
     financeHistory:[{action:'approve_finance',at:4000,actor:{name:'مالی'}}]};
-  const project={id:'p',tasks:[],contracts:[parent],contractAddenda:[draft]};
+  const project={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},tasks:[],contracts:[parent],contractAddenda:[draft]};
   globalThis.document={createElement:make};
   projectRepository.find=()=>project;
   contactApi.lookup=()=>({firstName:'جواد',lastName:'قریشی'});
@@ -233,7 +233,7 @@ test('addendum document stages are visible, with one metadata line and approval 
       {action:'complete',at:1000,actor:{name:'تکمیل‌کننده'}},
       {action:'approve',at:2000,actor:{name:'تأییدکننده'}},
     ]};
-  const project={id:'p',contracts:[parent],contractAddenda:[addendum],contacts:[{id:'reviewer',phones:['0912']}]};
+  const project={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},contracts:[parent],contractAddenda:[addendum],contacts:[{id:'reviewer',phones:['0912']}]};
   const permissions={p:{role:'member',permissions:{modules:{contracts:'full',accounting:'full'}}}};
   globalThis.window={
     location:{hash:'',search:''},KarhaSaosaWorkspaceAccess:permissions,

@@ -15,7 +15,7 @@ test('finance contracts use the report card header with only financial decision 
   const c={id:'c',title:'قرارداد پیمانکاری',contractNo:'CTR-1',activityId:'a',contractorId:'person',createdAt:1700000000000,status:'final',approvalStatus:'approved',signedAt:1,signedFiles:[{id:'image'}],accountingStatus:'sent',sentToAccountingAt:2,accountingPackage:{contract:{id:'c'},signedFiles:[{id:'image'}]}};
   c.projectItemId='columns';c.workTaskId='reinforce';c.projectItemPath='مسیر قدیمی';
   c.approvalHistory=[{action:'create',at:1,actor:{name:'سازنده'}},{action:'complete',at:2,actor:{name:'تنظیم کننده'}},{action:'send_finance',at:3,actor:{name:'ارسال کننده'}}];
-  const p={id:'p',tasks:[{id:'shed',text:'سوله موجود',subtasks:[{id:'columns',text:'اجرای ستون‌ها',workTasks:[{id:'reinforce',title:'بستن میلگرد ستون'}]}]}],contracts:[c,{id:'unsent',status:'draft'}]};
+  const p={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},tasks:[{id:'shed',text:'سوله موجود',subtasks:[{id:'columns',text:'اجرای ستون‌ها',workTasks:[{id:'reinforce',title:'بستن میلگرد ستون'}]}]}],contracts:[c,{id:'unsent',status:'draft'}]};
   projectRepository.find=()=>p;contactApi.lookup=()=>({firstName:'جواد',lastName:'قریشی'});activityApi.lookup=()=>({name:'اجرای فونداسیون'});
   const statusSheet=(record,finance=false)=>{
     const root=make('div');root.classList={add(){}};

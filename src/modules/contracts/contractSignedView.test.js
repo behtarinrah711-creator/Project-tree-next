@@ -6,7 +6,7 @@ const {contractProgressSteps}=await import('./contractProgressView.js');
 class Node{constructor(tag){this.tag=tag;this.children=[];this.classList={add(){}};}appendChild(node){this.children.push(node);return node;}append(...nodes){this.children.push(...nodes);}}
 const documentRef={createElement:tag=>new Node(tag)};
 const labels=node=>node.children.filter(c=>c.tag==='button').map(c=>c.textContent);
-const project={id:'p'};
+const project={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}}};
 const file={id:'f',name:'signed.jpg',mime:'image/jpeg'};
 test('incomplete and approved cards offer the appropriate separate attachment and finance actions',()=>{
   globalThis.document=documentRef;
@@ -16,10 +16,10 @@ test('incomplete and approved cards offer the appropriate separate attachment an
   assert.deepEqual(labels(renderContractSignedSection(project,c)),['افزودن عکس یا PDF قرارداد']);
   c={...c,signedAt:1,signedFiles:[file]};
   assert.deepEqual(labels(renderContractSignedSection(project,c)),['نسخه امضاشده قرارداد','ارسال به واحد مالی','بازگشت برای ویرایش']);
-  assert.deepEqual(contractProgressSteps(c).map(s=>s.done),[true,true,true,false,false]);
+  assert.deepEqual(contractProgressSteps(c,project).map(s=>s.done),[true,true,true,false,false]);
   c={...c,sentToAccountingAt:2,accountingStatus:'sent',accountingPackage:{contract:{...c},signedFiles:[file]}};
   assert.deepEqual(labels(renderContractSignedSection(project,c)),['پس‌گرفتن از مالی','نسخه امضاشده قرارداد']);
-  assert.deepEqual(contractProgressSteps(c).map(s=>s.done),[true,true,true,true,false]);
+  assert.deepEqual(contractProgressSteps(c,project).map(s=>s.done),[true,true,true,true,false]);
 });
 test('read-only project members cannot see mutation actions on signed or finance cards',()=>{
   globalThis.document=documentRef;window.KarhaSaosaWorkspaceAccess={p:{role:'member',permissions:{modules:{contracts:'view'}}}};
@@ -45,7 +45,7 @@ test('recompleted contracts can resend the same signed copy when their content i
   const previous={id:'c',title:'قرارداد',contractNo:'CTR-1',status:'final',approvalStatus:'approved',signedAt:10,signedFiles:[file]};
   const returned={...previous,signedAt:null,accountingStatus:'rejected',accountingPackage:{contract:previous,signedFiles:[file]}};
   assert.deepEqual(labels(renderContractSignedSection(project,returned)),['نسخه امضاشده قرارداد','ارسال به واحد مالی','بازگشت برای ویرایش']);
-  assert.deepEqual(contractProgressSteps(returned).map(s=>s.done),[true,true,true,false,false]);
+  assert.deepEqual(contractProgressSteps(returned,project).map(s=>s.done),[true,true,true,false,false]);
   for(const contract of [{...returned,approvalStatus:'pending'},{...returned,title:'نسخه اصلاحی'},{...returned,signedFiles:[{...file,id:'replacement'}]}]){
     assert.deepEqual(labels(renderContractSignedSection(project,contract)),['نسخه امضاشده قرارداد']);
   }
