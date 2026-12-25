@@ -1,3 +1,4 @@
+import {fileToken} from '../files/fileApi.js';
 import {catalogSettings} from '../wbs/catalogView.js';
 import {purchaseSettings} from './purchaseRules.js';
 import { PROJECT_WEEKDAYS, projectClosedWeekdays } from '../../domain/wbs/projectCalendar.js';
@@ -31,13 +32,61 @@ export default {
     }
     const section=new URLSearchParams(window.location.hash.split('?')[1]).get('section');
     const heading=body.closest?.('#projectSettingsPage')?.querySelector('h2');
-    if(heading)heading.textContent=section==='catalog'?'بانک کالا':section==='purchase'?'تنظیمات خرید':this.title;
+    if(heading)heading.textContent=section==='contract-finance'?'تنظیمات قرارداد و صورت‌وضعیت‌ها':section==='catalog'?'بانک کالا':section==='purchase'?'تنظیمات خرید':this.title;
     if(section==='catalog'){
       catalogSettings(body,null,projectId);
       return {projectId,moduleId:this.id};
     }
     const list = document.createElement('div');
     list.className = 'workspace-option-list';
+    if(section==='contract-finance'){
+      const editable=()=>isProjectOwner(projectId)&&canWriteProjectModule(projectId,'project-settings');
+      const status=document.createElement('p');
+      status.setAttribute('role','status');
+      const inputs={};
+      for(const [key,title] of [['contracts','الزام تأیید مالی قراردادها'],['documents','الزام تأیید مالی اسناد و صورت‌وضعیت‌ها']]){
+        const row=document.createElement('label'),input=document.createElement('input');
+        row.className='workspace-option';
+        input.type='checkbox';
+        input.checked=project.settings?.contractFinanceReview?.[key]===true;
+        input.disabled=!editable();
+        inputs[key]=input;
+        input.onchange=async()=>{
+          const enabled=input.checked;
+          for(const node of Object.values(inputs))node.disabled=true;
+          status.textContent='در حال ذخیره…';
+          try{
+            if(!editable())throw Error('مجوز تغییر ندارید');
+            const res=await fetch('/api/v1/projects/'+encodeURIComponent(projectId)+'/contract-finance-review',{
+              method:'POST',headers:{authorization:'Bearer '+fileToken(),'content-type':'application/json'},
+              body:JSON.stringify({key,enabled}),
+            });
+            const data=await res.json();
+            if(!res.ok||!data.policy)throw Error(data.message||'ذخیره انجام نشد');
+            projectRepository.updateProject(projectId,current=>{
+              const next={...current,settings:{...current.settings,contractFinanceReview:data.policy}};
+              for(const field of ['contracts','contractAddenda','contractStatusReports']){
+                const records=new Map((data[field]||[]).map(r=>[r.id,r]));
+                if(current[field])next[field]=current[field].map(r=>{
+                  const server=records.get(r.id);
+                  return server?.accountingStatus==='accepted' && server.handoffVersion>(r.handoffVersion||0)?server:r;
+                });
+              }
+              return next;
+            });
+            for(const [id,node] of Object.entries(inputs))node.checked=data.policy[id]===true;
+            status.textContent='ذخیره شد';
+          }catch(error){input.checked=!enabled;status.textContent=error.message||'ذخیره انجام نشد';}
+          finally{for(const node of Object.values(inputs))node.disabled=!editable();}
+        };
+        row.append(title,input);list.append(row);
+      }
+      const hint=document.createElement('p');
+      hint.className='workspace-option-meta';
+      hint.textContent='گزینهٔ دوم شامل الحاقیه، صورت‌وضعیت موقت و قطعی، آزادسازی حسن انجام کار، پیش‌پرداخت و علی‌الحساب است. با خاموش کردن هر گزینه، موارد آماده و در انتظار مالی هم بدون تأیید مالی به مرحله بعد می‌روند. پرداخت همچنان باید جداگانه ثبت شود.';
+      list.append(hint,status);body.append(list);
+      return {projectId,moduleId:this.id};
+    }
     const group = document.createElement('fieldset');
     group.className = 'project-stage-modes';
     const legend = document.createElement('legend');
