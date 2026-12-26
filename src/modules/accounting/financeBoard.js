@@ -71,6 +71,8 @@ export function renderFinanceBoard(body,id,mode,query=''){
           }
         }else{
           amount(card,'مبلغ واریز',item.amount);
+          const source=r.payments?.[item.paymentIndex]?.source;
+          if(source)card.append(node('small','مبدأ پرداخت · '+source.label));
           if(r.statementType && item.paymentIndex!==undefined && r.accountingStatus==='accepted' &&
             canWriteProjectModule(id,'account-ledger') && canWriteContractFinance(project,c.id)){
             const edit=node('button',item.receipts.length?'ویرایش پرداخت و فیش':'ویرایش پرداخت یا افزودن فیش');

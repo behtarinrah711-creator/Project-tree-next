@@ -6,11 +6,12 @@ import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 import {createContractHandoffHandler} from '../src/contractHandoff.js';
 import {createFileUploadHandler} from '../src/fileUploads.js';
 const file={id:'file-one',projectId:'p',category:'contracts',recordId:'c',name:'signed.jpg',mime:'image/jpeg',uploadedBy:'member'};
-function fixture(){
+function fixture(financialSettings){
   let payload={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},
     contacts:[{id:'reviewer',phones:['0912']}],projectMembers:[{mobile:'0912',status:'active'}],contracts:[{id:'c',financeContactIds:['reviewer'],status:'final',approvalStatus:'approved',updatedAt:1}]};
   let permissions={modules:{contracts:'create'}},active='active',commits=0;
   const client={async query(sql,args){
+    if(sql.includes("FROM project_financial_settings"))return {rows:[{payload:financialSettings}]};
     if(sql.includes('FOR UPDATE'))return {rows:[{owner_account_id:'owner',payload:structuredClone(payload)}]};
     if(sql.includes('SELECT a.phone'))return {rows:[{phone:'0912',membership_status:active,permissions}]};
     if(sql.startsWith('UPDATE projects'))payload=JSON.parse(args[1]);
@@ -843,4 +844,41 @@ test('late receipt on a settled statement preserves payment and audits authorize
   assert.equal(current().paidAmount,35);
   assert.equal(current().financeHistory.at(-1).previousAmount,25);
   assert.equal(current().payments[1].receipts[0].id,receipts[0]);
+});
+
+test('payment sources require assigned finance write access and each installment keeps its own source',async()=>{
+  const settings={accounts:[{id:'bank',kind:'bank',title:'بانک',accountNumber:'1122334455'},
+    {id:'cash',kind:'cash',title:'صندوق'}],
+    cards:[{id:'card',accountId:'bank',last4:'1234',fingerprint:'secret'}],
+    custodians:[{id:'person',contactId:'reviewer',accountIds:['cash'],cardIds:['card']}]};
+  const f=fixture(settings);
+  delete f.payload.settings;
+  Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+  const path='/api/v1/projects/p/statements/statement-00000000-0000-4000-8000-000000000003/handoff';
+  assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
+    date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  const current=()=>f.payload.contractStatusReports[0];
+  const act=(action,fields)=>f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path);
+  const pay=source=>act('record_payment',{amount:20,source});
+  f.setPermissions({modules:{contracts:'full','accounting-contracts':'view'}});
+  assert.equal((await act('payment_sources')).status,403);
+  assert.equal((await pay({accounts:'cash'})).status,403);
+  f.setPermissions({modules:{'accounting-contracts':'full'}});
+  f.payload.contracts[0].financeContactIds=[];
+  assert.equal((await act('payment_sources')).status,403);
+  f.payload.contracts[0].financeContactIds=['reviewer'];
+  const list=await act('payment_sources');
+  assert.equal(list.status,200);
+  assert.doesNotMatch(JSON.stringify(list.result),/1122334455|secret/);
+  assert.equal((await pay()).status,400);
+  assert.equal((await pay({accounts:'cash',cards:'card'})).status,400);
+  assert.equal((await pay({accounts:'bank',custodians:'person'})).status,400);
+  const card={accounts:'bank',cards:'card',custodians:'person'};
+  settings.cards[0].active=false;
+  assert.equal((await pay(card)).status,400);
+  settings.cards[0].active=true;
+  assert.equal((await pay(card)).status,200);
+  assert.equal((await pay({accounts:'cash',custodians:'person'})).status,200);
+  assert.deepEqual(current().payments.map(p=>p.source.accountId),['bank','cash']);
+  assert.equal(current().paidAmount,40);
 });

@@ -11,6 +11,7 @@ export async function saveContractHandoff(projectId,contract,action,options={}){
     body:JSON.stringify({...options,action,version:contract.handoffVersion||0,updatedAt:contract.updatedAt||0}),
   });
   const result=await response.json().catch(()=>({}));
+  if(action==='payment_sources' && response.ok && result.sources)return result.sources;
   if(!response.ok || !result.contract)throw new Error(result.message || 'ثبت تغییرات انجام نشد؛ دوباره تلاش کنید');
   if(addendum || statement){
     projectRepository.updateProject(projectId,project=>{
