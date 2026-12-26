@@ -140,6 +140,13 @@ function reportHours(documentRef,title,initial,onChange){
     hint.textContent=hours.arrival && hours.departure && hours.departure<hours.arrival?'خروج در روز بعد':'';
   };
   Object.values(fields).forEach(input=>{input.onchange=()=>{paint();onChange(read());};});
+  row.addEventListener('default-report-hours',()=>{
+    if(fields.arrival.value || fields.departure.value)return;
+    fields.arrival.value='08:00';
+    fields.departure.value='17:00';
+    paint();
+    onChange(read());
+  });
   row.addEventListener('reset-report-hours',()=>{
     Object.values(fields).forEach(input=>{input.value='';});
     paint();
@@ -175,6 +182,10 @@ function dailyWorkFields(root,{project,item,day,current}){
   const paintHours=()=>{
     principalHours.hidden=attendance.principal!==true;
     crewHours.hidden=!(attendance.workers>0);
+    if(!principalHours.hidden && !attendance.principalHours)
+      principalHours.dispatchEvent(new Event('default-report-hours'));
+    if(!crewHours.hidden && !attendance.crewHours)
+      crewHours.dispatchEvent(new Event('default-report-hours'));
   };
   presence.onchange=()=>{
     attendance.principal=presence.value===''?null:presence.value==='yes';
