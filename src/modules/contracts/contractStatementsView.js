@@ -1,3 +1,5 @@
+import {openSearchPicker} from '../../ui/searchPickerAdapter.js';
+import {sourceKeys,sourceOptions,resolveSource,sourceSnapshot} from '../../domain/paymentSources.js';
 import {canWriteContractFinance} from './contractFinanceAccess.js';
 import { contactPaymentAccounts, paymentAccountFields, selectablePaymentAccounts } from '../people/contactBankAccounts.js';
 import { quantityTable } from './contractDocument.js';
@@ -941,6 +943,59 @@ function statementPreviewContent(project,contract,record,signature=null){
     return documentNode;
   }
 
+function mountPaymentSource(root,project,record){
+  const area=element('section','form-template','در حال دریافت حساب‌ها…');
+  root.append(area);
+  let data,manual={},chosen={};
+  const titles={accounts:'حساب یا صندوق مبدأ',cards:'کارت مبدأ',custodians:'تنخواه‌دار'};
+  const none={cards:'انتقال مستقیم بدون کارت',custodians:'بدون تنخواه‌دار'};
+  function paint(){
+    area.replaceChildren();
+    if(!data.accounts.length){
+      area.append(element('small','','حساب فعالی تعریف نشده است. پرداخت بدون مبدأ ثبت می‌شود.'));
+      return;
+    }
+    chosen=Object.keys(manual).length?resolveSource(data,manual):{};
+    const options=sourceOptions(data,chosen);
+    const cash=data.accounts.some(a=>a.id===chosen.accounts&&a.kind==='cash');
+    for(const key of sourceKeys){
+      const selected=data[key].find(row=>row.id===chosen[key]);
+      const label=selected?.name||(chosen[key]==='-'?none[key]:'انتخاب');
+      const control=button(cash&&key==='cards'?'پرداخت نقدی':label,()=>{
+        const other={...manual};
+        delete other[key];
+        const available=chosen[key]?sourceOptions(data,other):options;
+        const items=[...available[key]];
+        if(key==='custodians'||(key==='cards'&&chosen.accounts&&options.direct))
+          items.unshift({id:'-',name:none[key]});
+        if(chosen[key])items.push({id:'clear',name:'پاک کردن انتخاب‌ها'});
+        openSearchPicker({title:titles[key],listTitle:titles[key],contextKey:'payment-source:'+project.id+':'+key,
+          items,resourceType:'other',showAdd:false,showStar:false,onSelect:item=>{
+            manual=item.id==='clear'?{}:{...other,[key]:item.id};
+            paint();
+          }});
+      },'wbs-input');
+      control.disabled=(cash&&key==='cards')||(!chosen[key]&&!options[key].length&&(key!=='cards'||!chosen.accounts));
+      area.append(element('small','',titles[key]),control);
+    }
+    if(Object.keys(manual).length)area.append(button('پاک کردن انتخاب‌ها',()=>{manual={};paint();}));
+  }
+  saveContractHandoff(project.id,record,'payment_sources').then(result=>{data=result;paint();})
+    .catch(error=>{area.textContent=error.message;});
+  return ()=>{
+    if(!data){toast('حساب‌ها دریافت نشده‌اند. فرم را دوباره باز کنید.');return null;}
+    if(!data.accounts.length)return {};
+    const options=sourceOptions(data,chosen);
+    const source={...chosen};
+    for(const key of sourceKeys){
+      if(!chosen[key]&&options[key].length){toast(titles[key]+' را انتخاب کنید');return null;}
+      if(source[key]==='-')delete source[key];
+    }
+    if(!sourceSnapshot(data,source)){toast('مبدأ پرداخت را انتخاب کنید');return null;}
+    return {source};
+  };
+}
+
 export function openStatementStep(project,contract,record,onChanged,{finance=false,approval,step,openSheet=openWbsSheet,focusPayment=null}={}){
   record=restoreRejectedStatement(record);
   const writable=!finance && !approval && canWriteProjectModule(project.id,'contracts');
@@ -1080,6 +1135,7 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
           if(payment.receipts?.length)uploaders.push(attach(receipt,payment.receipts,true));
           details.append(receipt,element('strong','',money(payment.amount)));
           entry.append(details);
+          if(payment.source)entry.append(element('small','','مبدأ پرداخت · '+payment.source.label));
           if(financeWritable && approvedStatement(record)){
             const edit=actionButton(payment.receipts?.length?'ویرایش پرداخت و فیش':'ویرایش پرداخت یا افزودن فیش',()=>{
               edit.hidden=true;
@@ -1116,6 +1172,7 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
         if(focusPayment===null && !contract.closedAt && financeWritable && approvedStatement(record) && remaining && !pending){
           const form=element('div','form-template'),files=[];
           root.append(form);
+          const readSource=mountPaymentSource(root,project,record);
           let amountValue='';
           const repaint=()=>{
             form.replaceChildren();
@@ -1128,7 +1185,9 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
           root.append(actionButton('ثبت پرداخت',()=>{
             if(uploader?.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
             if(numericValue(amountValue)>remaining){toast('مبلغ از مانده قابل پرداخت بیشتر است');return;}
-            run('record_payment',{amount:numericValue(amountValue),...(files.length?{receipts:files.map(file=>file.id)}:{})});
+            const origin=readSource();
+            if(!origin)return;
+            run('record_payment',{...origin,amount:numericValue(amountValue),...(files.length?{receipts:files.map(file=>file.id)}:{})});
           }));
         }
       }

@@ -1,3 +1,4 @@
+import {paymentSources,sourceSnapshot} from '../../src/domain/paymentSources.js';
 import {routeFinance} from './contractRouting.js';
 import {closureBlocker} from '../../src/domain/contractLifecycle.js';
 import {approveRequest,policyOf,needsQuoteReview} from '../../src/domain/wbs/purchasePolicy.js';
@@ -105,8 +106,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       const contract=statement?restoreRejectedStatement(stored):stored;
       const paidStatementAction=['request_statement_correction','approve_statement_correction','reject_statement_correction','void_statement_payment'].includes(body.action);
       const editingPayment=body.action==='edit_payment';
-      const paymentAction=editingPayment||body.action==='record_payment';
-      const financeAction=editingPayment||paidStatementAction || ['approve_finance','reject_finance','revoke_finance','record_payment'].includes(body.action);
+      const listingSources=body.action==='payment_sources';
+      const paymentAction=listingSources||editingPayment||body.action==='record_payment';
+      const financeAction=paymentAction||paidStatementAction || ['approve_finance','reject_finance','revoke_finance'].includes(body.action);
       const reviewAction=statement?['approve_statement','reject_statement'].includes(body.action):addendum ? ['approve_addendum','reject_addendum','revoke_addendum'].includes(body.action) : ['approve_contract','reject_contract'].includes(body.action);
       const permissions=row.permissions||{};
       const financeModule=Object.hasOwn(permissions.modules||permissions,'accounting-contracts')?'accounting-contracts':'accounting';
@@ -133,6 +135,18 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }
       if(Number(body.version)!==Number(contract?.handoffVersion||0) || Number(body.updatedAt)!==Number(contract?.updatedAt||0)){
         sendJson(response,409,{message:'قرارداد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
+      }
+      let paymentSource;
+      if(listingSources || body.action==='record_payment'){
+        const settings=await client.query('SELECT payload FROM project_financial_settings WHERE project_id=$1',[projectId]);
+        const sources=paymentSources(settings.rows[0]?.payload,row.payload.contacts);
+        if(listingSources){
+          sendJson(response,200,{sources});return true;
+        }
+        paymentSource=sourceSnapshot(sources,body.source);
+        if(!paymentSource && (sources.accounts.length || body.source!==undefined)){
+          sendJson(response,400,{message:'مبدأ پرداخت معتبر نیست. حساب، کارت و تنخواه‌دار را دوباره بررسی کنید.'});return true;
+        }
       }
       const parent=statement?statementParent:addendum?parentContractOf(row.payload,contract||body):contract;
       const reopen=kind==='contracts' && body.action==='reopen_contract';
@@ -242,6 +256,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=editingPayment
           ? editStatementPayment(row.payload,statementParent,contract,body,actor,Date.now(),body.receipts===undefined?undefined:receipts)
           : recordStatementPayment(contract,body.amount,actor,Date.now(),receipts);
+        if(transition.ok && paymentSource)transition.contract.payments.at(-1).source=paymentSource;
       }
       else if(saveDraft) transition=saveAddendumDraft(row.payload,contract,body,actor,contractId,Date.now());
       else if(!addendum && !statement && body.action==='correct_paid_contract'){
