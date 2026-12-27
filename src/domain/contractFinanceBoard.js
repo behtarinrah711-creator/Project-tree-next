@@ -1,3 +1,4 @@
+import {tehranTodayJalali} from './wbs/todayDomain.js';
 import {actualPaid,contractStatementTotals,paymentLimit,statementDue,statementAccount,statementReceipts,statementsFor} from './contractStatements.js';
 import {requiresFinanceReview,isContractInFinance,isAddendumVisibleInFinance} from './contractHandoff.js';
 
@@ -47,6 +48,8 @@ export function financeBoard(project){
       documents.some(r=>r.accountingStatus==='accepted')?'تسویه تا این تاریخ':'بدون پرداختنی';
     contracts.push({contract,totals,due,status,waiting:waiting.length});
   }
-  ledger.sort((a,b)=>(b.at||0)-(a.at||0));
+  const day=item=>item.paymentDate||(item.at&&Number.isFinite(Number(item.at))?tehranTodayJalali(new Date(Number(item.at))):'');
+  const days=new Map(ledger.map(item=>[item,day(item)]));
+  ledger.sort((a,b)=>days.get(b).localeCompare(days.get(a))||(b.at||0)-(a.at||0));
   return {contracts,payments,reviews,ledger,total:contracts.reduce((sum,c)=>sum+c.due,0)};
 }

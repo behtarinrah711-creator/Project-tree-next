@@ -37,3 +37,11 @@ test('closed scope cap is counted once across documents and history survives arc
   assert.equal(closed.contracts.length,0);
   assert.equal(closed.ledger.length,1);
 });
+
+test('ledger orders installments by payment day and keeps original indexes for editing',()=>{
+  const b=build([{...invoice,paidAmount:30,payments:[
+    {amount:10,at:1,paymentDate:'1404/02/03'},
+    {amount:20,at:2,paymentDate:'1404/02/01'}
+  ]}]);
+  assert.deepEqual(b.ledger.map(p=>[p.paymentDate,p.paymentIndex]),[['1404/02/03',0],['1404/02/01',1]]);
+});

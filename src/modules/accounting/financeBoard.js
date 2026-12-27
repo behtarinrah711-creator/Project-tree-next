@@ -1,3 +1,4 @@
+import {formatJalaliDisplay} from '../../ui/jalali.js';
 import {financeBoard} from '../../domain/contractFinanceBoard.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import {contractRowData,contractSearchInput,normalizeContractSearch,renderContractCard} from '../contracts/contractsModule.js';
@@ -80,7 +81,7 @@ export function renderFinanceBoard(body,id,mode,query=''){
             edit.onclick=()=>openStatementStep(project,c,r,refresh,{finance:true,step:{id:'paid'},focusPayment:item.paymentIndex});
             card.append(edit);
           }
-          card.append(node('small',item.at?new Date(item.at).toLocaleDateString('fa-IR'):'تاریخ ثبت نشده'));
+          card.append(node('small',item.paymentDate?formatJalaliDisplay(item.paymentDate):item.at?new Date(item.at).toLocaleDateString('fa-IR'):'تاریخ ثبت نشده'));
         }
       }
       list.append(card);

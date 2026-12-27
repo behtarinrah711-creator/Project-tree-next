@@ -882,3 +882,37 @@ test('payment sources require assigned finance write access and each installment
   assert.deepEqual(current().payments.map(p=>p.source.accountId),['bank','cash']);
   assert.equal(current().paidAmount,40);
 });
+
+test('dated installments commit together and edits and voids target one payment',async()=>{
+  const f=fixture();
+  delete f.payload.settings;
+  Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+  const id='statement-00000000-0000-4000-8000-000000000003';
+  const path='/api/v1/projects/p/statements/'+id+'/handoff';
+  assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
+    date:'1404/01/01',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  const current=()=>f.payload.contractStatusReports[0];
+  const act=async(action,fields)=>(await f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path)).status;
+  const first={amount:15,paymentDate:'1404/02/03',receipts:['one']};
+  const second={amount:25,paymentDate:'1404/02/01',receipts:['two']};
+  f.storage.metadata=async key=>({id:key.split('/').pop(),projectId:'p',recordId:id,category:'advance-receipts',uploadedBy:'member'});
+  const pay=changes=>act('record_payment',{payments:[first,{...second,...changes}]});
+  f.setPermissions({modules:{contracts:'full','accounting-contracts':'view'}});
+  assert.equal(await pay(),403);
+  f.setPermissions({modules:{'accounting-contracts':'full'}});
+  assert.equal(await pay({amount:26}),409);
+  assert.equal(await pay({paymentDate:'1404/08/31'}),400);
+  assert.equal(await pay({receipts:['one']}),400);
+  assert.equal(f.commits,1);
+  assert.equal(await pay(),200);
+  assert.equal(current().paidAmount,40);
+  assert.deepEqual(current().payments.map(p=>[p.paymentDate,p.receipts[0].id]),[[first.paymentDate,'one'],[second.paymentDate,'two']]);
+  const at=current().payments[1].at;
+  assert.equal(await act('edit_payment',{paymentIndex:1,paymentDate:'1404/02/02'}),200);
+  assert.equal(current().payments[1].at,at);
+  assert.equal(current().financeHistory.at(-1).previousDate,second.paymentDate);
+  assert.equal(await act('void_statement_payment',{paymentIndex:0,reason:'واریزی تکراری'}),200);
+  assert.equal(current().paidAmount,25);
+  assert.equal(current().payments[0].paymentDate,'1404/02/02');
+  assert.equal(current().financeHistory.at(-1).payment.receipts[0].id,'one');
+});

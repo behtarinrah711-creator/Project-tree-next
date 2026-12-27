@@ -64,6 +64,7 @@ export function renderContractHistory(documentRef,contract,{finance=false,compac
     if(entry.action==='edit_payment'){
       const change=documentRef.createElement('p');
       const info=['واریزی شماره '+(entry.paymentIndex+1).toLocaleString('fa-IR')];
+      if(entry.paymentDate && entry.previousDate!==entry.paymentDate)info.push('تاریخ واریز از '+(entry.previousDate||'نامشخص')+' به '+entry.paymentDate);
       if(entry.previousAmount!==entry.amount)info.push('مبلغ از '+entry.previousAmount.toLocaleString('fa-IR')+' به '+entry.amount.toLocaleString('fa-IR')+' تومان تغییر کرد');
       if(entry.previousReceipts.join()!==entry.receiptIds.join())info.push(!entry.receiptIds.length?'فیش حذف شد':entry.previousReceipts.length?'فیش جایگزین شد':'فیش اضافه شد');
       change.textContent=info.join(' · ');row.appendChild(change);
