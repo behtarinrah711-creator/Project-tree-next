@@ -151,3 +151,15 @@
 .stpl-compact .stpl-name{font-size:14px;line-height:1.55}
 .stpl-compact .stpl-row-detail{font-size:12px;line-height:1.5}
 .stpl-compact .stpl-letter,.stpl-compact .stpl-section-label{font-size:12px;padding:4px 12px}
+
+.stpl-product-cards .stpl-body{background:#f4f6f9;padding-bottom:88px}
+.stpl-product-cards .stpl-letter{background:#f4f6f9}
+.stpl-product-cards .stpl-row{
+  margin:6px 12px;padding:8px 12px;min-height:44px;
+  border:1px solid #dfe5ec;border-radius:12px;background:#fff;
+}
+.stpl-product-cards .stpl-row:active{background:#eaf2ff;border-color:#95b9e6}
+.stpl-product-cards .stpl-name{font-size:14px;font-weight:700;color:#17283e;line-height:1.55}
+.stpl-product-cards .stpl-row-detail{
+  display:block;margin-top:2px;font-size:12px;font-weight:400;color:#647184;line-height:1.5;
+}
