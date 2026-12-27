@@ -1192,8 +1192,7 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
             summary.textContent='جمع واریزی‌ها · '+money(total())+' — '+(total()>remaining?'مازاد · ':'مانده · ')+money(Math.abs(remaining-total()));
           };
           const add=()=>{
-            const box=element('fieldset'),legend=element('legend'),form=element('div','form-template');
-            box.style.cssText='min-width:0;margin:12px 0;padding:12px;border:1px solid #d5dbe2;border-radius:12px';
+            const box=element('fieldset','contract-payment-installment'),legend=element('legend'),form=element('div','form-template');
             list.append(box);
             box.append(legend,form);
             const readSource=mountPaymentSource(box,project,sources);
