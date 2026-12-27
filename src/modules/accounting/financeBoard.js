@@ -1,9 +1,9 @@
 import {formatJalaliDisplay} from '../../ui/jalali.js';
 import {financeBoard} from '../../domain/contractFinanceBoard.js';
 import {projectRepository} from '../../data/projectRepository.js';
-import {contractRowData,contractSearchInput,normalizeContractSearch,renderContractCard} from '../contracts/contractsModule.js';
+import {contractDocumentMenu,contractRowData,contractSearchInput,normalizeContractSearch,renderContractCard} from '../contracts/contractsModule.js';
 import {renderAddendumCard} from '../contracts/contractAddendaView.js';
-import {statementTitle,openStatementStep,renderStatementCard} from '../contracts/contractStatementsView.js';
+import {statementDocumentActions,statementTitle,openStatementStep,renderStatementCard} from '../contracts/contractStatementsView.js';
 import {canWriteContractFinance} from '../contracts/contractFinanceAccess.js';
 import {canWriteProjectModule} from '../roleManagement/permissionState.js';
 
@@ -43,7 +43,13 @@ export function renderFinanceBoard(body,id,mode,query=''){
         list.append(renderContractCard(project,c,{finance:true,financeFilter:'pending',onChanged:refresh}));continue;
       }
       const card=node('article',null,'fb-card');
-      card.append(node('strong',labels.get(c.id).title),node('small',labels.get(c.id).meta));
+      const title=node('strong',labels.get(c.id).title);
+      if(mode==='payments' && r.statementType){
+        const heading=node('div',null,'fb-line');
+        heading.append(title,contractDocumentMenu(statementDocumentActions(project,c,r)));
+        card.append(heading);
+      }else card.append(title);
+      card.append(node('small',labels.get(c.id).meta));
       if(mode==='reviews'){
         card.append(r.statementType?renderStatementCard(project,c,r,refresh,null,{finance:true}):renderAddendumCard(project,r,refresh,true));
       }else if(mode==='contracts'){
