@@ -34,7 +34,7 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
       return field;
     };
     const name=input('نام قلم',item.name,true);
-    const specification=input('مشخصات (اختیاری)',item.specification,false);
+    const specification=input('توضیحات (اختیاری)',item.specification,false);
     const unit=input('واحد',item.unit,true);
     unit.readOnly=true;
     unit.placeholder='انتخاب واحد';

@@ -160,6 +160,7 @@ function openSearchTemplate(opts){
   if(top) top.classList.remove('search-mode');
   const inp=document.getElementById('searchTemplateInput');
   if(inp) inp.value='';
+  page.classList.toggle('stpl-compact',opts.compact===true);
   page.classList.remove('hidden');
   page.setAttribute('aria-hidden','false');
   renderSearchTemplateBody();

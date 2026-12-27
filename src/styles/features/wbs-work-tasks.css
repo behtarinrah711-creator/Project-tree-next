@@ -439,7 +439,7 @@
 
 /* Product catalog */
 .goods-picture{object-fit:contain;border-radius:9px;flex:none}
-.goods-actions{display:flex;gap:8px;padding:12px;background:white;flex:none}
+.goods-actions{display:flex;gap:8px;padding:8px 12px;background:white;flex:none}
 .wbs-input.goods-photo{width:72px;min-height:54px;padding:3px;flex:none}
 .goods-variant{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #ddd;border-radius:12px;margin:6px 0}
 .goods-filters:not([hidden]){display:flex;gap:8px}
@@ -505,3 +505,19 @@
 #accountingPageBody .fb-card>small{color:#546477}
 #accountingPageBody .fb-card>button{background:#145ba8;color:white;border:0;border-radius:9px;min-height:44px;font:inherit}
 #accountingPageBody .fb-card>details>summary{padding-block:10px;border-top:1px solid #edf0f3;color:#145ba8;cursor:pointer}
+
+.goods-compact .wbs-field{
+  display:grid;grid-template-columns: minmax(0,1fr) auto;gap:4px;
+  margin:0 0 9px;padding:0;align-items:center;font-size:13px;
+}
+.goods-compact .wbs-field-label{grid-column:1/-1;font-size:12px;line-height:1.55}
+.goods-compact .wbs-field .wbs-input,.goods-actions .wbs-input,.buy-editor .wbs-input.catalog-select{
+  min-width:0;min-height:40px;height:auto;padding:7px 9px;font-size:14px;line-height:1.6;border-radius:9px;
+}
+.goods-compact .wbs-field .wbs-input:not(.goods-icon){width:100%;overflow-wrap:anywhere}
+.goods-compact .wbs-field textarea.wbs-input{min-height:60px;resize:vertical}
+.goods-compact .wbs-field .goods-icon[hidden]{display:none}
+.goods-catalog > .wbs-input,.goods-catalog .goods-filters .wbs-input,.goods-catalog .project-catalog-tabs .wbs-input{font-size:13px;min-height:40px;padding:6px 9px}
+.wbs-input.goods-card{padding:8px 10px;margin:5px 0;font-size:14px;line-height:1.55}
+.goods-card .goods-meta,.goods-tree-item small{font-size:12px;white-space:pre-line}
+.goods-nested .goods-tree-item{font-size:13px;min-height:42px}
