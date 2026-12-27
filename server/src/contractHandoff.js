@@ -1,3 +1,4 @@
+import {jalaliMonthLength} from '../../src/ui/jalali.js';
 import {paymentSources,sourceSnapshot} from '../../src/domain/paymentSources.js';
 import {routeFinance} from './contractRouting.js';
 import {closureBlocker} from '../../src/domain/contractLifecycle.js';
@@ -136,21 +137,17 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(Number(body.version)!==Number(contract?.handoffVersion||0) || Number(body.updatedAt)!==Number(contract?.updatedAt||0)){
         sendJson(response,409,{message:'قرارداد تغییر کرده است؛ صفحه را به‌روز کنید'});return true;
       }
-      let paymentSource;
+      let sources;
       if(listingSources || body.action==='record_payment'){
         const settings=await client.query('SELECT payload FROM project_financial_settings WHERE project_id=$1',[projectId]);
-        const sources=paymentSources(settings.rows[0]?.payload,row.payload.contacts);
+        sources=paymentSources(settings.rows[0]?.payload,row.payload.contacts);
         if(listingSources){
           sendJson(response,200,{sources});return true;
-        }
-        paymentSource=sourceSnapshot(sources,body.source);
-        if(!paymentSource && (sources.accounts.length || body.source!==undefined)){
-          sendJson(response,400,{message:'مبدأ پرداخت معتبر نیست. حساب، کارت و تنخواه‌دار را دوباره بررسی کنید.'});return true;
         }
       }
       const parent=statement?statementParent:addendum?parentContractOf(row.payload,contract||body):contract;
       const reopen=kind==='contracts' && body.action==='reopen_contract';
-      if(parent?.closedAt && !reopen && !(editingPayment && body.amount===undefined)){
+      if(parent?.closedAt && !reopen && !(editingPayment && body.amount===undefined && body.paymentDate===undefined)){
         sendJson(response,409,{message:'ابتدا قرارداد را از بایگانی خارج کنید'});return true;
       }
       if(statement && ['send_finance','approve_finance'].includes(body.action) &&
@@ -228,35 +225,65 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }
       else if(paidStatementAction)transition=changePaidStatement(row.payload,statementParent,contract,body,actor,Date.now());
       else if(statement && paymentAction){
-        if(contract.pendingStatementCorrection && (!editingPayment || body.amount!==undefined)){sendJson(response,409,{message:'ابتدا درخواست اصلاح را تعیین تکلیف کنید'});return true;}
+        if(contract.pendingStatementCorrection && (!editingPayment || body.amount!==undefined || body.paymentDate!==undefined)){sendJson(response,409,{message:'ابتدا درخواست اصلاح را تعیین تکلیف کنید'});return true;}
         if(statementParent.accountingStatus!=='accepted' && statementParent.approvalHistory?.some(event=>event.action==='edit_contract')){
           sendJson(response,409,{message:'قرارداد ویرایش شده است؛ ابتدا تأیید مالی قرارداد را تکمیل کنید'});return true;
         }
-        if(!editingPayment && body.amount>paymentLimit(row.payload,statementParent,contract)){
-          sendJson(response,409,{message:'مبلغ بیشتر از مانده واقعی قابل پرداخت است'});return true;
+        const batch=!editingPayment && body.payments!==undefined;
+        const items=batch?body.payments:[body];
+        if(!Array.isArray(items)||!items.length||items.some(item=>!item||typeof item!=='object')){
+          sendJson(response,400,{message:'واریزی نامعتبر است'});return true;
         }
-        const receipts=[];
-        if(body.receipts!==undefined){
-          if(!Array.isArray(body.receipts) || body.receipts.length>1){
-            sendJson(response,400,{message:'فیش‌های پرداخت نامعتبرند'});return true;
-          }
-          for(const id of new Set(body.receipts)){
-            if(!storage || typeof id!=='string' || !/^[a-zA-Z0-9-]+$/.test(id) || contract.payments?.some(payment=>payment.receipts?.some(file=>file.id===id))){
-              sendJson(response,400,{message:'فیش پرداخت نامعتبر است'});return true;
+        let next=contract;
+        const today=tehranTodayJalali();
+        const limit=editingPayment?0:paymentLimit(row.payload,statementParent,contract);
+        let total=0;
+        for(const item of items){
+          if(batch || item.paymentDate!==undefined){
+            const date=item.paymentDate;
+            if(typeof date!=='string'||!/^\d{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(date)||
+              date>today || Number(date.slice(-2))>jalaliMonthLength(Number(date.slice(0,4)),Number(date.slice(5,7)))){
+              sendJson(response,400,{message:'تاریخ واریز معتبر نیست'});return true;
             }
-            let file;
-            try{file=await storage.metadata(projectId+'/advance-receipts/'+contractId+'/'+id);}
-            catch(error){if(error.code!=='ENOENT')throw error;}
-            if(!file || file.id!==id || file.category!=='advance-receipts' || file.projectId!==projectId || file.recordId!==contractId || String(file.uploadedBy)!==String(accountId)){
-              sendJson(response,400,{message:'فیش پرداخت معتبر پیدا نشد'});return true;
-            }
-            receipts.push(file);
           }
+          let source;
+          if(!editingPayment){
+            source=sourceSnapshot(sources,item.source);
+            if(!source && (sources.accounts.length || item.source!==undefined)){
+              sendJson(response,400,{message:'مبدأ پرداخت معتبر نیست. حساب، کارت و تنخواه‌دار را دوباره بررسی کنید.'});return true;
+            }
+            if(!Number.isSafeInteger(item.amount)||item.amount<=0){
+              sendJson(response,400,{message:'مبلغ واریز معتبر نیست'});return true;
+            }
+            total+=item.amount;
+            if(total>limit){
+              sendJson(response,409,{message:'مبلغ بیشتر از مانده واقعی قابل پرداخت است'});return true;
+            }
+          }
+          const receipts=[];
+          if(item.receipts!==undefined){
+            if(!Array.isArray(item.receipts) || item.receipts.length>1){
+              sendJson(response,400,{message:'فیش‌های پرداخت نامعتبرند'});return true;
+            }
+            for(const id of new Set(item.receipts)){
+              if(!storage || typeof id!=='string' || !/^[a-zA-Z0-9-]+$/.test(id) || next.payments?.some(payment=>payment.receipts?.some(file=>file.id===id))){
+                sendJson(response,400,{message:'فیش پرداخت نامعتبر است'});return true;
+              }
+              let file;
+              try{file=await storage.metadata(projectId+'/advance-receipts/'+contractId+'/'+id);}
+              catch(error){if(error.code!=='ENOENT')throw error;}
+              if(!file || file.id!==id || file.category!=='advance-receipts' || file.projectId!==projectId || file.recordId!==contractId || String(file.uploadedBy)!==String(accountId)){
+                sendJson(response,400,{message:'فیش پرداخت معتبر پیدا نشد'});return true;
+              }
+              receipts.push(file);
+            }
+          }
+          transition=editingPayment
+            ? editStatementPayment(row.payload,statementParent,next,body,actor,Date.now(),item.receipts===undefined?undefined:receipts)
+            : recordStatementPayment(next,item.amount,actor,Date.now(),receipts,item.paymentDate||today,source);
+          if(!transition.ok)break;
+          next=transition.contract;
         }
-        transition=editingPayment
-          ? editStatementPayment(row.payload,statementParent,contract,body,actor,Date.now(),body.receipts===undefined?undefined:receipts)
-          : recordStatementPayment(contract,body.amount,actor,Date.now(),receipts);
-        if(transition.ok && paymentSource)transition.contract.payments.at(-1).source=paymentSource;
       }
       else if(saveDraft) transition=saveAddendumDraft(row.payload,contract,body,actor,contractId,Date.now());
       else if(!addendum && !statement && body.action==='correct_paid_contract'){

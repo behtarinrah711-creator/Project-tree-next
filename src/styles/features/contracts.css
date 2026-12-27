@@ -2262,3 +2262,11 @@ details.contract-project-path > summary{cursor:pointer;}
   content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);
 }
 .contract-workflow-toggle[aria-expanded="true"]::after{transform:rotate(225deg)}
+
+.contract-payment-installment{
+  min-width:0;
+  margin:12px 0;
+  padding:12px;
+  border:1px solid #d5dbe2;
+  border-radius:12px;
+}

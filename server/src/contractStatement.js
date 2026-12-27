@@ -135,17 +135,17 @@ export function currentStatementBasis(project,parent,record){
     operations.every((op,i)=>op.statementProgress.cumulative===record.operations?.[i]?.statementProgress?.cumulative);
 }
 
-export function recordStatementPayment(statement,value,actor,at,receipts=[]){
+export function recordStatementPayment(statement,value,actor,at,receipts=[],paymentDate,source){
   if(receipts.length>1)return fail('برای هر پرداخت فقط یک فیش انتخاب کنید');
   if(statement.accountingStatus!=='accepted' || !Number.isSafeInteger(value) || value<=0 || value>statement.netAmount-actualPaid(statement)){
     return fail('مبلغ پرداخت باید در محدوده مانده قابل پرداخت باشد');
   }
-  const paymentEvent={action:'record_payment',at,actor,amount:value};
+  const paymentEvent={action:'record_payment',at,actor,amount:value,paymentDate};
   return {ok:true,contract:{...statement,
     approvalHistory:[...(statement.approvalHistory||[]),paymentEvent],
       financeHistory:[...(statement.financeHistory||[]),paymentEvent],
     paidAmount:actualPaid(statement)+value,updatedAt:at,
-    payments:[...(statement.payments||[]),{amount:value,actor,at,...(receipts.length?{receipts}:{})}]}};
+    payments:[...(statement.payments||[]),{amount:value,actor,at,paymentDate,...(source?{source}:{}),...(receipts.length?{receipts}:{})}]}};
 }
 
 const correctionFields=['date','note','operations','workEntries','statementAmount','stageAmount',
@@ -155,7 +155,7 @@ const statementRevision=record=>Object.fromEntries(correctionFields.filter(key=>
 export function changePaidStatement(project,parent,statement,body,actor,at){
   const action=body.action;
   const reason=typeof body.reason==='string'?body.reason.trim():'';
-  if(statement?.accountingStatus!=='accepted' || statement.statementType!=='interim' || !(statement.paidAmount>0))
+  if(statement?.accountingStatus!=='accepted' || (statement.statementType!=='interim' && action!=='void_statement_payment') || !(statement.paidAmount>0))
     return fail('این عملیات برای صورت‌وضعیت موقت تأییدشده با پرداخت ثبت‌شده در دسترس است');
   const pending=statement.pendingStatementCorrection;
   if(action!=='approve_statement_correction' && (reason.length<5 || reason.length>2000))
@@ -176,6 +176,10 @@ export function changePaidStatement(project,parent,statement,body,actor,at){
     if(!payment || !(payment.amount>0) || payment.amount>statement.paidAmount)return fail('پرداخت انتخاب‌شده معتبر نیست');
     if(!statement.addendumId && statementsFor(project,parent.id).some(item=>item.addendumId && item.paidAmount>0))
       return fail('ابتدا پرداخت‌های وابسته به الحاقیه را تعیین تکلیف کنید');
+    if(statement.statementType!=='interim' && statementsFor(project,parent.id).some(r=>
+      r.id!==statement.id && r.statementType && r.accountingStatus!=='rejected' &&
+      (!statement.createdAt || !r.createdAt || r.createdAt>statement.createdAt)))
+      return fail('ابتدا اسناد بعدی را تعیین تکلیف کنید');
     event.payment=payment;
     event.amount=payment.amount;
     return save({paidAmount:statement.paidAmount-payment.amount,payments:payments.filter((_,i)=>i!==index)});
@@ -234,9 +238,10 @@ export function editStatementPayment(project,parent,statement,body,actor,at,rece
     return fail('به دلیل وجود سند بعدی یا محدودیت قرارداد فقط فیش قابل ویرایش است');
   const before=previous.receipts||[],after=receipts??before;
   const receiptChanged=receipts!==undefined && (before.length||after.length);
-  if(!delta&&!receiptChanged)return fail('تغییری ثبت نشده است');
-  payments[index]={...previous,amount,receipts:after};
-  const event={action:'edit_payment',paymentIndex:index,actor,at,amount,previousAmount:previous.amount,
+  const paymentDate=body.paymentDate??previous.paymentDate;
+  if(!delta&&!receiptChanged&&paymentDate===previous.paymentDate)return fail('تغییری ثبت نشده است');
+  payments[index]={...previous,amount,paymentDate,receipts:after};
+  const event={action:'edit_payment',paymentDate,previousDate:previous.paymentDate,paymentIndex:index,actor,at,amount,previousAmount:previous.amount,
     previousReceipts:before.map(r=>r.id),receiptIds:after.map(r=>r.id),paymentAt:previous.at};
   return {ok:true,contract:{...statement,payments,paidAmount:paid+delta,updatedAt:at,
     approvalHistory:[...(statement.approvalHistory||[]),event],

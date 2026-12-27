@@ -159,7 +159,7 @@ export function finalStatementSummary(project,contract){
 // A release consumes the withheld balance on finance acceptance, even before cash is paid.
 export function statementReceipts(record){
   const rows=(record.payments||[]).filter(p=>p && !p.trashed && amount(p.amount)>0)
-    .map(p=>({amount:amount(p.amount),at:p.at||null,receipts:(p.receipts||[]).map(f=>f.name||f.originalName||f.id||'فیش')}));
+    .map(p=>({amount:amount(p.amount),at:p.at||null,...(p.paymentDate?{paymentDate:p.paymentDate}:{}),receipts:(p.receipts||[]).map(f=>f.name||f.originalName||f.id||'فیش')}));
   const recorded=(record.payments||[]).reduce((sum,p)=>sum+Math.max(0,amount(p?.amount)),0);
   const legacy=amount(record.paidAmount)-recorded;
   if(legacy>0)rows.push({amount:legacy,at:null,receipts:[]});

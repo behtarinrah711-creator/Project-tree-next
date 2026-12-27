@@ -184,7 +184,7 @@ function retentionHistory(ledger){
     rows.push([label,amounts.join('، ')||(entry.payments.length?'ریز واریز در ادامه':'بدون واریز')]);
     for(const payment of entry.payments){
       const timestamp=Number(payment.at);
-      const day=timestamp && Number.isFinite(new Date(timestamp).getTime())?date.format(timestamp):'';
+      const day=payment.paymentDate?formatJalaliDisplay(payment.paymentDate):timestamp && Number.isFinite(new Date(timestamp).getTime())?date.format(timestamp):'';
       rows.push([['واریز',day].filter(Boolean).join(' '),money(payment.amount)]);
     }
   }
@@ -943,7 +943,12 @@ function statementPreviewContent(project,contract,record,signature=null){
     return documentNode;
   }
 
-function mountPaymentSource(root,project,record){
+function paymentDateField(form,date,setDate){
+  ftSelectRow(form,'تاریخ واریز',date?formatJalaliDisplay(date):'انتخاب تاریخ',
+    ()=>openJalaliPicker(date||todayJalaliStr(),setDate,{maxToday:true}));
+}
+
+function mountPaymentSource(root,project,sources){
   const area=element('section','form-template','در حال دریافت حساب‌ها…');
   root.append(area);
   let data,manual={},chosen={};
@@ -980,7 +985,7 @@ function mountPaymentSource(root,project,record){
     }
     if(Object.keys(manual).length)area.append(button('پاک کردن انتخاب‌ها',()=>{manual={};paint();}));
   }
-  saveContractHandoff(project.id,record,'payment_sources').then(result=>{data=result;paint();})
+  sources.then(result=>{data=result;paint();})
     .catch(error=>{area.textContent=error.message;});
   return ()=>{
     if(!data){toast('حساب‌ها دریافت نشده‌اند. فرم را دوباره باز کنید.');return null;}
@@ -1135,27 +1140,36 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
           if(payment.receipts?.length)uploaders.push(attach(receipt,payment.receipts,true));
           details.append(receipt,element('strong','',money(payment.amount)));
           entry.append(details);
+          if(payment.paymentDate)entry.append(element('p','','تاریخ واریز · '+formatJalaliDisplay(payment.paymentDate)));
           if(payment.source)entry.append(element('small','','مبدأ پرداخت · '+payment.source.label));
           if(financeWritable && approvedStatement(record)){
             const edit=actionButton(payment.receipts?.length?'ویرایش پرداخت و فیش':'ویرایش پرداخت یا افزودن فیش',()=>{
               edit.hidden=true;
               const editor=element('section'),form=element('div','form-template'),container=element('section');
               entry.append(editor);
-              let value=String(payment.amount);
+              let value=String(payment.amount),paymentDate=payment.paymentDate;
               const paint=()=>{
                 form.replaceChildren();
+                paymentDateField(form,paymentDate,next=>{paymentDate=next;paint();});
                 ftNumberRow(form,'مبلغ واریزی',value,next=>{value=next;},{suffix:'تومان',onCommit:paint});
               };
               if(!contract.closedAt&&!pending)paint();
               editor.append(form,element('small','',payment.receipts?.length?'با انتخاب فیش جدید، فیش قبلی جایگزین می‌شود.':'تصویر فیش اختیاری است.'),container);
               const files=[],uploader=attach(container,files,false);
               uploaders.push(uploader);
+              const remove=element('input');
+              remove.type='checkbox';
+              if(payment.receipts?.length){
+                const label=element('label');
+                label.append(remove,' حذف فیش قبلی');
+                editor.append(label);
+              }
               editor.append(actionButton('ذخیره تغییرات',()=>{
                 if(uploader.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
                 const amount=numericValue(value);
-                if(amount===payment.amount&&!files.length){toast('تغییری ثبت نشده است');return;}
-                run('edit_payment',{paymentIndex,...(amount!==payment.amount?{amount}:{}),
-                  ...(files.length?{receipts:files.map(file=>file.id)}:{})});
+                if(amount===payment.amount&&!files.length&&!remove.checked&&paymentDate===payment.paymentDate){toast('تغییری ثبت نشده است');return;}
+                run('edit_payment',{paymentIndex,...(paymentDate!==payment.paymentDate?{paymentDate}:{}),...(amount!==payment.amount?{amount}:{}),
+                  ...(files.length||remove.checked?{receipts:files.map(file=>file.id)}:{})});
               }),actionButton('انصراف',()=>{
                 uploader.destroy();uploaders.splice(uploaders.indexOf(uploader),1);editor.remove();edit.hidden=false;
               }));
@@ -1163,31 +1177,64 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
             entry.append(edit);
             if(focusPayment===paymentIndex)edit.click();
           }
-          if(correctable && !pending && !contract.closedAt)entry.append(actionButton('ابطال ثبت پرداخت',()=>openContractReasonSheet({
+          if(financeWritable && approvedStatement(record) && !pending && !contract.closedAt)entry.append(actionButton('حذف واریزی',()=>openContractReasonSheet({
             title:'ابطال ثبت پرداخت',historyKey:'void-statement-payment:'+record.id,
             fieldLabel:'دلیل ابطال ثبت پرداخت (الزامی)',
             submit:reason=>run('void_statement_payment',{paymentIndex,reason}),
           }),'danger'));
         }
         if(focusPayment===null && !contract.closedAt && financeWritable && approvedStatement(record) && remaining && !pending){
-          const form=element('div','form-template'),files=[];
-          root.append(form);
-          const readSource=mountPaymentSource(root,project,record);
-          let amountValue='';
-          const repaint=()=>{
-            form.replaceChildren();
-            ftNumberRow(form,'مبلغ واریزی',amountValue,value=>{amountValue=value;},{suffix:'تومان',onCommit:repaint});
+          const list=element('div'),summary=element('p'),rows=[];
+          const sources=saveContractHandoff(project.id,record,'payment_sources');
+          const total=()=>rows.reduce((sum,row)=>sum+numericValue(row.value),0);
+          const refresh=()=>{
+            rows.forEach((row,i)=>{row.legend.textContent='واریزی '+format.format(i+1);});
+            summary.textContent='جمع واریزی‌ها · '+money(total())+' — '+(total()>remaining?'مازاد · ':'مانده · ')+money(Math.abs(remaining-total()));
           };
-          repaint();
-          const container=element('section');
-          root.append(element('small','','تصویر فیش اختیاری است و بعداً هم می‌توانید آن را اضافه کنید.'),container);
-          const uploader=attach(container,files,false);uploaders.push(uploader);
+          const add=()=>{
+            const box=element('fieldset','contract-payment-installment'),legend=element('legend'),form=element('div','form-template');
+            list.append(box);
+            box.append(legend,form);
+            const readSource=mountPaymentSource(box,project,sources);
+            const container=element('section'),files=[];
+            box.append(element('small','','تصویر فیش اختیاری است.'),container);
+            const uploader=attach(container,files,false);
+            uploaders.push(uploader);
+            const row={legend,readSource,files,uploader,paymentDate:todayJalaliStr(),value:''};
+            rows.push(row);
+            const repaint=()=>{
+              form.replaceChildren();
+              paymentDateField(form,row.paymentDate,next=>{row.paymentDate=next;repaint();});
+              ftNumberRow(form,'مبلغ واریزی',row.value,value=>{row.value=value;refresh();},{suffix:'تومان',onCommit:repaint});
+              refresh();
+            };
+            box.append(actionButton('حذف واریزی',()=>{
+              if(uploader.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
+              uploader.destroy();
+              uploaders.splice(uploaders.indexOf(uploader),1);
+              rows.splice(rows.indexOf(row),1);
+              box.remove();
+              refresh();
+            },'danger'));
+            repaint();
+          };
+          const addRow=element('div');
+          addRow.append(actionButton('＋ افزودن واریزی',add));
+          root.append(list,addRow,summary);
+          add();
           root.append(actionButton('ثبت پرداخت',()=>{
-            if(uploader?.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
-            if(numericValue(amountValue)>remaining){toast('مبلغ از مانده قابل پرداخت بیشتر است');return;}
-            const origin=readSource();
-            if(!origin)return;
-            run('record_payment',{...origin,amount:numericValue(amountValue),...(files.length?{receipts:files.map(file=>file.id)}:{})});
+            if(!rows.length){toast('یک واریزی اضافه کنید');return;}
+            if(total()>remaining){toast('جمع واریزی‌ها بیشتر از مانده است');return;}
+            const payments=[];
+            for(const row of rows){
+              if(row.uploader.isBusy()){toast('ابتدا بارگذاری فیش را کامل کنید');return;}
+              const amount=numericValue(row.value);
+              if(!amount){toast('مبلغ واریزی '+format.format(payments.length+1)+' را وارد کنید');return;}
+              const origin=row.readSource();
+              if(!origin)return;
+              payments.push({...origin,amount,paymentDate:row.paymentDate,receipts:row.files.map(file=>file.id)});
+            }
+            run('record_payment',{payments});
           }));
         }
       }
