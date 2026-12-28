@@ -119,7 +119,7 @@ function statusFields(root,projectId,entity,day,onStatus){
   for(const [value,label] of [['active','فعال است'],['inactive','غیرفعال است'],['unknown','هنوز مشخص نیست']]){
     const button=document.createElement('button');
     button.type='button';button.value=value;button.textContent=label;
-    button.onclick=()=>{clearReportError(buttons);clearReportError(reason);state.status=value;paint();};
+    button.onclick=()=>{clearReportError(buttons);clearReportError(reason);state.status=value;state.selected=true;paint();};
     choices.push(button);buttons.append(button);
   }
   row.append(buttons);
@@ -381,7 +381,8 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
       const correctionReason=root.querySelector('[name="reportCorrectionReason"]')?.value || '';
-      const statusOnly=purchaseReport && statusControls && !noteOnly && !current &&
+      const statusOnly=statusControls && !noteOnly && !current && (purchaseReport || dailyStatus.selected) &&
+        !workFields?.dirty() &&
         dailyStatus.status!=='inactive' && !description.trim() && !photos.length;
       root.querySelectorAll('[aria-invalid="true"]').forEach(clearReportError);
       const descriptionField=root.querySelector('[name="reportDescription"]');
@@ -437,6 +438,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
       }
       const finish=()=>{
         if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && reportedProgress===100 && ['approved','pending_approval'].includes(result.entity.completionState)) onSubmitted?.(result.entity);
+        if(statusOnly)toast('فقط وضعیت کار ذخیره شد؛ گزارشی ثبت نشد');
         onChanged?.();
         saved=true;
         return true;
