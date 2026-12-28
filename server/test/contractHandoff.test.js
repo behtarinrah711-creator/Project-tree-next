@@ -6,7 +6,7 @@ import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 import {createContractHandoffHandler} from '../src/contractHandoff.js';
 import {createFileUploadHandler} from '../src/fileUploads.js';
 const file={id:'file-one',projectId:'p',category:'contracts',recordId:'c',name:'signed.jpg',mime:'image/jpeg',uploadedBy:'member'};
-function fixture(financialSettings){
+function fixture(financialSettings,accountId='member'){
   let payload={id:'p',settings:{contractFinanceReview:{contracts:true,documents:true}},
     contacts:[{id:'reviewer',phones:['0912']}],projectMembers:[{mobile:'0912',status:'active'}],contracts:[{id:'c',financeContactIds:['reviewer'],status:'final',approvalStatus:'approved',updatedAt:1}]};
   let permissions={modules:{contracts:'create'}},active='active',commits=0;
@@ -18,7 +18,7 @@ function fixture(financialSettings){
     if(sql==='COMMIT')commits++;
     return {rows:[]};
   },release(){}};
-  const pool={connect:async()=>client,query:async sql=>({rows:sql.includes('SELECT account_id')?[{account_id:'member'}]:[{owner_account_id:'owner',payload,phone:'0912',membership_status:active,permissions}]})};
+  const pool={connect:async()=>client,query:async sql=>({rows:sql.includes('SELECT account_id')?[{account_id:accountId}]:[{owner_account_id:'owner',payload,phone:'0912',membership_status:active,permissions}]})};
   const storage={metadata:async key=>{if(key!=='p/contracts/c/file-one')throw Object.assign(Error(),{code:'ENOENT'});return file;},read:async()=>Buffer.from('image')};
   const handler=createContractHandoffHandler({pool,sessionSecret:'s',storage});
   return {get payload(){return payload;},get commits(){return commits;},setPermissions(value){permissions=value;},deactivate(){active='inactive';},pool,storage,
@@ -915,4 +915,55 @@ test('dated installments commit together and edits and voids target one payment'
   assert.equal(current().paidAmount,25);
   assert.equal(current().payments[0].paymentDate,'1404/02/02');
   assert.equal(current().financeHistory.at(-1).payment.receipts[0].id,'one');
+});
+
+test('only owner can trash an unpaid approved statement without dependent documents',async()=>{
+  const id='statement-00000000-0000-4000-8000-000000000003';
+  for(const [account,patch,dependent,status] of [
+    ['member',{},false,409],['owner',{paidAmount:1},false,409],
+    ['owner',{payments:[{amount:1}]},false,409],['owner',{},true,409],['owner',{},false,200]
+  ]){
+    const f=fixture(undefined,account);
+    f.setPermissions({modules:{contracts:'full'}});
+    const record={id,contractId:'c',statementType:'interim',sequence:1,status:'final',approvalStatus:'approved',
+      accountingStatus:'accepted',accountingPackage:{contract:{}},netAmount:40,...patch};
+    f.payload.contractStatusReports=[record];
+    if(dependent)f.payload.contractStatusReports.push({...record,id:'next',sequence:2});
+    const response=await f.call({action:'delete_statement',owner:true,version:0,updatedAt:0},'/api/v1/projects/p/statements/'+id+'/handoff');
+    assert.equal(response.status,status);
+    assert.equal(f.commits,status===200?1:0);
+    if(status===200){
+      const deleted=f.payload.contractStatusReports[0];
+      assert.equal(deleted.trashed,true);
+      assert.equal(deleted.deletedBy,'owner');
+      assert.equal(deleted.approvalHistory.at(-1).action,'delete_statement');
+    }
+  }
+});
+
+test('owner deletion covers all contract document types and respects addendum links',async()=>{
+  for(const [statementType,paymentPurpose] of [['final'],['retention-release'],['advance'],['advance','on-account'],[null]]){
+    const addendum=!statementType;
+    const id=(addendum?'addendum':'statement')+'-00000000-0000-4000-8000-000000000003';
+    const collection=addendum?'contractAddenda':'contractStatusReports';
+    const path='/api/v1/projects/p/'+(addendum?'addenda':'statements')+'/'+id+'/handoff';
+    const body={action:addendum?'delete_addendum':'delete_statement',version:0,updatedAt:0};
+    for(const account of ['member','owner']){
+      const f=fixture(undefined,account);
+      f.setPermissions({modules:{contracts:'full'}});
+      const doc={id,status:'final',approvalStatus:'approved',accountingStatus:'accepted',accountingPackage:{contract:{}},
+        ...(addendum?{parentContractId:'c'}:{statementType,paymentPurpose,contractId:'c'})};
+      f.payload[collection]=[doc];
+      if(addendum){
+        f.payload.contractStatusReports=[{id:'child',contractId:'c',addendumId:id,status:'draft'}];
+        assert.equal((await f.call(body,path)).status,409);
+        f.payload.contractStatusReports[0].trashed=true;
+      }
+      doc.paidAmount=10;
+      assert.equal((await f.call(body,path)).status,409);
+      doc.paidAmount=0;
+      assert.equal((await f.call(body,path)).status,account==='owner'?200:409);
+      assert.equal(!!f.payload[collection][0].trashed,account==='owner');
+    }
+  }
 });
