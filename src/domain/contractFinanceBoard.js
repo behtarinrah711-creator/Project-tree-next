@@ -2,7 +2,12 @@ import {tehranTodayJalali} from './wbs/todayDomain.js';
 import {actualPaid,contractStatementTotals,paymentLimit,statementDue,statementAccount,statementReceipts,statementsFor} from './contractStatements.js';
 import {requiresFinanceReview,isContractInFinance,isAddendumVisibleInFinance} from './contractHandoff.js';
 
-export function financeBoard(project){
+import {routeFinance} from './financeRouting.js';
+
+export function financeBoard(input){
+  // Route on detached arrays. Viewing the queue must not change workspace versions.
+  const project=routeFinance({...input,contracts:[...(input.contracts||[])],
+    contractAddenda:[...(input.contractAddenda||[])],contractStatusReports:[...(input.contractStatusReports||[])]});
   const contracts=[],payments=[],reviews=[],ledger=[];
   for(const contract of project.contracts||[]){
     if(contract.trashed)continue;
