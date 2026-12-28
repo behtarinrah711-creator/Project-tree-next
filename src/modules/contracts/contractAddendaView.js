@@ -1,5 +1,5 @@
 import { contractActionsMenu } from './contractActionsMenu.js';
-import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
+import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteAddendumRecord, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
 import { syncContractPartyData } from '../../domain/contractPartyData.js';
 import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
 import { isAddendumVisibleInFinance } from '../../domain/contractHandoff.js';
@@ -280,6 +280,7 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
         openAddendumForm(project,parent,record,onChanged);
       } : undefined,
     onDelete:!approval && !finance && canDeleteContractAddenda(window.KarhaSaosaWorkspaceAccess?.[project.id])
+      && (nested || canDeleteAddendumRecord(addendum,{owner:window.KarhaSaosaWorkspaceAccess?.[project.id]?.role==='owner'}))
       ? ()=>{
         openConfirm('آیا می‌خواهید این الحاقیه را حذف کنید؟',async()=>{
           if(await review('delete_addendum'))toast('الحاقیه'+(addendum.contractNo?' به شماره '+addendum.contractNo:'')+' حذف شد.');
