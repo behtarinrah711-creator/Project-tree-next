@@ -162,5 +162,11 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
   await expect(sheet.locator('.purchase-form')).toHaveCount(0);
   await sheet.getByText('انتخاب از بانک کالا').click();
   await expect(page.getByText('انتخاب کالا',{exact:true}).first()).toBeVisible();
-  await expect(page.getByText('چسب کاشی آزمایشی · بسته · K-E2E',{exact:true})).toBeVisible();
+  const product=page.locator('#searchTemplatePage.stpl-product-cards .stpl-row[data-id="e2e-adhesive"]');
+  await expect(product).toBeVisible();
+  await expect(product.locator('.stpl-name')).toHaveText(/^چسب کاشی آزمایشی\s*بسته$/);
+  await expect(product.locator('.stpl-row-detail')).toHaveText('بسته');
+  await expect(product.locator('.stpl-row-detail')).toBeVisible();
+  await expect(product).not.toContainText('K-E2E');
+  await expect(product.locator('.stpl-avatar')).toBeHidden();
 });

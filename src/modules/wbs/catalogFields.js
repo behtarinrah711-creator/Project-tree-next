@@ -7,7 +7,7 @@ import {decimal} from '../../domain/wbs/catalogSteel.js';
 
 export function chooseUnit(list,select,add){
   openSearchPicker({title:'انتخاب واحد',listTitle:'واحدها',selectedTitle:'واحد منتخب',
-    contextKey:'goods-units',showStar:false,showAdd:!!add,
+    compact:true,contextKey:'goods-units',showStar:false,showAdd:!!add,
     items:[...new Set(list)].map(name=>({id:name,name})),
     onSelect:item=>select(item.id),onAdd:()=>{window.KarhaSearchTemplate?.close(false);add?.();}});
 }
