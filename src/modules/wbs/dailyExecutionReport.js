@@ -44,7 +44,6 @@ function clearReportError(control){
   if(!hint)return;
   hint.remove();
   control.removeAttribute('aria-invalid');
-  control.style.removeProperty('outline');
   reportErrors.delete(control);
 }
 
@@ -52,10 +51,9 @@ function reportError(control,message){
   clearReportError(control);
   const hint=control.ownerDocument.createElement('small');
   hint.textContent=message;
-  hint.style.cssText='display:block;color:#b42318;margin-top:4px';
+  hint.className='today-report-field-error';
   hint.setAttribute('role','alert');
   control.setAttribute('aria-invalid','true');
-  control.style.outline='2px solid #b42318';
   control.after(hint);
   reportErrors.set(control,hint);
 }
