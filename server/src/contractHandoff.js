@@ -191,11 +191,12 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
           updatedAt:at,handoffVersion:Number(contract.handoffVersion||0)+1,
           approvalHistory:[...(contract.approvalHistory||[]),{action:body.action,actor,at}]}};
       }else if(deleteStatement){
-        if(!canDeleteContractDocument(contract)){
+        if(!canDeleteContractDocument(contract,{owner:owner && !assistant})){
           sendJson(response,409,{message:'صورت‌وضعیت در وضعیت فعلی قابل حذف نیست'});return true;
         }
         const at=Date.now();
-        transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at}};
+        transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at,
+          approvalHistory:[...(contract.approvalHistory||[]),{action:'delete_statement',actor,at}]}};
       }else if(deleteAddendum){
         if(!canDeleteAddendumRecord(contract)){
           sendJson(response,409,{message:'این الحاقیه در وضعیت فعلی قابل حذف نیست'});return true;
@@ -358,7 +359,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(statement && saveDraft && !requiresFinanceReview(row.payload,transition.contract) && transition.contract.netAmount>0 && !transition.contract.paymentDestination){
         sendJson(response,400,{message:'برای پرداخت، حساب مقصد را انتخاب کنید'});return true;
       }
-      if(contract?.accountingStatus==='accepted' && transition.contract.accountingStatus!=='accepted'){
+      if(deleteStatement || (contract?.accountingStatus==='accepted' && transition.contract.accountingStatus!=='accepted')){
         const dependent=statement
           ? contract.statementType!=='advance' && hasDependentStatement(row.payload,contract)
           : (row.payload.contractStatusReports||[]).some(item=>!item.trashed &&

@@ -40,7 +40,11 @@ export function canReuseReturnedSignature(contract){
     && JSON.stringify(operationValues(contract))===JSON.stringify(operationValues(previous));
 }
 
-export function canDeleteContractDocument(document){
+export function canDeleteContractDocument(document,{owner=false}={}){
+  if(document?.payments?.some(p=>p && !p.trashed && Number(p.amount)>0))return false;
+  if(owner && ['interim','final'].includes(document?.statementType) && !document.trashed &&
+    !document.signedAt && document.signatureStatus!=='signed' && !document.pendingStatementCorrection &&
+    !(Number(document.paidAmount)>0))return true;
   const unsentAdvance=document?.statementType==='advance' && document.approvalStatus==='pending'
     && canEditAdvanceRequest(document) && !hasAdvanceSubmission(document);
   return !!document && !document.trashed && !document.signedAt && document.signatureStatus!=='signed'
