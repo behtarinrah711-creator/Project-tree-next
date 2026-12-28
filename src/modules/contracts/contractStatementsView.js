@@ -1248,6 +1248,31 @@ export function openStatementAction(project,contract,record,onChanged,{approval,
   return openStatementStep(project,contract,record,onChanged,{approval,step,openSheet});
 }
 
+export function statementDocumentActions(project,contract,record){
+  const title=statementTitle(record);
+  const buildDocument=()=>statementPreviewContent(project,contract,record);
+  return {
+    onPreview:trigger=>openContractPreview(project,contract,{trigger,documentPreview:{title:'پیش‌نمایش '+title,content:buildDocument()}}),
+    onExport:trigger=>{
+      const documentNode=buildDocument();
+      let inlineSignature=null;
+      if(record.statementType==='advance'){
+        const approver=currentExecutionActor(project);
+        const approvalEvent=record.approvalHistory?.findLast(event=>event.action==='approve' && event.actor?.id===approver.id);
+        const approved=approver.contactId && (record.approvedContactIds||[]).map(String).includes(approver.contactId);
+        const name=approved && approvalEvent ? approver.name || approvalEvent.actor.name : '';
+        inlineSignature={name,build:image=>statementPreviewContent(
+          project,contract,record,image&&name?{image,name}:null
+        ).outerHTML};
+      }
+      const exportContract=record.statementType==='advance'
+        ? {...contract,title}
+        : {title,contractNo:contract.contractNo||''};
+      openContractExport(project,exportContract,{trigger,markup:documentNode.outerHTML,inlineSignature});
+    },
+  };
+}
+
 export function renderStatementCard(project,contract,record,onChanged,approval,{finance=false}={}){
   record=restoreRejectedStatement(record);
   const row=element('article','contract-row');
@@ -1259,7 +1284,7 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
   const writable=!finance && !approval && record.statementType && canWriteProjectModule(project.id,'contracts');
   const deletable=writable && canDeleteContractAddenda(window.KarhaSaosaWorkspaceAccess?.[project.id]);
   const editable=record.statementType==='advance'?canEditAdvanceRequest(record):record.status==='draft';
-  const buildDocument=()=>statementPreviewContent(project,contract,record);
+  const documentActions=statementDocumentActions(project,contract,record);
   const writableFinance=finance && record.statementType==='interim' && approvedStatement(record) && record.paidAmount>0 &&
     canWriteContractFinance(project,record.contractId);
   const paidStep=()=>open(undefined,{id:'paid'});
@@ -1279,30 +1304,14 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
       }
       toast(title+' در وضعیت فعلی قابل ویرایش نیست');
     }:undefined,
-    onExport:trigger=>{
-      const documentNode=buildDocument();
-      let inlineSignature=null;
-      if(record.statementType==='advance'){
-        const approver=currentExecutionActor(project);
-        const approvalEvent=record.approvalHistory?.findLast(event=>event.action==='approve' && event.actor?.id===approver.id);
-        const approved=approver.contactId && (record.approvedContactIds||[]).map(String).includes(approver.contactId);
-        const name=approved && approvalEvent ? approver.name || approvalEvent.actor.name : '';
-        inlineSignature={name,build:image=>statementPreviewContent(
-          project,contract,record,image&&name?{image,name}:null
-        ).outerHTML};
-      }
-      const exportContract=record.statementType==='advance'
-        ? {...contract,title}
-        : {title,contractNo:contract.contractNo||''};
-      openContractExport(project,exportContract,{trigger,markup:documentNode.outerHTML,inlineSignature});
-    },
+    onExport:documentActions.onExport,
     onDelete:deletable?()=>{
       if(!canDeleteContractDocument(record)){toast(title+' در وضعیت فعلی قابل حذف نیست');return;}
       openConfirm('آیا می‌خواهید '+title+' را حذف کنید؟',()=>saveContractHandoff(project.id,record,'delete_statement')
         .then(()=>{onChanged();toast(title+(record.addendumNo?' ('+record.addendumNo+')':'')+' حذف شد.');})
         .catch(error=>toast(error.message)),'بله',{cancelLabel:'خیر'});
     }:undefined,
-  },{showPath:false,onHistory:()=>openContractHistory(record,{finance}),onPreview:trigger=>openContractPreview(project,contract,{trigger,documentPreview:{title:'پیش‌نمایش '+title,content:buildDocument()}}),progress});
+  },{showPath:false,onHistory:()=>openContractHistory(record,{finance}),onPreview:documentActions.onPreview,progress});
   heading.className+=' contract-card-heading--nested-addendum';
   const main=heading.children[0];
   main.children[0].textContent=title;

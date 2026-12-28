@@ -112,6 +112,14 @@ export function setContractSheetIdentity(sheet,project,contract){
   appendSheetPath(sheet,title+' · '+number);
 }
 
+export function contractDocumentMenu({onPreview,onExport}){
+  const menu=contractActionsMenu({
+    onExport,
+    extraActions:[['مشاهده',contractToolbarIcons.visibility,()=>onPreview(menu.firstElementChild)]],
+  });
+  return menu;
+}
+
 export function renderContractCardHeading(project, contract, menu, {titlePrefix="",showPath=true,onPreview,onDocumentPreview,onSummary,onHistory,progress}={}){
   const {title,number,created}=contractRowData(project.id,contract);
   const path=!showPath || titlePrefix?'':contractProjectPath(project,contract);
