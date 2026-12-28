@@ -679,3 +679,6 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .buy-export button:disabled{opacity:.5}
 
 .buy-export .purchase-print-frame{position:fixed;width:0;height:0;border:0}
+
+.today-report-sheet [aria-invalid="true"]{outline:2px solid #b42318;}
+.today-report-sheet .today-report-field-error{display:block;color:#b42318;margin-top:4px;}

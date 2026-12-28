@@ -38,6 +38,33 @@ export function appendReportPhotos(root,photos){
   }
 }
 
+const reportErrors=new WeakMap();
+function clearReportError(control){
+  const hint=reportErrors.get(control);
+  if(!hint)return;
+  hint.remove();
+  control.removeAttribute('aria-invalid');
+  reportErrors.delete(control);
+}
+
+function reportError(control,message){
+  clearReportError(control);
+  const hint=control.ownerDocument.createElement('small');
+  hint.textContent=message;
+  hint.className='today-report-field-error';
+  hint.setAttribute('role','alert');
+  control.setAttribute('aria-invalid','true');
+  control.after(hint);
+  reportErrors.set(control,hint);
+}
+
+function revealReportError(root){
+  const first=Array.from(root.querySelectorAll('[aria-invalid="true"]')).find(control=>reportErrors.has(control));
+  if(!first)return false;
+  first.scrollIntoView({block:'center'});
+  return true;
+}
+
 function statusFields(root,projectId,entity,day,onStatus){
   const current=dailyExecutionStatus(entity,day);
   const state={status:current.type==='daily_status'?current.status:'',reasonId:current.reasonId||''};
@@ -57,7 +84,8 @@ function statusFields(root,projectId,entity,day,onStatus){
   const reason=document.createElement('button');
   reason.type='button';reason.className='wbs-input';
   const reasonRow=fieldRow('دلیل غیرفعال بودن',reason);
-  const selectReason=id=>{state.reasonId=id;reason.textContent=reasons.get(id)||'انتخاب کنید';};
+  reason.name='inactiveReason';
+  const selectReason=id=>{clearReportError(reason);state.reasonId=id;reason.textContent=reasons.get(id)||'انتخاب کنید';};
   selectReason(state.reasonId);
   reason.onclick=async()=>{
     const {openStaticChoicePicker}=await import("../contracts/contractPickers.js");
@@ -91,7 +119,7 @@ function statusFields(root,projectId,entity,day,onStatus){
   for(const [value,label] of [['active','فعال است'],['inactive','غیرفعال است'],['unknown','هنوز مشخص نیست']]){
     const button=document.createElement('button');
     button.type='button';button.value=value;button.textContent=label;
-    button.onclick=()=>{state.status=value;paint();};
+    button.onclick=()=>{clearReportError(buttons);clearReportError(reason);state.status=value;state.selected=true;paint();};
     choices.push(button);buttons.append(button);
   }
   row.append(buttons);
@@ -99,19 +127,21 @@ function statusFields(root,projectId,entity,day,onStatus){
   return state;
 }
 
-function reportNumber(documentRef,label,initial,onChange,{max=999999,allowDecimal=false,suffix='',padFallback=null}={}){
+function reportNumber(documentRef,label,initial,onChange,{max=999999,prefix='',suffix='',padFallback=null}={}){
   const button=documentRef.createElement('button');
   button.type='button';
   button.className='wbs-input';
-  const display=value=>{button.textContent=value==null?'وارد کردن مقدار':toPersianDigits(value)+suffix;};
+  if(prefix==='٪')button.dir='ltr';
+  const display=value=>{button.textContent=value==null?'وارد کردن مقدار':prefix+toPersianDigits(value)+suffix;};
   let value=initial??null;
   display(value);
   button.onclick=()=>openNumpadGeneric(value??padFallback,raw=>{
     value=raw===''?null:Number(raw);
+    clearReportError(button);
     display(value);
     onChange(value);
     return true;
-  },{maxLen:10,allowDecimal,suffix,group:false,validate:raw=>{
+  },{maxLen:10,allowDecimal:false,prefix,suffix,group:false,validate:raw=>{
     const amount=Number(raw);
     return Number.isFinite(amount) && amount<=max && amount>=0?'':'مقدار معتبر وارد کنید';
   }});
@@ -160,7 +190,9 @@ function dailyWorkFields(root,{project,item,day,current}){
   const contractor=contractorForItem(project,item).contact;
   const existing=crewAttendance(project,current?.production?.crewContactId || contractor?.id,day);
   const attendance={...(existing?.attendance||current?.production?.attendance||{})};
-  const data={quantity:current?.production?.quantity??null,unit:current?.production?.unit||item.entity.unit||item.work?.unit||'',
+  const data={
+    // Retain historical measurements on edit without collecting new ones.
+    ...(current?.production?.quantity!=null?{quantity:current.production.quantity,unit:current.production.unit}:{}),
     progressTotal:current?.production?.progressTotal??null,attendance,attendanceRevision:existing?.updatedAt??null};
   const previous=priorReportProgress(item.entity,day,tehranTodayJalali()).previous;
   const initial=JSON.stringify(data);
@@ -208,25 +240,26 @@ function dailyWorkFields(root,{project,item,day,current}){
 
   const production=doc.createElement('fieldset');
   production.className='today-report-crew';
-  const unit=doc.createElement('input');
-  unit.className='wbs-input';unit.value=data.unit;unit.maxLength=40;
-  unit.oninput=()=>{data.unit=unit.value;};
   const daily=doc.createElement('p');
   daily.className='workspace-option-meta';
   const paintProgress=()=>{
-    daily.textContent='پیشرفت قبل از این روز: '+toPersianDigits(previous)+'٪ · پیشرفت این روز: '+
-      (data.progressTotal==null?'—':toPersianDigits(Math.max(0,data.progressTotal-previous))+' واحد درصد');
+    daily.textContent='پیشرفت قبل از این روز: ٪'+toPersianDigits(previous)+' · پیشرفت این روز: '+
+      (data.progressTotal==null?'—':toPersianDigits(Math.max(0,data.progressTotal-previous))+' درصد');
   };
-  production.append(reportNumber(doc,'مقدار کار انجام‌شده',data.quantity,value=>{data.quantity=value;},{allowDecimal:true}),
-    fieldRow('واحد مقدار',unit),
-    reportNumber(doc,'درصد پیشرفت تا پایان روز',data.progressTotal,value=>{data.progressTotal=value;paintProgress();},{max:100,suffix:'٪',padFallback:current?(current.progress??previous):null}),daily);
+  const progressRow=reportNumber(doc,'درصد پیشرفت تا پایان روز',data.progressTotal,value=>{
+    data.progressTotal=value;
+    paintProgress();
+  },{max:100,prefix:'٪',padFallback:current?(current.progress??previous):null});
+  production.append(progressRow,daily);
   const inactiveProgress=doc.createElement('p');
   inactiveProgress.className='workspace-option-meta';
-  inactiveProgress.textContent='پیشرفت این روز: ۰ واحد درصد';
+  inactiveProgress.textContent='پیشرفت این روز: ۰ درصد';
   root.append(crew,production,inactiveProgress);
   paintProgress();
-  return {data,dirty:()=>JSON.stringify(data)!==initial,setStatus(status){
+  const progressButton=progressRow.querySelector('button');
+  return {data,previous,progressButton,dirty:()=>JSON.stringify(data)!==initial,setStatus(status){
     production.hidden=status!=='active';
+    if(production.hidden)clearReportError(progressButton);
     inactiveProgress.hidden=status!=='inactive';
   }};
 }
@@ -274,6 +307,7 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
     onClose:()=>{if(saved)onReturn?.();},
     body(root,dismiss){
       closeReport=dismiss;
+      root.addEventListener('input',event=>clearReportError(event.target));
       const date=document.createElement('button');
       date.type='button';
       date.className='wbs-input';
@@ -293,7 +327,12 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         if(statusControls && !isNote())dailyStatus=statusFields(fields,projectId,item.entity,day,status=>workFields?.setStatus(status));
         const description=textarea(document,current?.description||'');
         description.rows=2;
-        fields.append(fieldRow(purchaseNote?'یادداشت پیگیری':'شرح گزارش',description));
+        const descriptionRow=fieldRow(purchaseNote?'یادداشت پیگیری':'شرح گزارش (الزامی):',description);
+        const minimum=document.createElement('small');
+        minimum.className='workspace-option-meta';
+        minimum.textContent='حداقل '+toPersianDigits(REPORT_MIN_LENGTH)+' کاراکتر';
+        descriptionRow.append(minimum);
+        fields.append(descriptionRow);
         if(statusControls && !purchaseReport && !isNote()){
           workFields=dailyWorkFields(fields,{project:projectRepository.find(projectId),item,day,current});
           workFields.setStatus(dailyStatus.status);
@@ -342,30 +381,64 @@ export function openDailyExecutionReport({ projectId, item, actor, onChanged, on
         : Number(item.entity.progress)||0;
       const description=root.querySelector('[name="reportDescription"]').value;
       const correctionReason=root.querySelector('[name="reportCorrectionReason"]')?.value || '';
-      if(statusControls && !noteOnly && !dailyStatus.status){toast('وضعیت کار را برای تاریخ انتخاب‌شده مشخص کنید');return false;}
-      if(statusControls && !noteOnly && dailyStatus.status==='inactive' && description.trim().length<REPORT_MIN_LENGTH){
-        toast('برای کار غیرفعال، شرح گزارش را وارد کنید');return false;
+      const statusOnly=statusControls && !noteOnly && !current && (purchaseReport || dailyStatus.selected) &&
+        !workFields?.dirty() &&
+        dailyStatus.status!=='inactive' && !description.trim() && !photos.length;
+      root.querySelectorAll('[aria-invalid="true"]').forEach(clearReportError);
+      const descriptionField=root.querySelector('[name="reportDescription"]');
+      const reasonField=root.querySelector('[name="reportCorrectionReason"]');
+      if(statusControls && !noteOnly){
+        if(!dailyStatus.status)reportError(root.querySelector('.today-report-status-buttons'),'وضعیت کار را مشخص کنید');
+        if(dailyStatus.status==='inactive' && !dailyStatus.reasonId)
+          reportError(root.querySelector('[name="inactiveReason"]'),'دلیل غیرفعال بودن را انتخاب کنید');
       }
-      const statusOnly=statusControls && !noteOnly && !current && !description.trim() && !photos.length && !workFields?.dirty();
+      if(!statusOnly && description.trim().length<REPORT_MIN_LENGTH)
+        reportError(descriptionField,(purchaseNote?'یادداشت':'شرح گزارش')+' باید حداقل '+toPersianDigits(REPORT_MIN_LENGTH)+' کاراکتر باشد');
+      if(reasonField && !correctionReason.trim())reportError(reasonField,'دلیل اصلاح گزارش نهایی را وارد کنید');
+      for(const row of root.querySelectorAll('.today-report-hours')){
+        if(row.hidden)continue;
+        const [arrival,departure]=row.querySelectorAll('input');
+        if(!arrival.value && departure.value)reportError(arrival,'ساعت ورود را وارد کنید');
+        if(arrival.value && !departure.value)reportError(departure,'ساعت خروج را وارد کنید');
+        if(arrival.value && arrival.value===departure.value)reportError(departure,'ساعت خروج و ورود نباید یکسان باشد');
+      }
+      if(workFields && dailyStatus.status==='active' && workFields.data.progressTotal!=null &&
+          (workFields.data.progressTotal<workFields.previous || workFields.data.progressTotal>100))
+        reportError(workFields.progressButton,'درصد پیشرفت باید بین '+toPersianDigits(workFields.previous)+' و ۱۰۰ باشد');
+      if(revealReportError(root))return false;
       const reportedProgress=workFields?workFields.data.progressTotal:progress;
       const result=statusOnly
         ? todayApi.setDailyStatus(projectId,ref,dailyStatus.status,dailyStatus.reasonId,'',actor,Date.now,day)
         : todayApi.saveReport(projectId,ref,description,actor,Date.now,progress,{files:photos,completeAt100:!noteOnly && (!statusControls || dailyStatus.status==='active'),dailyStatus:noteOnly?undefined:dailyStatus,day,noteOnly,correctionReason,dailyWork:workFields?.data});
       if(!result.ok){
         if(result.code==='purchase_required'){toast(result.message);return false;}
-        if(result.code==='daily_progress'){toast('درصد پایان روز باید بین پیشرفت قبلی و ۱۰۰ باشد');return false;}
-        if(result.code==='daily_quantity'){toast('مقدار مثبت و واحد کار را وارد کنید');return false;}
+        const invalid={
+          daily_progress:[workFields?.progressButton,'درصد پایان روز باید بین پیشرفت قبلی و ۱۰۰ باشد'],
+          invalid_status:[root.querySelector('.today-report-status-buttons'),'وضعیت کار را مشخص کنید'],
+          invalid_reason:[root.querySelector('[name="inactiveReason"]'),'دلیل غیرفعال بودن را انتخاب کنید'],
+          correction_reason:[reasonField,'دلیل اصلاح گزارش نهایی را وارد کنید'],
+          invalid_date:[root.querySelector('[aria-label="انتخاب تاریخ گزارش"]'),'تاریخ گزارش معتبر نیست'],
+        }[result.code];
+        if(invalid){
+          const [control,message]=invalid;
+          if(control){reportError(control,message);revealReportError(root);}
+          else toast(message);
+          return false;
+        }
+        if(result.code==='daily_quantity'){toast('اطلاعات مقدار کار در گزارش قبلی معتبر نیست');return false;}
+        if(result.code==='forbidden'){toast('اجازه ثبت گزارش برای این کار را ندارید');return false;}
+        if(result.code==='not_found'){toast('کار موردنظر پیدا نشد');return false;}
+        if(result.code==='interruption_exists'){toast('برای این تاریخ توقف کار ثبت شده است');return false;}
         if(result.code==='daily_attendance'){toast('برای هر بازه، ساعت ورود و خروج معتبر وارد کنید');return false;}
         if(result.code==='attendance_conflict'){toast('حضور این اکیپ در گزارش دیگری تغییر کرده است. گزارش را دوباره باز کنید');return false;}
-        if(result.code==='correction_reason'){toast('دلیل اصلاح گزارش نهایی را وارد کنید');return false;}
         if(result.code==='report_author'){toast('فقط ثبت‌کننده یا مدیر گزارش می‌تواند این گزارش را ویرایش کند');return false;}
         if(result.code==='locked'){toast('ویرایش گزارش نهایی به مجوز مدیریت گزارش نیاز دارد');return false;}
-        if(result.code==='invalid_reason'){toast('دلیل غیرفعال بودن را انتخاب کنید');return false;}
         toast(result.code==='report_too_short' ? `شرح گزارش حداقل ${toPersianDigits(REPORT_MIN_LENGTH)} حرف باشد` : 'ذخیرهٔ گزارش انجام نشد');
         return false;
       }
       const finish=()=>{
         if(!noteOnly && !statusOnly && (!statusControls || dailyStatus.status==='active') && reportedProgress===100 && ['approved','pending_approval'].includes(result.entity.completionState)) onSubmitted?.(result.entity);
+        if(statusOnly)toast('فقط وضعیت کار ذخیره شد؛ گزارشی ثبت نشد');
         onChanged?.();
         saved=true;
         return true;
