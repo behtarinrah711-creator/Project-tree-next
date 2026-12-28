@@ -3,6 +3,11 @@ import {fileToken} from '../files/fileApi.js';
 import {contractRepository} from '../../data/contractRepository.js';
 import {projectRepository} from '../../data/projectRepository.js';
 
+export function ownerDocumentEditor(projectId){
+  const access=window.KarhaSaosaWorkspaceAccess?.[projectId];
+  return !access || access.role==='owner' || access.isOwner===true;
+}
+
 export async function saveContractHandoff(projectId,contract,action,options={}){
   const addendum=!!contract.parentContractId,statement=!!contract.statementType;
   const field=statement?'contractStatusReports':addendum?'contractAddenda':'contracts';

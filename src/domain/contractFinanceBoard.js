@@ -27,7 +27,7 @@ export function financeBoard(input){
       if(!record.statementType || record.isDraft || record.trashed || record.status==='draft' ||
         ['rejected','withdrawn'].includes(record.accountingStatus) || statementDue(record)<=0)continue;
       const accepted=record.accountingStatus==='accepted';
-      if(!accepted && (record.approvalStatus!=='approved' || requiresFinanceReview(project,record)))continue;
+      if(!accepted && (record.accountingStatus!=='sent' || record.approvalStatus!=='approved' || requiresFinanceReview(project,record)))continue;
       let reason;
       if(record.pendingStatementCorrection)reason='در انتظار تعیین تکلیف درخواست اصلاح';
       else if(contract.accountingStatus!=='accepted')reason='وضعیت مالی قرارداد اصلی تکمیل نشده است';

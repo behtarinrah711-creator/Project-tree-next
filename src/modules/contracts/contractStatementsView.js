@@ -20,7 +20,7 @@ import { todayJalaliStr, formatJalaliDisplay, jalaliMonthLength, openJalaliPicke
 import { numericValue, rowAmount } from './contractPricing.js';
 import { ftAmountSummary, ftNumberRow, ftSelectRow } from './realContractFormModule.js';
 import { openStaticChoicePicker } from './contractPickers.js';
-import { saveContractHandoff } from './contractHandoffApi.js';
+import { ownerDocumentEditor, saveContractHandoff } from './contractHandoffApi.js';
 import { contractProjectPath, setContractSheetIdentity, renderContractCardHeading } from './contractsModule.js';
 import { contractProgressSteps, documentStageSelection, mountDocumentStageFooter, renderContractWorkflowPanel, renderContractProgressCircle } from './contractProgressView.js';
 import { openContractHistory, appendDocumentStageHistory, appendDocumentStageStatus } from './contractHistoryView.js';
@@ -193,16 +193,37 @@ function retentionHistory(ledger){
   return history;
 }
 
+function chooseDestination(project,contract,onPick,showSaveError,confirmLabel='تأیید حساب'){
+  const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
+  const accounts=selectablePaymentAccounts(contractor);
+  if(!accounts.length){showSaveError('برای پیمانکار در بخش مخاطبین حساب پرداخت ثبت کنید.');return;}
+  window.KarhaSearchTemplate?.open({
+    title:'انتخاب حساب مقصد',contextKey:'statement-payment-account',
+    preserveOrder:true,showStar:false,showAdd:false,
+    items:accounts.map((bank,index)=>({
+      id:String(index),name:[bank.ownerName,bank.bankName].filter(Boolean).join(' · ') || 'حساب '+format.format(index+1),
+      searchText:paymentAccountFields.map(([key])=>bank[key]).join(' '),
+      renderContent:()=>paymentAccountCard(bank),
+    })),
+    onSelect:item=>{
+      const bank=accounts[Number(item.id)];
+      openConfirm('این حساب برای سند تأیید شود؟',()=>{
+        onPick(bank);
+      },confirmLabel,{content:paymentAccountCard(bank)});
+    },
+  });
+}
+
 export function openStatementForm(project,contract,onChanged,record=null,type='interim',selectedId='',{correction=false}={}){
   const source=currentProject(project);
-  const calculationProject=correction?{...source,contractStatusReports:(source.contractStatusReports||[]).filter(item=>item.id!==record.id)}:source;
+  const calculationProject=record?{...source,contractStatusReports:(source.contractStatusReports||[]).filter(item=>item.id!==record.id)}:source;
   const addenda=statementAddenda(source,contract);
   let addendumId=record?.addendumId || selectedId;
   let account,totals,final,workRows,entries;
   function selectAccount(){
     account=statementAccount(contract,addenda.find(item=>item.id===addendumId));
     totals=contractStatementTotals(calculationProject,account);
-    final=finalStatementSummary(source,account);
+    final=finalStatementSummary(calculationProject,account);
     workRows=statementWorkRows(account,accountStatements(source,account).filter(item=>item.id!==record?.id && approvedStatement(item)));
     entries=workRows.map(row=>({...record?.workEntries?.find(item=>item.key===row.key),key:row.key}));
   }
@@ -318,7 +339,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         if(statementType==='interim'){
           const update=()=>{
             const resolved=resolveStatementWork(workRows,workEntries());
-            const gross=correction && !workRows.length?numericValue(legacyCorrectionAmount):(resolved||[]).reduce((sum,row)=>sum+rowAmount(row),0);
+            const gross=record && !workRows.length?numericValue(legacyCorrectionAmount):(resolved||[]).reduce((sum,row)=>sum+rowAmount(row),0);
             const estimate=projected(resolved);
             const result=statementAmounts(estimate,account,gross,'interim');
             const deduction=deductionAmount();
@@ -413,7 +434,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
               cumulative===0?'پس از تأیید، این عملیات با مبلغ صفر بسته می‌شود.':'پس از تأیید، کارکرد تجمیعی مبنای نهایی این ردیف می‌شود.'));
             fields.append(card);
           }
-          if(correction && !workRows.length){
+          if(record && !workRows.length){
             ftNumberRow(fields,'مبلغ کارکرد این دوره',legacyCorrectionAmount,value=>{legacyCorrectionAmount=value;},
               {suffix:'تومان',onCommit:refresh});
           }else if(!workRows.length)fields.append(element('p','wbs-note','عملیاتی در قرارداد ثبت نشده است.'));
@@ -476,28 +497,11 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
         const destination=element('div');
         const renderDestination=()=>{
           destination.replaceChildren();
-          const choose=button('انتخاب حساب مقصد',()=>{
-            const contractor=contactApi.lookup(project.id,contract.contractorId || contract.contactId);
-            const accounts=selectablePaymentAccounts(contractor);
-            if(!accounts.length){showSaveError('برای پیمانکار در بخش مخاطبین حساب پرداخت ثبت کنید.');return;}
-            window.KarhaSearchTemplate?.open({
-              title:'انتخاب حساب مقصد',contextKey:'statement-payment-account',
-              preserveOrder:true,showStar:false,showAdd:false,
-              items:accounts.map((bank,index)=>({
-                id:String(index),name:[bank.ownerName,bank.bankName].filter(Boolean).join(' · ') || 'حساب '+format.format(index+1),
-                searchText:paymentAccountFields.map(([key])=>bank[key]).join(' '),
-                renderContent:()=>paymentAccountCard(bank),
-              })),
-              onSelect:item=>{
-                const bank=accounts[Number(item.id)];
-                openConfirm('این حساب برای سند تأیید شود؟',()=>{
-                  paymentDestination=bank;
-                  saveError.hidden=true;
-                  renderDestination();
-                },'تأیید حساب',{content:paymentAccountCard(bank)});
-              },
-            });
-          });
+          const choose=button('انتخاب حساب مقصد',()=>chooseDestination(project,contract,bank=>{
+            paymentDestination=bank;
+            saveError.hidden=true;
+            renderDestination();
+          },showSaveError));
           if(paymentDestination)destination.append(paymentAccountCard(paymentDestination,()=>{
             paymentDestination=null;
             renderDestination();
@@ -520,7 +524,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       if(type==='final' && !final.ready){return showSaveError('شرایط صدور صورت‌وضعیت قطعی تکمیل نشده است');}
       if(type==='interim' && !metadataOnly){
         const resolved=resolveStatementWork(workRows,workEntries());
-        const gross=correction && !workRows.length?numericValue(legacyCorrectionAmount):resolved?.reduce((sum,row)=>sum+rowAmount(row),0);
+        const gross=record && !workRows.length?numericValue(legacyCorrectionAmount):resolved?.reduce((sum,row)=>sum+rowAmount(row),0);
         if(!Number.isSafeInteger(gross) || gross<0 || (gross===0 && !resolved)){return showSaveError('کارکرد عملیات قرارداد را معتبر وارد کنید');}
         const net=statementAmounts(projected(resolved),account,gross,'interim').netAmount;
         const deduction=deductionAmount();
@@ -541,7 +545,7 @@ export function openStatementForm(project,contract,onChanged,record=null,type='i
       const reason=correction?value('reason'):undefined;
       if(correction && reason.length<5){return showSaveError('دلیل اصلاح را وارد کنید');}
       saving=true;
-      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(correction && !workRows.length?{statementAmount:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:completion?{amount:completion.due,completion}:{amount:releaseAmount}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
+      saveContractHandoff(project.id,documentRecord,correction?'request_statement_correction':'save_statement',{contractId:contract.id,addendumId,statementType:type,date,...(type==='interim'?{...(record && !workRows.length?{[correction?'statementAmount':'amount']:numericValue(legacyCorrectionAmount)}:{workEntries:workEntries()}),onAccountDeduction,advanceDeduction:deductionAmount(),advanceDeductionPercent:addendumId?undefined:deductionPercent}:type==='advance'?{amount:requestedAmount,...(onAccount?{paymentPurpose:'on-account'}:{advanceRowKey:advanceRow.key})}:type==='final'?{}:completion?{amount:completion.due,completion}:{amount:releaseAmount}),note:value('note'),...(!correction?{paymentDestination}:{}),reason,metadataOnly:metadataOnly||undefined})
         .then(()=>{if(root.isConnected)closeWbsSheet();onChanged();if(correction)toast('درخواست اصلاح برای تأیید مالی ثبت شد');})
         .catch(error=>{if(root.isConnected)showSaveError(error.message);}).finally(()=>{saving=false;});
     },
@@ -1092,7 +1096,10 @@ export function openStatementStep(project,contract,record,onChanged,{finance=fal
           if(attachment)root.append(attachment);
         }
         if(writable && current===active.id){
-          if(advance)root.append(actionButton('ارسال به مالی',()=>run('send_finance'),'success'));
+          if((record.netAmount??record.approvedAmount??record.stageAmount)>0 && !record.paymentDestination){
+            root.append(actionButton('انتخاب حساب مقصد و ارسال به مالی',()=>chooseDestination(project,contract,
+              paymentDestination=>run('send_finance',{paymentDestination}),toast,'تأیید حساب و ارسال به مالی'),'success'));
+          }else if(advance)root.append(actionButton('ارسال به مالی',()=>run('send_finance'),'success'));
           else root.append(actionButton('ارسال به مالی',()=>openConfirm('صورت‌وضعیت به مالی ارسال شود؟',()=>run('send_finance')),'success'));
         }
         if(writable && !advance && canReopenSignedContract(record)){
@@ -1297,7 +1304,7 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
         ['ابطال ثبت پرداخت','',paidStep,true],
       ]:[],
     onEdit:writable?()=>{
-      if(editable)return openStatementForm(project,contract,onChanged,record);
+      if(editable || ownerDocumentEditor(project.id))return openStatementForm(project,contract,onChanged,record);
       if(canWithdrawPendingStatement(record))return openStatementStep(project,contract,record,onChanged);
       if(canReturnFromFinance(record) || (!record.paidAmount && canReopenSignedContract(record))){
         const step=contractProgressSteps(record,project).find(item=>item.id==='finance');

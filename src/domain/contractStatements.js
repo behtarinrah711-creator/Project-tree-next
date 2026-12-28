@@ -66,7 +66,7 @@ export function contractAdvanceRows(project,contract,excludeId){
 
 function paymentDeductionBalance(project,contractId,excludeId,onAccount){
   const records=statementsFor(project,contractId).filter(record=>record.id!==excludeId);
-  const paid=records.filter(record=>record.statementType==='advance' && isOnAccountPayment(record)===onAccount && approvedStatement(record))
+  const paid=records.filter(record=>record.statementType==='advance' && isOnAccountPayment(record)===onAccount && (approvedStatement(record) || record.approvalHistory?.some(e=>e.action==='edit_document')))
     .reduce((sum,record)=>sum+actualPaid(record),0);
   const committed=records.filter(record=>record.status!=='draft' &&
     record.approvalStatus!=='rejected' && !['rejected','withdrawn'].includes(record.accountingStatus))
@@ -114,11 +114,12 @@ export function contractStatementTotals(project,contract,{combined=false,pending
   const current=scopeAmount(project,contract,pending);
   const total=current===null?null:current+adjustments;
   const rate=Math.max(0,Math.min(100,amount(contract.retentionPercent)));
-  const approved=(combined?statementsFor(project,contract.id):accountStatements(project,contract)).filter(approvedStatement);
+  const records=combined?statementsFor(project,contract.id):accountStatements(project,contract);
+  const approved=records.filter(approvedStatement);
   const gross=approved.filter(hasWork).reduce((sum,record)=>sum+amount(record.approvedAmount ?? record.stageAmount ?? record.statementAmount),0);
   const retained=approved.reduce((sum,record)=>sum+amount(record.retentionAmount),0);
   const released=approved.filter(record=>record.statementType==='retention-release').reduce((sum,record)=>sum+releasedValue(record),0);
-  const paid=approved.reduce((sum,record)=>sum+actualPaid(record),0);
+  const paid=records.reduce((sum,record)=>sum+actualPaid(record),0);
   const estimatedRetention=total===null?null:Math.round(total*rate/100);
   return {original,adjustments,total,rate,gross,retained,released,paid,estimatedRetention,
     remaining:total===null?null:total-gross,payable:gross-retained-paid};

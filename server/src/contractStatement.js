@@ -6,6 +6,13 @@ import {paymentLimit,actualPaid,completionSettlement,completionMatches,retention
 
 const fail=message=>({ok:false,message});
 
+export function resolveDestination(project,parent,requested){
+  const contractorId=String(parent.contractorId || parent.contactId || '');
+  const contractor=(project.contacts||[]).find(contact=>contact && !contact.trashed && String(contact.id)===contractorId);
+  return selectablePaymentAccounts(contractor).find(bank=>
+    paymentAccountFields.every(([key])=>bank[key]===requested?.[key]));
+}
+
 export function saveStatement(project,parent,current,id,body,actor,at){
   if(parent?.accountingStatus!=='accepted')return fail('ابتدا قرارداد اصلی باید در مالی تأیید شود');
   if(current && (current.statementType!==body.statementType || (current.statementType==='advance'?!canEditAdvanceRequest(current):current.status!=='draft' || current.approvalStatus==='pending')))return fail(current.statementType==='advance'?'پیش‌پرداخت در وضعیت فعلی قابل ویرایش نیست':'فقط صورت‌وضعیت برگشتی قابل اصلاح است');
@@ -88,10 +95,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
     const requested=body.paymentDestination;
     if(requested===null)paymentDestination=null;
     else{
-      const contractorId=String(parent.contractorId || parent.contactId || '');
-      const contractor=(project.contacts||[]).find(contact=>contact && String(contact.id)===contractorId);
-      paymentDestination=selectablePaymentAccounts(contractor).find(bank=>
-        paymentAccountFields.every(([key])=>bank[key]===requested?.[key]));
+      paymentDestination=resolveDestination(project,parent,requested);
       if(!paymentDestination)return fail('حساب مقصد تغییر کرده است؛ حساب را دوباره از فهرست پیمانکار انتخاب کنید');
     }
   }
