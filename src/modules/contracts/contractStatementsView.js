@@ -1267,7 +1267,8 @@ export function statementDocumentActions(project,contract,record){
       }
       const exportContract=record.statementType==='advance'
         ? {...contract,title}
-        : {title,contractNo:contract.contractNo||''};
+        : {title,contractNo:contract.contractNo||'',contractorId:contract.contractorId,
+          contactId:contract.contactId,contractorName:contract.contractorName||contract.accountingPackage?.contract?.contractorName};
       openContractExport(project,exportContract,{trigger,markup:documentNode.outerHTML,inlineSignature});
     },
   };
