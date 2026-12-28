@@ -931,6 +931,8 @@ test('only owner can trash an unpaid approved statement without dependent docume
     if(dependent)f.payload.contractStatusReports.push({...record,id:'next',sequence:2});
     const response=await f.call({action:'delete_statement',owner:true,version:0,updatedAt:0},'/api/v1/projects/p/statements/'+id+'/handoff');
     assert.equal(response.status,status);
+    if(account==='member')assert.match(response.result.message,/مالک پروژه/);
+    if(patch.paidAmount || patch.payments)assert.match(response.result.message,/پرداخت ثبت شده/);
     assert.equal(f.commits,status===200?1:0);
     if(status===200){
       const deleted=f.payload.contractStatusReports[0];

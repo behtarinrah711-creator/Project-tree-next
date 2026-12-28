@@ -5,7 +5,7 @@ import { contactPaymentAccounts, paymentAccountFields, selectablePaymentAccounts
 import { quantityTable } from './contractDocument.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 import {openContractReasonSheet} from './contractReasonSheet.js';
-import {canDeleteContractDocument,canReopenSignedContract,canReturnFromFinance} from '../../domain/contractHandoff.js';
+import {canReopenSignedContract,canReturnFromFinance} from '../../domain/contractHandoff.js';
 import {renderInlineContractReject} from './contractReasonSheet.js';
 import {openContractPreview} from './contractPreviewView.js';
 import {statementWorkRows,resolveStatementWork,statementLineProgress} from '../../domain/statementWork.js';
@@ -1307,8 +1307,6 @@ export function renderStatementCard(project,contract,record,onChanged,approval,{
     }:undefined,
     onExport:documentActions.onExport,
     onDelete:deletable?()=>{
-      const owner=window.KarhaSaosaWorkspaceAccess?.[project.id]?.role==='owner';
-      if(!canDeleteContractDocument(record,{owner})){toast(title+' در وضعیت فعلی قابل حذف نیست');return;}
       openConfirm('آیا می‌خواهید '+title+' را حذف کنید؟',()=>saveContractHandoff(project.id,record,'delete_statement')
         .then(()=>{onChanged();toast(title+(record.addendumNo?' ('+record.addendumNo+')':'')+' حذف شد.');})
         .catch(error=>toast(error.message)),'بله',{cancelLabel:'خیر'});
