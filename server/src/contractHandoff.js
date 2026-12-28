@@ -23,6 +23,14 @@ import {canManageContractFinance} from '../../src/domain/contractFinanceAccess.j
 import {canAccessFiles} from './fileUploads.js';
 import {canReuseReturnedSignature,isContractSigned,transitionContractHandoff} from '../../src/domain/contractHandoff.js';
 
+function deletionBlockReason(record){
+  if(Number(record.paidAmount)>0 || record.payments?.some(p=>p && !p.trashed && Number(p.amount)>0))
+    return 'برای این سند پرداخت ثبت شده است. ابتدا پرداخت را بررسی کنید';
+  if(record.pendingStatementCorrection)return 'ابتدا درخواست اصلاح این سند را تعیین تکلیف کنید';
+  if(record.signedAt || record.signatureStatus==='signed')return 'ابتدا سند امضاشده را به پیش‌نویس برگردانید';
+  return 'فقط مالک پروژه می‌تواند این سند را در این مرحله حذف کند';
+}
+
 export function createContractHandoffHandler({pool,sessionSecret,storage}){
   return async(request,response,url)=>{
     const match=/^\/api\/v1\/projects\/([^/]+)\/(contracts|addenda|statements|execution-approvals)\/([^/]+)\/handoff$/.exec(url.pathname);
@@ -192,7 +200,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
           approvalHistory:[...(contract.approvalHistory||[]),{action:body.action,actor,at}]}};
       }else if(deleteStatement){
         if(!canDeleteContractDocument(contract,{owner:owner && !assistant})){
-          sendJson(response,409,{message:'صورت‌وضعیت در وضعیت فعلی قابل حذف نیست'});return true;
+          sendJson(response,409,{message:deletionBlockReason(contract)});return true;
         }
         const at=Date.now();
         transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at,
@@ -202,7 +210,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
           sendJson(response,409,{message:'ابتدا سند وابسته به الحاقیه را تعیین تکلیف کنید'});return true;
         }
         if(!canDeleteAddendumRecord(contract,{owner:owner && !assistant})){
-          sendJson(response,409,{message:'این الحاقیه در وضعیت فعلی قابل حذف نیست'});return true;
+          sendJson(response,409,{message:deletionBlockReason(contract)});return true;
         }
         const at=Date.now();
         transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at,

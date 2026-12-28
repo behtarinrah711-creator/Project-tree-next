@@ -1,5 +1,5 @@
 import { contractActionsMenu } from './contractActionsMenu.js';
-import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteAddendumRecord, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
+import { ADDENDUM_TYPES, addendumAmount, addendumReviewers, canDeleteContractAddenda, canEditAddendumRecord, canEditContractAddenda, parentContractOf } from '../../domain/contractAddenda.js';
 import { syncContractPartyData } from '../../domain/contractPartyData.js';
 import { approvedContractContactIds, contractApproverIds, contractApprovalState, canCancelContractCompletion, REJECTION_MIN_LENGTH } from '../../domain/contractApproval.js';
 import { isAddendumVisibleInFinance } from '../../domain/contractHandoff.js';
@@ -224,7 +224,6 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     try{await saveContractHandoff(project.id,latestAddendum(),action,{reason});onChanged();return true;}
     catch(error){toast(error.message);return false;}finally{busy=false;}
   };
-  const deleteAccess={owner:window.KarhaSaosaWorkspaceAccess?.[project.id]?.role==='owner'};
   const latestAddendum=()=>projectRepository.find(project.id)?.contractAddenda?.find(record=>record.id===addendum.id) || addendum;
   const withRevoke=toolbar=>{
     if(approval?.revoke)toolbar.append(button('لغو تأیید من',approval.revoke,'contract-review-action danger'));
@@ -280,9 +279,8 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
         if(!canEditAddendumRecord(record))return toast('الحاقیه در وضعیت فعلی قابل ویرایش نیست');
         openAddendumForm(project,parent,record,onChanged);
       } : undefined,
-    onDelete:!approval && !finance && (nested || canDeleteAddendumRecord(addendum,deleteAccess)) && canDeleteContractAddenda(window.KarhaSaosaWorkspaceAccess?.[project.id])
+    onDelete:!approval && !finance && canDeleteContractAddenda(window.KarhaSaosaWorkspaceAccess?.[project.id])
       ? ()=>{
-        if(!canDeleteAddendumRecord(latestAddendum(),deleteAccess))return toast('الحاقیه در وضعیت فعلی قابل حذف نیست');
         openConfirm('آیا می‌خواهید این الحاقیه را حذف کنید؟',async()=>{
           if(await review('delete_addendum'))toast('الحاقیه'+(addendum.contractNo?' به شماره '+addendum.contractNo:'')+' حذف شد.');
         },'بله',{cancelLabel:'خیر'});
