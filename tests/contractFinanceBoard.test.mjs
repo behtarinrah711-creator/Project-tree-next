@@ -62,3 +62,18 @@ test('approved interim reaches payment without stored finance steps only when bo
     assert.equal(build([{...record,...patch}],parent).payments.length,0);
   }
 });
+
+test('unrouted approved statement stays searchable without inflating payable amounts',()=>{
+  const record={...invoice,status:'final',approvalStatus:'approved',accountingStatus:null,
+    stageAmount:8140000,netAmount:8140000,paymentDestination:null};
+  const b=build([record],{...contract,amount:9000000});
+  assert.equal(b.blocked.length,1);
+  assert.match(b.blocked[0].reason,/حساب مقصد/);
+  assert.equal(b.total,0);
+  assert.equal(b.payments.length,0);
+  assert.equal(build([{...invoice,pendingStatementCorrection:true}]).blocked.length,1);
+  for(const patch of [{approvalStatus:'pending'},{accountingStatus:'rejected'},{paidAmount:8140000},{trashed:true}]){
+    assert.equal(build([{...record,...patch}]).blocked.length,0);
+  }
+  assert.equal(build([invoice]).blocked.length,0);
+});
