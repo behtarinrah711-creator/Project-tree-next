@@ -42,7 +42,7 @@ export function canReuseReturnedSignature(contract){
 
 export function canDeleteContractDocument(document,{owner=false}={}){
   if(document?.payments?.some(p=>p && !p.trashed && Number(p.amount)>0))return false;
-  if(owner && ['interim','final'].includes(document?.statementType) && !document.trashed &&
+  if(owner && (document?.statementType || document?.parentContractId) && !document.trashed &&
     !document.signedAt && document.signatureStatus!=='signed' && !document.pendingStatementCorrection &&
     !(Number(document.paidAmount)>0))return true;
   const unsentAdvance=document?.statementType==='advance' && document.approvalStatus==='pending'

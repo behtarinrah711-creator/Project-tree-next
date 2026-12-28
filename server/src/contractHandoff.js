@@ -198,11 +198,15 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at,
           approvalHistory:[...(contract.approvalHistory||[]),{action:'delete_statement',actor,at}]}};
       }else if(deleteAddendum){
-        if(!canDeleteAddendumRecord(contract)){
+        if((row.payload.contractStatusReports||[]).some(item=>!item.trashed && String(item.addendumId)===contractId)){
+          sendJson(response,409,{message:'ابتدا سند وابسته به الحاقیه را تعیین تکلیف کنید'});return true;
+        }
+        if(!canDeleteAddendumRecord(contract,{owner:owner && !assistant})){
           sendJson(response,409,{message:'این الحاقیه در وضعیت فعلی قابل حذف نیست'});return true;
         }
         const at=Date.now();
-        transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at}};
+        transition={ok:true,contract:{...contract,trashed:true,deletedAt:at,deletedBy:actor.id,updatedAt:at,
+          approvalHistory:[...(contract.approvalHistory||[]),{action:'delete_addendum',actor,at}]}};
       }else if(statement && saveDraft) transition=saveStatement(row.payload,statementParent,contract,contractId,body,actor,Date.now());
       else if(statement && ['submit_advance','withdraw_advance'].includes(body.action)){
         const approvers=contractApproverIds(statementParent);

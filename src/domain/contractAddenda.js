@@ -51,8 +51,8 @@ export function canEditAddendumRecord(addendum){
       && addendum.contractApproverContactIds?.some(Boolean)));
 }
 
-export function canDeleteAddendumRecord(addendum){
-  return canEditAddendumRecord(addendum) && canDeleteContractDocument(addendum);
+export function canDeleteAddendumRecord(addendum,{owner=false}={}){
+  return (owner || canEditAddendumRecord(addendum)) && canDeleteContractDocument(addendum,{owner});
 }
 
 export function canCreateAddendumFromContract(contract,project){

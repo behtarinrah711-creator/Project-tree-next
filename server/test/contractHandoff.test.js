@@ -940,3 +940,30 @@ test('only owner can trash an unpaid approved statement without dependent docume
     }
   }
 });
+
+test('owner deletion covers all contract document types and respects addendum links',async()=>{
+  for(const [statementType,paymentPurpose] of [['final'],['retention-release'],['advance'],['advance','on-account'],[null]]){
+    const addendum=!statementType;
+    const id=(addendum?'addendum':'statement')+'-00000000-0000-4000-8000-000000000003';
+    const collection=addendum?'contractAddenda':'contractStatusReports';
+    const path='/api/v1/projects/p/'+(addendum?'addenda':'statements')+'/'+id+'/handoff';
+    const body={action:addendum?'delete_addendum':'delete_statement',version:0,updatedAt:0};
+    for(const account of ['member','owner']){
+      const f=fixture(undefined,account);
+      f.setPermissions({modules:{contracts:'full'}});
+      const doc={id,status:'final',approvalStatus:'approved',accountingStatus:'accepted',accountingPackage:{contract:{}},
+        ...(addendum?{parentContractId:'c'}:{statementType,paymentPurpose,contractId:'c'})};
+      f.payload[collection]=[doc];
+      if(addendum){
+        f.payload.contractStatusReports=[{id:'child',contractId:'c',addendumId:id,status:'draft'}];
+        assert.equal((await f.call(body,path)).status,409);
+        f.payload.contractStatusReports[0].trashed=true;
+      }
+      doc.paidAmount=10;
+      assert.equal((await f.call(body,path)).status,409);
+      doc.paidAmount=0;
+      assert.equal((await f.call(body,path)).status,account==='owner'?200:409);
+      assert.equal(!!f.payload[collection][0].trashed,account==='owner');
+    }
+  }
+});
