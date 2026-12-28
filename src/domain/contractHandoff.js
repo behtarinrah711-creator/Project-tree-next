@@ -59,6 +59,28 @@ export function canReopenSignedContract(contract){
     && !isContractInFinance(contract) && (isContractSigned(contract) || canReuseReturnedSignature(contract));
 }
 
+const financialActions=['send_finance','withdraw_finance','approve_finance','reject_finance','revoke_finance'];
+export const previousFinanceHistory=contract=>contract.financeHistory || (contract.approvalHistory||[]).filter(e=>financialActions.includes(e.action));
+
+export function financeSnapshot(contract,actor,at,projectName,activityName){
+  const next={...contract};
+  const reuseSignature=!isContractSigned(contract) && canReuseReturnedSignature(contract);
+  if(requiresSignedContractUpload(contract) && !isContractSigned(contract) && !reuseSignature)return null;
+  if(reuseSignature){
+    const previous=contract.accountingPackage.contract;
+    next.signedAt=previous.signedAt;
+    next.signedBy=previous.signedBy;
+    next.signedFiles=signedContractFiles(contract);
+  }
+  const snapshot=JSON.parse(JSON.stringify(next));
+  snapshot.projectName=projectName ?? snapshot.projectName ?? '';
+  snapshot.documentActivityName=activityName ?? snapshot.documentActivityName ?? '';
+  for(const key of ['accountingPackage','accountingWithdrawal','financeHistory'])delete snapshot[key];
+  next.accountingDecision=null;next.financeRejection=null;next.accountingStatus='sent';next.sentToAccountingAt=at;next.sentToAccountingBy={...actor};
+  next.accountingPackage={contract:snapshot,signedFiles:JSON.parse(JSON.stringify(next.signedFiles||[])),sentAt:at,sentBy:{...actor}};
+  return next;
+}
+
 export function transitionContractHandoff(contract,action,actor,{files=[],reason='',at=Date.now(),projectName,activityName,allowFinanceReviewerReturn=false}={}){
   const fail=message=>({ok:false,message});
   if(!actor?.id || actor.id==='guest')return fail('ابتدا وارد حساب کاربری شوید');
@@ -117,26 +139,14 @@ export function transitionContractHandoff(contract,action,actor,{files=[],reason
       if(changedVersion)for(const event of events){event.reason=reason.trim();event.previousSignedFiles=old.map(file=>({...file}));}
     }else if(action==='send_finance'){
       if(isContractInFinance(contract))return fail('سند قبلاً به مالی ارسال شده است');
-      const reuseSignature=!isContractSigned(contract) && canReuseReturnedSignature(contract);
-      if(requiresSignedContractUpload(contract) && !isContractSigned(contract) && !reuseSignature)return fail('ابتدا نسخه امضاشده قرارداد را ذخیره کنید');
-      if(reuseSignature){
-        const previous=contract.accountingPackage.contract;
-        next.signedAt=previous.signedAt;
-        next.signedBy=previous.signedBy;
-        next.signedFiles=signedContractFiles(contract);
-      }
-      const snapshot=JSON.parse(JSON.stringify(next));
-      snapshot.projectName=projectName ?? snapshot.projectName ?? '';
-      snapshot.documentActivityName=activityName ?? snapshot.documentActivityName ?? '';
-      for(const key of ['accountingPackage','accountingWithdrawal','financeHistory'])delete snapshot[key];
-      next.accountingDecision=null;next.financeRejection=null;next.accountingStatus='sent';next.sentToAccountingAt=at;next.sentToAccountingBy={...actor};
-      next.accountingPackage={contract:snapshot,signedFiles:JSON.parse(JSON.stringify(next.signedFiles||[])),sentAt:at,sentBy:{...actor}};
+      const snapshot=financeSnapshot(contract,actor,at,projectName,activityName);
+      if(!snapshot)return fail('ابتدا نسخه امضاشده قرارداد را ذخیره کنید');
+      Object.assign(next,snapshot);
       events.push({action});
     }else return fail('عملیات نامعتبر است');
   }
   next.updatedAt=at;next.handoffVersion=Number(contract.handoffVersion||0)+1;
-  const financialActions=['send_finance','withdraw_finance','approve_finance','reject_finance','revoke_finance'];
-  const previousFinance=contract.financeHistory || (contract.approvalHistory||[]).filter(e=>financialActions.includes(e.action));
+  const previousFinance=previousFinanceHistory(contract);
   next.financeHistory=[...previousFinance,...events.filter(e=>financialActions.includes(e.action)).map(event=>({...event,at,actor:{...actor}}))];
   next.approvalHistory=[...(contract.approvalHistory||[]),...events.map(event=>({...event,at,actor:{...actor}}))];
   return {ok:true,contract:next};

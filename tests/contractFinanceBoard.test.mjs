@@ -45,3 +45,20 @@ test('ledger orders installments by payment day and keeps original indexes for e
   ]}]);
   assert.deepEqual(b.ledger.map(p=>[p.paymentDate,p.paymentIndex]),[['1404/02/03',0],['1404/02/01',1]]);
 });
+
+test('approved interim reaches payment without stored finance steps only when both gates allow it',()=>{
+  const approved={status:'final',approvalStatus:'approved'};
+  const parent={...approved,id:'c',amount:10000000,signedAt:1,signedFiles:[{id:'file'}]};
+  const record={...approved,id:'s',contractId:'c',statementType:'interim',stageAmount:8140000,netAmount:8140000,paymentDestination:{id:'bank'}};
+  for(const contracts of [false,true])for(const documents of [false,true]){
+    const input={contracts:[parent],contractStatusReports:[record],settings:{contractFinanceReview:{contracts,documents}}};
+    const before=structuredClone(input);
+    const board=financeBoard(input);
+    assert.deepEqual(board.payments.map(p=>p.amount),contracts||documents?[]:[8140000]);
+    if(!contracts&&!documents)assert.deepEqual(board.payments[0].record.financeHistory.map(e=>e.action),["finance_review_skipped"]);
+    assert.deepEqual(input,before);
+  }
+  for(const patch of [{approvalStatus:'pending'},{paymentDestination:null},{pendingStatementCorrection:true},{accountingStatus:'rejected'}]){
+    assert.equal(build([{...record,...patch}],parent).payments.length,0);
+  }
+});

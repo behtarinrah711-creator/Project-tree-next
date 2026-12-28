@@ -118,22 +118,7 @@ export function saveStatement(project,parent,current,id,body,actor,at){
 }
 
 // Recheck the financial basis before accepting a document if an earlier approval changed.
-export function currentStatementBasis(project,parent,record){
-  if(record.statementType!=='interim' || record.statementBasis===undefined)return true;
-  const addendum=record.addendumId && statementAddenda(project,parent).find(item=>item.id===record.addendumId);
-  if(record.addendumId && !addendum)return false;
-  const account=statementAccount(parent,addendum);
-  const approved=accountStatements(project,account).filter(approvedStatement);
-  const rows=statementWorkRows(account,approved);
-  const operations=resolveStatementWork(rows,record.workEntries);
-  if(!operations)return false;
-  const totals=contractStatementTotals(project,account,{pending:operations});
-  const gross=operations.reduce((sum,row)=>sum+rowAmount(row),0);
-  const result=statementAmounts(totals,account,gross,'interim');
-  return totals.total===record.statementBasis && gross===record.stageAmount &&
-    result.retentionAmount===record.retentionAmount && result.cumulativeAmount===record.cumulativeAmount &&
-    operations.every((op,i)=>op.statementProgress.cumulative===record.operations?.[i]?.statementProgress?.cumulative);
-}
+export {currentStatementBasis} from '../../src/domain/financeRouting.js';
 
 export function recordStatementPayment(statement,value,actor,at,receipts=[],paymentDate,source){
   if(receipts.length>1)return fail('برای هر پرداخت فقط یک فیش انتخاب کنید');
