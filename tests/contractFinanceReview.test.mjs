@@ -12,13 +12,23 @@ const project=()=>({contracts:[{...main}],contractAddenda:[{...approved,id:'a',p
   contractStatusReports:[{...interim},{...interim,id:'f',statementType:'final',netAmount:0},
     {...interim,id:'p',statementType:'advance',status:'draft',isDraft:true,approvalStatus:null,paymentPurpose:'on-account'}]});
 const steps=(p,r)=>contractProgressSteps(r,p).map(s=>s.id);
-test('default skips both stages, keeps signature and never pays',()=>{
+function submitToFinance(r){
+  const result=transitionContractHandoff({...r,status:'final',isDraft:false,approvalStatus:'approved'},'send_finance',{id:'sender'},{at:101});
+  assert.equal(result.ok,true);
+  return result.contract;
+}
+test('default requires manual send, keeps signature and never pays',()=>{
   const p=routeFinance(project());
+  assert.deepEqual(p,project());
+  for(const key of ['contracts','contractAddenda','contractStatusReports'])p[key]=p[key].map(submitToFinance);
+  routeFinance(p);
   for(const r of [...p.contracts,...p.contractAddenda,...p.contractStatusReports]){
     assert.equal(r.accountingStatus,'accepted');
     assert.equal(r.accountingDecision.actor.id,'system');
     assert.equal(r.paidAmount,undefined);
-    assert.ok(!steps(p,r).some(id=>id.startsWith('finance')));
+    assert.ok(steps(p,r).includes('finance'));
+    assert.equal(r.sentToAccountingBy.id,'sender');
+    assert.ok(!steps(p,r).includes('finance-approved'));
   }
   assert.ok(steps(p,main).includes('signed'));
   assert.equal(steps(p,interim).at(-1),'paid');
@@ -30,9 +40,14 @@ test('independent flags include all document kinds',()=>{
     const p=project();
     p.settings={contractFinanceReview:{contracts,documents}};
     routeFinance(p);
-    assert.equal(steps(p,main).includes('finance'),contracts);
+    assert.equal(p.contracts[0].accountingStatus,undefined);
+    p.contracts[0]=submitToFinance(main);
+    routeFinance(p);
+    assert.ok(steps(p,main).includes('finance'));
+    assert.equal(steps(p,main).includes('finance-approved'),contracts);
     assert.equal(p.contracts[0].accountingStatus==='accepted',!contracts);
     for(const r of [...p.contractAddenda,...p.contractStatusReports,{...interim,statementType:'retention-release'}]){
+      assert.ok(steps(p,r).includes('finance'));
       assert.equal(steps(p,r).includes('finance-approved'),documents);
     }
     if(documents)assert.ok(!p.contractStatusReports[0].accountingStatus);
@@ -50,6 +65,7 @@ test('pending, unsigned, rejected, invalid destination and paid records stay unc
 test('only owner can disable review and release previously sent records',async()=>{
   const p=project();
   p.settings={contractFinanceReview:{documents:true}};
+  p.contracts[0]=submitToFinance(main);
   p.contractStatusReports[0]=transitionContractHandoff(interim,'send_finance',{id:'sender'},{at:101}).contract;
   let account='member',writes=0;
   const pool={connect:async()=>pool,release(){},async query(sql){

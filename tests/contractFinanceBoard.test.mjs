@@ -46,12 +46,16 @@ test('ledger orders installments by payment day and keeps original indexes for e
   assert.deepEqual(b.ledger.map(p=>[p.paymentDate,p.paymentIndex]),[['1404/02/03',0],['1404/02/01',1]]);
 });
 
-test('approved interim reaches payment without stored finance steps only when both gates allow it',()=>{
+test('approved interim requires submission and respects both review flags',()=>{
   const approved={status:'final',approvalStatus:'approved'};
   const parent={...approved,id:'c',amount:10000000,signedAt:1,signedFiles:[{id:'file'}]};
   const record={...approved,id:'s',contractId:'c',statementType:'interim',stageAmount:8140000,netAmount:8140000,paymentDestination:{id:'bank'}};
   for(const contracts of [false,true])for(const documents of [false,true]){
     const input={contracts:[parent],contractStatusReports:[record],settings:{contractFinanceReview:{contracts,documents}}};
+    assert.equal(financeBoard(input).payments.length,0);
+    const sent={accountingStatus:'sent',sentToAccountingAt:1,accountingPackage:{contract:{}}};
+    input.contracts=[{...parent,...sent}];
+    input.contractStatusReports=[{...record,...sent}];
     const before=structuredClone(input);
     const board=financeBoard(input);
     assert.deepEqual(board.payments.map(p=>p.amount),contracts||documents?[]:[8140000]);
@@ -63,8 +67,8 @@ test('approved interim reaches payment without stored finance steps only when bo
   }
 });
 
-test('unrouted approved statement stays searchable without inflating payable amounts',()=>{
-  const record={...invoice,status:'final',approvalStatus:'approved',accountingStatus:null,
+test('sent but blocked statement stays searchable without inflating payable amounts',()=>{
+  const record={...invoice,status:'final',approvalStatus:'approved',accountingStatus:'sent',sentToAccountingAt:1,accountingPackage:{contract:{}},
     stageAmount:8140000,netAmount:8140000,paymentDestination:null};
   const b=build([record],{...contract,amount:9000000});
   assert.equal(b.blocked.length,1);

@@ -766,14 +766,21 @@ test('finance acceptance unlocks new work before payment and protects dependent 
   assert.deepEqual(f.payload.contractStatusReports.map(statementDue),[20,20,0]);
 });
 
-test('default routing completes handoff after signature without recording payment',async()=>{
+async function sendSaved(f,path,extra={}){
+  const record=path?f.payload.contractStatusReports[0]:f.payload.contracts[0];
+  return f.call({action:'send_finance',version:record.handoffVersion,updatedAt:record.updatedAt,...extra},path);
+}
+test('default routing waits for manual send after signature without recording payment',async()=>{
   const f=fixture();
   delete f.payload.settings;
   const signed=await f.call({action:'save_signed',version:0,updatedAt:1,files:[file]});
   assert.equal(signed.status,200);
-  assert.equal(signed.result.contract.accountingStatus,'accepted');
-  assert.equal(signed.result.contract.signedBy.id,'member');
-  assert.equal(signed.result.contract.accountingDecision.actor.id,'system');
+  assert.ok(!signed.result.contract.accountingStatus);
+  const sent=await sendSaved(f);
+  assert.equal(sent.status,200);
+  assert.equal(sent.result.contract.accountingStatus,'accepted');
+  assert.equal(sent.result.contract.signedBy.id,'member');
+  assert.equal(sent.result.contract.accountingDecision.actor.id,'system');
   assert.equal(f.payload.contracts[0].paidAmount,undefined);
 });
 
@@ -785,7 +792,10 @@ test('automatic routing never authorizes payment by an unassigned financial writ
   const saved=await f.call({action:'save_statement',contractId:'c',statementType:'interim',
     date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path);
   assert.equal(saved.status,200);
-  const record=saved.result.contract;
+  assert.ok(!saved.result.contract.accountingStatus);
+  const sent=await sendSaved(f,path);
+  assert.equal(sent.status,200);
+  const record=sent.result.contract;
   assert.equal(record.accountingStatus,'accepted');
   assert.equal(record.paidAmount||0,0);
   f.setPermissions({modules:{'accounting-contracts':'full'}});
@@ -793,7 +803,7 @@ test('automatic routing never authorizes payment by an unassigned financial writ
   for(const ids of [[],['other']]){
     f.payload.contracts[0].financeContactIds=ids;
     assert.equal((await pay()).status,403);
-    assert.equal(f.commits,1);
+    assert.equal(f.commits,2);
   }
   f.payload.contracts[0].financeContactIds=['reviewer'];
   assert.equal((await pay()).status,200);
@@ -808,6 +818,7 @@ test('late receipt on a settled statement preserves payment and audits authorize
   const path='/api/v1/projects/p/statements/'+id+'/handoff';
   assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
     date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  assert.equal((await sendSaved(f,path)).status,200);
   f.setPermissions({modules:{contracts:'view',accounting:'full','accounting-contracts':'full'}});
   const current=()=>f.payload.contractStatusReports[0];
   const act=async(action,fields)=>(await f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path)).status;
@@ -857,6 +868,7 @@ test('payment sources require assigned finance write access and each installment
   const path='/api/v1/projects/p/statements/statement-00000000-0000-4000-8000-000000000003/handoff';
   assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
     date:'1405/08/26',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  assert.equal((await sendSaved(f,path)).status,200);
   const current=()=>f.payload.contractStatusReports[0];
   const act=(action,fields)=>f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path);
   const pay=source=>act('record_payment',{amount:20,source});
@@ -891,6 +903,7 @@ test('dated installments commit together and edits and voids target one payment'
   const path='/api/v1/projects/p/statements/'+id+'/handoff';
   assert.equal((await f.call({action:'save_statement',contractId:'c',statementType:'interim',
     date:'1404/01/01',amount:40,paymentDestination:addStatementDestination(f),version:0,updatedAt:0},path)).status,200);
+  assert.equal((await sendSaved(f,path)).status,200);
   const current=()=>f.payload.contractStatusReports[0];
   const act=async(action,fields)=>(await f.call({action,version:current().handoffVersion,updatedAt:current().updatedAt,...fields},path)).status;
   const first={amount:15,paymentDate:'1404/02/03',receipts:['one']};
@@ -903,7 +916,7 @@ test('dated installments commit together and edits and voids target one payment'
   assert.equal(await pay({amount:26}),409);
   assert.equal(await pay({paymentDate:'1404/08/31'}),400);
   assert.equal(await pay({receipts:['one']}),400);
-  assert.equal(f.commits,1);
+  assert.equal(f.commits,2);
   assert.equal(await pay(),200);
   assert.equal(current().paidAmount,40);
   assert.deepEqual(current().payments.map(p=>[p.paymentDate,p.receipts[0].id]),[[first.paymentDate,'one'],[second.paymentDate,'two']]);
@@ -967,5 +980,75 @@ test('owner deletion covers all contract document types and respects addendum li
       assert.equal((await f.call(body,path)).status,account==='owner'?200:409);
       assert.equal(!!f.payload[collection][0].trashed,account==='owner');
     }
+  }
+});
+
+test('manual submission validates missing destination, with either review policy',async()=>{
+  for(const documents of [true,false]){
+    const f=fixture();
+    f.payload.settings.contractFinanceReview.documents=documents;
+    Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted'});
+    const bank=addStatementDestination(f);
+    const path='/api/v1/projects/p/statements/statement-00000000-0000-4000-8000-000000000003/handoff';
+    const saved=await f.call({action:'save_statement',contractId:'c',statementType:'interim',
+      date:'1405/08/26',amount:40,version:0,updatedAt:0},path);
+    assert.equal(saved.status,200);
+    assert.equal(saved.result.contract.accountingStatus,null);
+    assert.equal((await sendSaved(f,path)).status,400);
+    assert.equal((await sendSaved(f,path,{paymentDestination:{...bank,account:'fake'}})).status,400);
+    const result=await sendSaved(f,path,{paymentDestination:bank});
+    assert.equal(result.status,200);
+    assert.equal(result.result.contract.accountingStatus,documents?'sent':'accepted');
+    assert.equal(result.result.contract.accountingPackage.contract.paymentDestination.account,bank.account);
+    assert.equal(result.result.contract.sentToAccountingBy.id,'member');
+  }
+});
+
+test('owner revision preserves installments, rejects underpayment and restarts review',async()=>{
+  for(const role of ['owner','member']){
+    const f=fixture(undefined,role);
+    f.setPermissions({modules:{contracts:'full'}});
+    Object.assign(f.payload.contracts[0],{amount:100,accountingStatus:'accepted',approvalContactIds:['reviewer']});
+    const id='statement-00000000-0000-4000-8000-000000000003';
+    const payments=[{amount:10,at:1}];
+    f.payload.contractStatusReports=[{id,contractId:'c',statementType:'interim',status:'final',approvalStatus:'approved',
+      stageAmount:40,netAmount:40,accountingStatus:'accepted',sentToAccountingAt:1,accountingPackage:{contract:{}},payments,paidAmount:10}];
+    const edit=amount=>f.call({action:'save_statement',statementType:'interim',owner:true,
+      date:'1405/08/26',amount,version:0,updatedAt:0},'/api/v1/projects/p/statements/'+id+'/handoff');
+    assert.equal((await edit(9)).status,400);
+    const result=await edit(50);
+    if(role==='member'){assert.equal(result.status,400);assert.equal(f.commits,0);continue;}
+    assert.equal(result.status,200);
+    const doc=result.result.contract;
+    assert.deepEqual(doc.payments,payments);
+    assert.equal(doc.accountingStatus,null);
+    assert.equal(doc.approvalStatus,'pending');
+    assert.equal(doc.approvalHistory.at(-1).before.netAmount,40);
+    assert.equal(doc.approvalHistory.at(-1).after.netAmount,50);
+  }
+});
+
+test('owner can revise submitted addenda, final statements, retention releases and both advance kinds',async()=>{
+  for(const [type,extra] of [['addendum',{}],['final',{}],['retention-release',{amount:5}],
+      ['advance',{advanceRowKey:'advance-row',amount:20}],['advance',{paymentPurpose:'on-account',amount:20}]]){
+    const addendum=type==='addendum';
+    const id=(addendum?'addendum':'statement')+'-00000000-0000-4000-8000-000000000003';
+    const path='/api/v1/projects/p/'+(addendum?'addenda':'statements')+'/'+id+'/handoff';
+    const f=fixture(undefined,'owner');
+    Object.assign(f.payload.contracts[0],{contractNo:'CTR-1',amount:100,accountingStatus:'accepted',retentionPercent:10,
+      advanceRows:[{id:'advance-row',pricingMode:'agreed',agreedPrice:100}]});
+    const old={id,sequence:2,status:'final',approvalStatus:'approved',accountingStatus:'accepted',sentToAccountingAt:1,accountingPackage:{contract:{}}};
+    if(addendum)f.payload.contractAddenda=[{...old,parentContractId:'c',type:'other'}];
+    else f.payload.contractStatusReports=[
+      {id:'first',contractId:'c',sequence:1,statementType:'interim',accountingStatus:'accepted',stageAmount:100,retentionAmount:10},
+      {...old,contractId:'c',statementType:type,paymentPurpose:extra.paymentPurpose}];
+    const fields=addendum?{action:'save_addendum',type:'other',contractDate:'1405/08/26'}:
+      {action:'save_statement',statementType:type,date:'1405/08/26',...extra};
+    const result=await f.call({...fields,note:'اصلاح',version:0,updatedAt:0},path);
+    assert.equal(result.status,200,type+' '+result.result.message);
+    const doc=result.result.contract;
+    assert.equal(doc.note,'اصلاح');
+    assert.equal(doc.accountingStatus,null);
+    assert.equal(doc.approvalHistory.at(-1).action,'edit_document');
   }
 });

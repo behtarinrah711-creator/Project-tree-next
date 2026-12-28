@@ -7,10 +7,10 @@ import {approvePurchaseQuote} from '../../src/domain/wbs/purchaseOrder.js';
 import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {pendingExecutionApproverIds} from '../../src/domain/wbs/workTaskModel.js';
 import {hasPaidContractDocument,reviseContract} from '../../src/domain/contractRevision.js';
-import {requiresFinanceReview,canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
+import {canDeleteContractDocument} from '../../src/domain/contractHandoff.js';
 import {acceptedMembership} from './acceptedMembership.js';
-import {completionSettlement,completionMatches,paymentLimit,retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
-import {editStatementPayment,saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
+import {actualPaid,completionSettlement,completionMatches,paymentLimit,retentionLedger,availableContractAdvance,hasDependentStatement,contractAdvanceRows,contractOnAccountBalance} from '../../src/domain/contractStatements.js';
+import {resolveDestination,editStatementPayment,saveStatement,currentStatementBasis,recordStatementPayment,changePaidStatement} from './contractStatement.js';
 import {applyExecutionApproval,approveExecutionEntity,executionApprovalItem,rejectExecutionEntity} from '../../src/domain/wbs/executionApproval.js';
 import {tehranTodayJalali} from '../../src/domain/wbs/todayDomain.js';
 import {saveAddendumDraft} from './contractAddendum.js';
@@ -22,6 +22,37 @@ import {readJson,sendJson} from './http.js';
 import {canManageContractFinance} from '../../src/domain/contractFinanceAccess.js';
 import {canAccessFiles} from './fileUploads.js';
 import {canReuseReturnedSignature,isContractSigned,transitionContractHandoff} from '../../src/domain/contractHandoff.js';
+
+function reviseDocument(project,record,parent,body,actor){
+  const at=Date.now();
+  const fail=message=>({ok:false,message});
+  if(record.pendingStatementCorrection)return fail('ابتدا درخواست اصلاح را تعیین تکلیف کنید');
+  const statement=!!record.statementType;
+  const reports=project.contractStatusReports||[];
+  if(!statement && reports.some(r=>!r.trashed && r.addendumId===record.id))
+    return fail('ابتدا اسناد وابسته به الحاقیه را تعیین تکلیف کنید');
+  if(statement && record.statementType!=='advance' && hasDependentStatement(project,record))
+    return fail('ابتدا سند وابسته را تعیین تکلیف کنید');
+  // Validate the replacement against the other documents, keeping the original intact until commit.
+  const draft={...record,status:'draft',isDraft:true,approvalStatus:null,approvedContactIds:[],approvalContactId:'',approvalContactIds:[],approvedAmount:undefined,
+    submittedAt:null,submittedBy:null,reviewedAt:null,reviewedBy:null,approvalRejectionReason:'',
+    signedAt:null,signedFiles:[],signatureStatus:null,signedBy:null,accountingPackage:null,
+    accountingStatus:null,accountingDecision:null,sentToAccountingAt:null,sentToAccountingBy:null,
+    accountingWithdrawal:null,financeRejection:null,paidAmount:0,payments:[]};
+  const result=statement
+    ? saveStatement({...project,contractStatusReports:reports.filter(r=>r.id!==record.id)},parent,draft,record.id,body,actor,at)
+    : saveAddendumDraft(project,draft,body,actor,record.id,at);
+  if(!result.ok)return result;
+  const next=result.contract;
+  const paid=actualPaid(record);
+  if(statement && next.netAmount<paid)return fail('مبلغ خالص نمی‌تواند کمتر از واریزی‌های ثبت‌شده باشد');
+  next.payments=record.payments;
+  next.paidAmount=record.paidAmount;
+  const snapshot=({approvalHistory,financeHistory,accountingPackage,payments,...data})=>data;
+  const event={action:'edit_document',at,actor,before:snapshot(record),after:snapshot(next)};
+  next.approvalHistory=[...(next.approvalHistory||[]),event];
+  return result;
+}
 
 function deletionBlockReason(record){
   if(Number(record.paidAmount)>0 || record.payments?.some(p=>p && !p.trashed && Number(p.amount)>0))
@@ -162,9 +193,12 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         !currentStatementBasis(row.payload,statementParent,contract)){
         sendJson(response,409,{message:'مبنای صورت‌وضعیت تغییر کرده است. کارکرد و حسن انجام کار را دوباره بررسی کنید'});return true;
       }
-      if(statement && body.action==='send_finance' && contract.netAmount>0 &&
-        Object.hasOwn(contract,'paymentDestination') && !contract.paymentDestination){
-        sendJson(response,400,{message:'برای ارسال به مالی، حساب مقصد را در مرحله ایجاد سند انتخاب و تأیید کنید'});return true;
+      let destination=contract?.paymentDestination;
+      if(statement && body.action==='send_finance' && (contract.netAmount??contract.approvedAmount??contract.stageAmount)>0){
+        if(!destination && body.paymentDestination)destination=resolveDestination(row.payload,statementParent,body.paymentDestination);
+        if(!destination){
+          sendJson(response,400,{message:'برای ارسال به مالی، حساب مقصد معتبر پیمانکار را انتخاب کنید'});return true;
+        }
       }
       if(statement && ['send_finance','approve_finance'].includes(body.action) &&
         Number(contract.onAccountDeduction||0)>contractOnAccountBalance(row.payload,statementParent.id,contract.id).available){
@@ -198,6 +232,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition={ok:true,contract:{...contract,closedAt:reopen?null:at,closedBy:reopen?null:actor,
           updatedAt:at,handoffVersion:Number(contract.handoffVersion||0)+1,
           approvalHistory:[...(contract.approvalHistory||[]),{action:body.action,actor,at}]}};
+      }else if(saveDraft && contract && owner && !assistant){
+        if(!parent){sendJson(response,409,{message:'قرارداد اصلی پیدا نشد'});return true;}
+        transition=reviseDocument(row.payload,contract,parent,body,actor);
       }else if(deleteStatement){
         if(!canDeleteContractDocument(contract,{owner:owner && !assistant})){
           sendJson(response,409,{message:deletionBlockReason(contract)});return true;
@@ -218,7 +255,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       }else if(statement && saveDraft) transition=saveStatement(row.payload,statementParent,contract,contractId,body,actor,Date.now());
       else if(statement && ['submit_advance','withdraw_advance'].includes(body.action)){
         const approvers=contractApproverIds(statementParent);
-        const canSubmit=canEditAdvanceRequest(contract) && approvers.length && statementParent.accountingStatus==='accepted';
+        const revisedAdvance=owner && !assistant && contract.isDraft && !contract.accountingStatus &&
+          contract.approvalHistory?.at(-1)?.action==='edit_document';
+        const canSubmit=(canEditAdvanceRequest(contract) || revisedAdvance) && approvers.length && statementParent.accountingStatus==='accepted';
         const rowBalance=contractAdvanceRows(row.payload,statementParent,contract.id).find(item=>item.key===contract.advanceRow?.key);
         if(contract.statementType!=='advance' || (body.action==='submit_advance' && (!canSubmit || (contract.advanceRow && (!rowBalance || contract.statementAmount>rowBalance.balance))))){
           sendJson(response,409,{message:'پیش‌پرداخت در وضعیت فعلی قابل ارسال برای تأیید نیست'});return true;
@@ -351,6 +390,7 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
             }
             source={...contract,status:'final',isDraft:false,approvalStatus:'approved'};
           }
+          if(statement && destination)source={...source,paymentDestination:destination};
           if(statement && contract.advanceDeduction>availableContractAdvance(row.payload,statementParent.id,contract.id)){
             sendJson(response,409,{message:'مانده پیش‌پرداخت برای کسر این صورت‌وضعیت کافی نیست'});return true;
           }
@@ -368,9 +408,6 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         transition=transitionContractHandoff(source,body.action,actor,{files,reason:body.reason,allowFinanceReviewerReturn:body.action==='revoke_finance',projectName:row.payload.name||row.payload.title||'',activityName:activity?.name||activity?.title||''});
       }
       if(!transition.ok){sendJson(response,400,{message:transition.message});return true;}
-      if(statement && saveDraft && !requiresFinanceReview(row.payload,transition.contract) && transition.contract.netAmount>0 && !transition.contract.paymentDestination){
-        sendJson(response,400,{message:'برای پرداخت، حساب مقصد را انتخاب کنید'});return true;
-      }
       if(deleteStatement || (contract?.accountingStatus==='accepted' && transition.contract.accountingStatus!=='accepted')){
         const dependent=statement
           ? contract.statementType!=='advance' && hasDependentStatement(row.payload,contract)

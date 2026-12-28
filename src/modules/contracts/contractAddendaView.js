@@ -25,7 +25,7 @@ import { appendDocumentStageHistory, appendDocumentStageStatus, openContractHist
 import { contractProgressSteps, documentStageSelection, mountDocumentStageFooter, renderContractWorkflowPanel, renderContractProgress, renderContractProgressCircle } from './contractProgressView.js';
 import { openContractSignedUpload, renderContractSignedSection } from './contractSignedView.js';
 import { openContractReasonSheet } from './contractReasonSheet.js';
-import { saveContractHandoff } from './contractHandoffApi.js';
+import { ownerDocumentEditor, saveContractHandoff } from './contractHandoffApi.js';
 
 const toast=message=>window.KarhaUI?.showToast?.(message);
 const number=value=>new Intl.NumberFormat('fa-IR').format(value);
@@ -273,10 +273,10 @@ export function renderAddendumCard(project,addendum,onChanged,finance=false,appr
     });
   };
   const heading=renderContractCardHeading(project,headerContract,{
-    onEdit:!approval && !finance && parent && writable(project) && (nested || canEditAddendumRecord(addendum))
+    onEdit:!approval && !finance && parent && writable(project) && (nested || canEditAddendumRecord(addendum) || (window.KarhaSaosaWorkspaceAccess?.[project.id] && ownerDocumentEditor(project.id)))
       ? ()=>{
         const record=latestAddendum();
-        if(!canEditAddendumRecord(record))return toast('الحاقیه در وضعیت فعلی قابل ویرایش نیست');
+        if(!canEditAddendumRecord(record) && !ownerDocumentEditor(project.id))return toast('الحاقیه در وضعیت فعلی قابل ویرایش نیست');
         openAddendumForm(project,parent,record,onChanged);
       } : undefined,
     onDelete:!approval && !finance && canDeleteContractAddenda(window.KarhaSaosaWorkspaceAccess?.[project.id])

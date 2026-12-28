@@ -1,6 +1,5 @@
-import {requiresFinanceReview,financeSnapshot,previousFinanceHistory,isContractInFinance,canAttachSignedContract} from './contractHandoff.js';
-import {contractApproverIds,hasAdvanceSubmission,canEditAdvanceRequest,restoreRejectedStatement} from './contractApproval.js';
-import {syncContractPartyData} from './contractPartyData.js';
+import {requiresFinanceReview,previousFinanceHistory,isContractInFinance,canAttachSignedContract} from './contractHandoff.js';
+import {contractApproverIds,hasAdvanceSubmission,restoreRejectedStatement} from './contractApproval.js';
 import {statementWorkRows,resolveStatementWork} from './statementWork.js';
 import {rowAmount} from '../modules/contracts/contractPricing.js';
 import {contractStatementTotals,accountStatements,statementAccount,statementAddenda,approvedStatement,statementAmounts} from './contractStatements.js';
@@ -33,31 +32,18 @@ function ready(project,parent,r){
 // Reuse the normal financial package and decision, without generating a payment.
 // Stable timestamps keep versions identical on workspace reads and locked writes.
 export function routeFinance(project){
-  const activity=r=>project.activityTemplates?.find(a=>String(a.id)===String(r.activityId));
   for(const field of ['contracts','contractAddenda','contractStatusReports']){
     const rows=project[field]||[];
     for(const [index,r] of rows.entries()){
-      if(!r || r.paidAmount>0 || r.payments?.length || restoreRejectedStatement(r)!==r || r.trashed || r.closedAt || requiresFinanceReview(project,r) ||
+      if(!r || restoreRejectedStatement(r)!==r || r.trashed || r.closedAt || requiresFinanceReview(project,r) ||
         (field==='contractStatusReports'&&!r.statementType) ||
-        (r.accountingStatus && r.accountingStatus!=='sent'))continue;
+        r.accountingStatus!=='sent' || !isContractInFinance(r))continue;
       const parent=field==='contracts'?r:project.contracts?.find(c=>c.id===(r.parentContractId||r.contractId));
       if(!parent||parent.trashed||parent.closedAt)continue;
-      const simpleAdvance=r.statementType==='advance' && !contractApproverIds(parent).length &&
-        !r.approvalStatus && !r.approvalRejectionReason && canEditAdvanceRequest(r);
-      let source=simpleAdvance?{...r,status:'final',isDraft:false,approvalStatus:'approved'}:r;
+      const source=r;
       if(!canAttachSignedContract(source) || (r.statementType&&!ready(project,parent,r)))continue;
       const at=Number(r.updatedAt||r.sentToAccountingAt||r.signedAt||r.createdAt)||1;
-      if(!isContractInFinance(source)){
-        if(field==='contracts')source=syncContractPartyData({...source},project);
-        if(field==='contractAddenda'){
-          const {accountingPackage,approvalHistory,financeHistory,...snapshot}=parent.accountingPackage?.contract||syncContractPartyData({...parent},project);
-          source={...source,parentDocument:{...snapshot,documentActivityName:snapshot.documentActivityName||activity(parent)?.name||''}};
-        }
-        source=financeSnapshot(source,system,at,project.name||project.title,activity(r)?.name||activity(r)?.title);
-        if(!source)continue;
-      }
-      // Preserve the accepted snapshot for existing settlement and payment readers.
-      // No manual send or approval event occurred.
+      // Only a manually submitted snapshot can skip the financial review.
       const event={action:'finance_review_skipped',actor:{...system},at};
       rows[index]={...source,updatedAt:at,handoffVersion:Number(r.handoffVersion||0)+1,
         accountingStatus:'accepted',accountingDecision:{status:'accepted',at,actor:{...system},reason:'طبق تنظیمات پروژه، تأیید مالی لازم نیست'},
