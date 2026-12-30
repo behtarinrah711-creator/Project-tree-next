@@ -157,7 +157,8 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
   await sheet.locator('.wbs-sheet-save').click();
   const card=page.locator('.shopping-item-card').filter({hasText:'خرید چسب'});
   await card.locator('.purchase-info > summary').click();
-  await card.getByRole('button',{name:'افزودن قلم'}).click();
+  await expect(card.getByRole('button',{name:'افزودن خدمات'})).toBeVisible();
+  await card.getByRole('button',{name:'افزودن کالا'}).click();
   await expect(sheet.locator('.quick-purchase-line')).toBeVisible();
   await expect(sheet.locator('.purchase-form')).toHaveCount(0);
   await sheet.getByText('انتخاب از بانک کالا').click();
