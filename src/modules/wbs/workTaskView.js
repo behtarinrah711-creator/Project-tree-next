@@ -110,7 +110,7 @@ export function numericButton(name, value, { money=false, suffix='', onChange, d
     openNumpadGeneric(unit?button.dataset.value:'',raw=>{
       if(raw==='')return;
       button.dataset.value=toEnglishDigits(String(raw)).replace(/[^\d.]/g,'');paint();onChange?.(Number(button.dataset.value));
-    },{group:money,allowDecimal:decimal,suffix:money?' تومان':unit?.() ? ' '+unit() : suffix,maxLen:unit?15:onChange?5:16});
+    },{group:money,allowDecimal:decimal,suffix:money?' تومان':unit?.() ? ' '+unit() : suffix,maxLen:unit?15:money?16:onChange?5:16});
   });
   paint();return button;
 }
@@ -981,7 +981,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
           : result.code === 'purchase_quote_approver' ? 'مسئول تأیید پیش‌فاکتور را مشخص کنید'
           : result.code === 'purchase_quote_approval_required' ? 'پیش‌فاکتور را جداگانه ذخیره کنید تا مسئول آن را تأیید کند؛ سپس سفارش را ثبت کنید'
           : result.code === 'purchase_quote_required' ? 'برای ثبت سفارش، ابتدا پیش‌فاکتور را کامل و پیوست کنید'
-          : result.code === 'purchase_quote' ? 'فروشنده، شماره، تاریخ، مبلغ و پیوست پیش‌فاکتور را بررسی کنید'
+          : result.code === 'purchase_quote' ? 'فروشنده، شماره، تاریخ، قیمت همه ردیف‌ها یا مبلغ کل و پیوست پیش‌فاکتور را بررسی کنید'
           : result.code === 'purchase_order' ? 'فروشنده، موعد تحویل و اقلام معتبر سفارش را مشخص کنید'
           : result.code === 'approver' ? 'مسئول تأیید را انتخاب کنید'
           : 'اطلاعات کار را کامل و معتبر وارد کنید');

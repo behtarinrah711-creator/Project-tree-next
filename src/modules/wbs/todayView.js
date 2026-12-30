@@ -1169,8 +1169,8 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
     const card=(shopping?.renderCard||renderTodaySummary)(documentRef,project,item,today,onChanged);
     if(shopping && item.kind!=='standalone' && canManageExecutionReports(project.id,'execution:shopping')){
       const actions=planningTaskActions(documentRef,project,item,onChanged,numericButton);
-      if(actions)card.bindPurchaseEdit((section,id)=>{
-        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
+      if(actions)card.bindPurchaseEdit((section,id,kind)=>{
+        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged,kind);
         actions.onEdit(section);focusPurchaseSection(documentRef,section);
       },actions.onDelete);
     }
@@ -1178,8 +1178,8 @@ export function renderTodayView(project,documentRef=document,onChanged,{standalo
       (!standalone || canWriteProjectModule(project.id,'execution:today'))){
       const edit=linkButton(documentRef,'wbs-input','ویرایش خرید','ویرایش خرید');
       edit.onclick=event=>{event.stopPropagation();openIndependentPurchase(project.id,()=>onChanged?.(),item.entity);};
-      if(shopping)card.bindPurchaseEdit((section,id)=>{
-        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged);
+      if(shopping)card.bindPurchaseEdit((section,id,kind)=>{
+        if(section==='items')return openPurchaseLine(project.id,item,id,numericButton,onChanged,kind);
         openIndependentPurchase(project.id,()=>onChanged?.(),item.entity,false,section);focusPurchaseSection(documentRef,section);
       });
       else card.append(edit);

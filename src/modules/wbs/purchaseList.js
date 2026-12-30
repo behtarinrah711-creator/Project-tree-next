@@ -1,3 +1,4 @@
+import {purchaseKind} from '../../domain/wbs/purchaseItems.js';
 import {combinedLines} from '../../domain/wbs/purchaseCatalog.js';
 import {openWbsSheet} from './wbsSheet.js';
 import {toPersianDigits} from '../../ui/digits.js';
@@ -17,12 +18,16 @@ export function itemTable(lines,edit){
   const table=element('table');
   table.className='buy-grid';
   const head=table.createTHead().insertRow();
-  for(const name of ['کالا','مقدار','واحد'])head.append(element('th',name));
+  for(const name of ['عنوان','مقدار','واحد'])head.append(element('th',name));
   const body=table.createTBody();
   for(const line of lines){
     const row=body.insertRow();
     const cell=row.insertCell();
     cell.textContent=line.name;
+    const badge=element('span',purchaseKind(line));
+    const service=line.kind==='service';
+    badge.className=service?'buy-kind is-service':'buy-kind';
+    cell.append(badge);
     if(line.specification)cell.append(element('small',line.specification));
     row.insertCell().textContent=toPersianDigits(String(line.quantity));
     row.insertCell().textContent=line.unit;
@@ -57,7 +62,7 @@ export function exportPurchases(project,items){
       const all=check(heading,name+' ('+toPersianDigits(String(lines.length))+')',!!lines.length);
       all.disabled=!lines.length;
       group.append(heading);
-      const picks=lines.map(line=>check(group,line.name+' · '+toPersianDigits(String(line.quantity))+' '+line.unit));
+      const picks=lines.map(line=>check(group,purchaseKind(line)+' · '+line.name+' · '+toPersianDigits(String(line.quantity))+' '+line.unit));
       all.onchange=()=>{for(const box of picks)box.checked=all.checked;paint();};
       rows.push({entity,name,lines,picks,all});
       choices.append(group);
@@ -74,7 +79,7 @@ export function exportPurchases(project,items){
       function render(name,selected){
         preview.append(element('h4',name),itemTable(selected));
         text+='\n\n'+name;
-        for(const row of selected)text+='\n• '+row.name+' — '+row.quantity+' '+row.unit+(row.specification?' · '+row.specification:'');
+        for(const row of selected)text+='\n• '+purchaseKind(row)+' · '+row.name+' — '+row.quantity+' '+row.unit+(row.specification?' · '+row.specification:'');
       }
       for(const {entity,name,lines,picks,all} of rows){
         const selected=lines.filter((_,i)=>picks[i].checked);

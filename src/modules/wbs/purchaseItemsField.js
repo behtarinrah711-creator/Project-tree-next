@@ -1,10 +1,11 @@
+import {serviceDirectory,purchaseKind} from '../../domain/wbs/purchaseItems.js';
 import {chooseUnit} from './catalogFields.js';
 import {units} from '../../domain/wbs/catalogSteel.js';
 import {pickCatalog} from './catalogView.js';
 import { uid } from '../../data/projectFactories.js';
 import { fieldRow } from './wbsSheet.js';
 
-export function purchaseItemsField(documentRef, items, {projectId,readOnly, numericButton,single=false}){
+export function purchaseItemsField(documentRef, items, {projectId,readOnly, numericButton,single=false,services=serviceDirectory(items||[])}){
   const element=documentRef.createElement('section');
   element.className='buy-editor';
   const heading=documentRef.createElement('h3');
@@ -15,9 +16,14 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
   const add=documentRef.createElement('button');
   add.type='button';
   add.className='wbs-input';
-  add.textContent='+ افزودن قلم';
+  add.textContent='+ افزودن کالا';
+  const service=documentRef.createElement('button');
+  service.type='button';
+  service.className='wbs-input';
+  service.textContent='+ افزودن خدمات';
+  service.onclick=()=>addRow({kind:'service'}).name.focus();
   if(single)element.append(list);else element.append(heading,list);
-  if(!readOnly && !single)element.append(add);
+  if(!readOnly && !single)element.append(add,service);
 
   function addRow(item){
     const row=documentRef.createElement('fieldset');
@@ -33,7 +39,20 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
       row.append(fieldRow(label,field));
       return field;
     };
-    const name=input('نام قلم',item.name,true);
+    const isService=item.kind==='service';
+    const name=input(isService?'عنوان خدمات':'نام قلم',item.name,true);
+    if(isService && !readOnly){
+      const options=documentRef.createElement('datalist');
+      options.id='services-'+uid();
+      for(const value of services){
+        const option=documentRef.createElement('option');
+        option.value=value;
+        options.append(option);
+      }
+      name.setAttribute('list',options.id);
+      name.placeholder='انتخاب از بانک خدمات یا ورود عنوان جدید';
+      row.append(options);
+    }
     const specification=input('توضیحات (اختیاری)',item.specification,false);
     const unit=input('واحد',item.unit,true);
     unit.readOnly=true;
@@ -43,7 +62,7 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
     quantity.disabled=readOnly;
     quantity.setAttribute('aria-label','مقدار موردنیاز');
     row.append(fieldRow('مقدار موردنیاز',quantity));
-    const entry={id:item.id || uid(),row,title,name,specification,unit,quantity};
+    const entry={kind:item.kind,id:item.id || uid(),row,title,name,specification,unit,quantity};
     entry.catalogId=item.catalogId;
     const bind=source=>{
       entry.sku=source.sku;
@@ -54,13 +73,13 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
     name.addEventListener('input',()=>{entry.catalogId=null;bind({});});
     if(!readOnly){
       unit.onclick=()=>chooseUnit(entry.sku?[entry.baseUnit,...entry.conversions.map(c=>c.unit)]:
-        entry.catalogId?[unit.value]:units,selected=>{
+        entry.catalogId?[unit.value]:isService?['سرویس','مقطوع',...units]:units,selected=>{
         unit.value=selected;
         row.dispatchEvent(new Event('change',{bubbles:true}));
       });
       unit.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();unit.click();}};
     }
-    if(projectId && !readOnly){
+    if(projectId && !readOnly && !isService){
       const choose=documentRef.createElement('button');
       choose.type='button';choose.className='wbs-input catalog-select';
       choose.textContent=item.name||'انتخاب از بانک کالا';
@@ -92,15 +111,15 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
   }
 
   function numberRows(){
-    rows.forEach((entry,index)=>{entry.title.textContent='قلم '+(index+1).toLocaleString('fa-IR');});
+    rows.forEach((entry,index)=>{entry.title.textContent=purchaseKind(entry)+' '+(index+1).toLocaleString('fa-IR');});
   }
 
   (Array.isArray(items)?items:[]).filter(Boolean).forEach(addRow);
   add.addEventListener('click',()=>{const entry=addRow({});(entry.row.querySelector('.catalog-select')||entry.name).focus();});
   return {
     element,
-    value:()=>rows.map(({id,name,specification,unit,quantity,catalogId,sku,baseUnit,conversions})=>({
-      ...(catalogId?{catalogId}:{}),...(sku?{sku,baseUnit,conversions}:{}),
+    value:()=>rows.map(({kind,id,name,specification,unit,quantity,catalogId,sku,baseUnit,conversions})=>({
+      ...(kind==='service'?{kind}:{}),...(catalogId?{catalogId}:{}),...(sku?{sku,baseUnit,conversions}:{}),
       id,name:name.value,specification:specification.value,unit:unit.value,quantity:Number(quantity.dataset.value),
     })),
     focus(index){const entry=rows[index];(entry?.row.querySelector('.catalog-select')||entry?.name)?.focus();},

@@ -78,6 +78,7 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
     summary.textContent='پیش‌فاکتور و سفارش';
     details.append(summary);
     const quote=entity.purchaseQuote;
+    const quantitiesForOrder=new Intl.NumberFormat('fa-IR',{maximumSignificantDigits:15});
     const supplier=(project.contacts||[]).find(contact=>!contact.trashed &&
       String(contact.id)===String(entity.purchaseOrder?.supplierId || quote?.supplierId));
     if(supplier){
@@ -90,6 +91,14 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
       row.textContent=['پیش‌فاکتور '+quote.number,formatDate(quote.date),formatMoney(quote.amount),
         quote.deliveryDate && 'موعد پیشنهادی '+formatDate(quote.deliveryDate)].filter(Boolean).join(' · ');
       details.append(row);
+      for(const line of quote.lines||[]){
+        const item=items.find(row=>row.id===line.itemId);
+        if(!item)continue;
+        const entry=documentRef.createElement('p');
+        entry.textContent=[item.name,quantitiesForOrder.format(line.quantity)+' '+item.unit,formatMoney(line.unitPrice)+' / '+item.unit].join(' · ');
+        details.append(entry);
+      }
+      if(quote.tax)row.append(' · مالیات '+formatMoney(quote.tax));
       if(purchaseQuoteKey(entity) && needsQuoteReview(entity,policyOf(project.settings))){
         const state=documentRef.createElement('p');
         state.textContent=!executionApproverIds(entity).length?'مسئول تأیید پیش‌فاکتور مشخص نشده':pendingPurchaseQuoteApprovers(entity).length?'پیش‌فاکتور در انتظار تأیید':'پیش‌فاکتور تأیید شده';
@@ -108,7 +117,6 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
       row.textContent='سفارش ثبت‌شده · موعد تحویل '+formatDate(entity.purchaseOrder.deliveryDate);
       details.append(row);
       const list=documentRef.createElement('ul');
-      const quantitiesForOrder=new Intl.NumberFormat('fa-IR',{maximumSignificantDigits:15});
       for(const line of entity.purchaseOrder.lines||[]){
         const item=items.find(value=>value.id===line.itemId);
         if(!item)continue;
@@ -180,7 +188,10 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     if(purchaseNotes(entity))appendText(block(host,'توضیحات تکمیلی'),purchaseNotes(entity));
     if(approval)return;
     const bar=documentRef.createElement('div');bar.className='buy-links';host.append(bar);
-    if(edit)link(bar,'+ افزودن قلم',()=>edit());
+    if(edit){
+      link(bar,'+ افزودن کالا',()=>edit());
+      link(bar,'+ افزودن خدمات',()=>edit(undefined,'service'));
+    }
     if(lines.length)link(bar,'خروجی لیست',()=>exportPurchases(project,[item]));
   }
   const info=block(panelHost,'اقلام خرید ('+quantity+')',!!approval);
@@ -301,7 +312,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   card.bindPurchaseEdit=(edit,remove)=>{
     link(links,'ویرایش خرید',()=>edit());
     if(remove)link(links,'حذف خرید',remove);
-    editItems=id=>edit('items',id);
+    editItems=(id,kind)=>edit('items',id,kind);
     info.replaceChildren(info.querySelector('summary'));
     showItems(info,editItems);
     if(item.kind!=='work' && !pending && !entity.completed && !stop){

@@ -1,3 +1,5 @@
+import {quotePricingField} from './quotePricingField.js';
+import {purchaseKind} from '../../domain/wbs/purchaseItems.js';
 import { mountFileUploader } from '../files/fileUploader.js';
 import { fieldRow } from './wbsSheet.js';
 
@@ -27,12 +29,13 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
   const quoteDate=date('quoteDate','تاریخ پیش‌فاکتور',task.purchaseQuote?.date);
   const quoteDelivery=date('quoteDelivery','موعد پیشنهادی تحویل',task.purchaseQuote?.deliveryDate);
   const money=numericButton('quoteTotal',task.purchaseQuote?.amount,{money:true});
+  const pricing=quotePricingField(documentRef,items(),task.purchaseQuote,money,numericButton,readOnly);
   const attachments=documentRef.createElement('div');
   const quote=documentRef.createElement('details');
   const quoteHeading=documentRef.createElement('summary');
   quoteHeading.textContent='پیش‌فاکتور';
   quote.append(quoteHeading,fieldRow('شماره پیش‌فاکتور',number),quoteDate.wrap,
-    fieldRow('مبلغ کل پیش‌فاکتور',money),quoteDelivery.wrap,attachments);
+    pricing.element,quoteDelivery.wrap,attachments);
   let upload;
   quote.addEventListener('toggle',()=>{
     if(quote.open && !upload)upload=mountFileUploader(attachments,{
@@ -64,9 +67,9 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
       const selected=indexed.get(item.id);
       const row=documentRef.createElement('fieldset');
       const heading=documentRef.createElement('legend');
-      heading.textContent=item.name.trim()+' · '+item.unit.trim();
+      heading.textContent=purchaseKind(item)+' · '+item.name.trim()+' · '+item.unit.trim();
       const quantity=numericButton('purchaseOrderQuantity',selected?.quantity ?? item.quantity,{decimal:true,unit:()=>item.unit.trim()});
-      const price=numericButton('purchaseOrderUnitPrice',selected?.unitPrice,{money:true});
+      const price=numericButton('purchaseOrderUnitPrice',selected ? selected.unitPrice : task.purchaseQuote?.lines?.find(line=>line.itemId===item.id)?.unitPrice,{money:true});
       quantity.disabled=readOnly;
       price.disabled=readOnly;
       row.append(heading,fieldRow('مقدار سفارش (صفر برای حذف از سفارش)',quantity),fieldRow('قیمت واحد توافقی (اختیاری)',price));
@@ -93,11 +96,12 @@ export function purchaseOrderField({documentRef,projectId,task,readOnly,numericB
     isBusy:()=>upload?.isBusy(),
     destroy:()=>upload?.destroy(),
     value(supplierId){
-      const amount=Number(money.dataset.value);
+      const prices=pricing.value();
+      const {amount}=prices;
       const quoteExists=number.value.trim() || quoteDate.button.dataset.value || quoteDelivery.button.dataset.value || amount || files.length;
       return {
         purchaseQuote:quoteExists?{supplierId,number:number.value.trim(),date:quoteDate.button.dataset.value,
-          deliveryDate:quoteDelivery.button.dataset.value,amount,files:[...files]}:null,
+          deliveryDate:quoteDelivery.button.dataset.value,...prices,files:[...files]}:null,
         purchaseOrder:enabled.checked?{supplierId,deliveryDate:delivery.button.dataset.value,lines:readLines().filter(line=>line.quantity>0)}:null,
       };
     },

@@ -1,4 +1,5 @@
 import { executionApproverIds } from './workTaskModel.js';
+import {validPricing} from './quotePricing.js';
 import { scheduleDate } from './scheduling.js';
 
 export function needsQuoteReview(task,rules){
@@ -10,6 +11,7 @@ export function validatePurchaseOrder(task, projectId, taskId){
   const order=task.purchaseOrder;
   const supplierId=String(task.counterpartyContactId || '');
   if(quote){
+    if(!validPricing(quote,task.purchaseItems))return 'purchase_quote';
     if(!supplierId || quote.supplierId!==supplierId || typeof quote.number!=='string' || !quote.number.trim()
       || !scheduleDate(quote.date) || !Number.isFinite(quote.amount) || quote.amount<=0
       || (quote.deliveryDate && !scheduleDate(quote.deliveryDate))
@@ -37,7 +39,11 @@ export function purchaseQuoteKey(task){
   const quote=task?.purchaseQuote;
   if(task?.type!=='خرید' || !task.hasPreInvoice || !quote)return '';
   return JSON.stringify([quote.supplierId,quote.number,quote.date,quote.amount,quote.deliveryDate,
-    (Array.isArray(quote.files)?quote.files:[]).map(file=>file?.id).sort(),executionApproverIds(task).sort()]);
+    (Array.isArray(quote.files)?quote.files:[]).map(file=>file?.id).sort(),executionApproverIds(task).sort(),
+    ...(quote.lines ? [quote.tax,quote.lines.map(line=>{
+      const item=task.purchaseItems?.find(row=>row.id===line.itemId);
+      return [line.itemId,line.quantity,line.unitPrice,item?.kind,item?.name,item?.unit,item?.specification];
+    })] : [])]);
 }
 
 export function pendingPurchaseQuoteApprovers(task){
