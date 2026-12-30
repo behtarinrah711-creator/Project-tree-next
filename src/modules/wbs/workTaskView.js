@@ -1,5 +1,7 @@
 import {purchaseStageTree} from '../../domain/wbs/branchingPolicy.js';
 import {policyOf,purchaseIssue} from '../../domain/wbs/purchasePolicy.js';
+import {formCatalog} from './purchaseNames.js';
+import {purchaseRows,snapshotPurchase} from '../../domain/wbs/purchaseIdentity.js';
 import {purchaseRecordFields} from './purchaseRecord.js';
 import {saveIndependentPurchase} from '../../domain/wbs/workTaskApi.js';
 import { canManageFinancialSettings, requestFinancialSettings } from '../financialSettings/client.js';
@@ -640,7 +642,8 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
       const documents=[];
       let notes;
       if(!subwork){
-        purchaseRecord=purchaseRecordFields({includeDocuments:!!purchaseSection,task:editing && task.type!=='خرید' ? {...task,approvalContactId:initialResponsibilities.workApproval[0]||''} : task||{},projectId,contacts,rules,numericButton,dateField,readOnly});
+        const displayed=task?.type==='خرید'?{...task,purchaseItems:purchaseRows(task,formCatalog(task))}:task;
+        purchaseRecord=purchaseRecordFields({includeDocuments:!!purchaseSection,task:editing && task.type!=='خرید' ? {...task,approvalContactId:initialResponsibilities.workApproval[0]||''} : displayed||{},projectId,contacts,rules,numericButton,dateField,readOnly});
         purchaseFields.append(purchaseRecord.element);
         purchaseRecord.element.addEventListener('change',()=>refreshPurchaseApprovers());
         notes=purchaseRecord.element.querySelector('details');
@@ -648,7 +651,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
         root.append(notes);
         if(purchaseSection && task?.type==='خرید'){
           purchaseDocuments=purchaseOrderField({documentRef,projectId,task,readOnly,numericButton,dateField,
-            items:()=>task.purchaseItems||[],notify:message=>documentRef.defaultView?.KarhaUI?.showToast?.(message)});
+            items:()=>displayed.purchaseItems||[],notify:message=>documentRef.defaultView?.KarhaUI?.showToast?.(message)});
           if(rules.quote==='off')purchaseDocuments.element.firstElementChild.remove();
           documents.push(...purchaseDocuments.element.children);
         }
@@ -913,6 +916,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
         return false;
       }
       const draft=readDraft(root);
+      if(purchaseDocuments)snapshotPurchase(draft,task,formCatalog(task));
       if(purchaseEntry?.fromOddJobs)draft.fromOddJobs=true;
       if(saveStandalone)draft.linkedWbsId=root._linkedWork();
       if(!draft.title && draft.type==='خرید'){

@@ -1,3 +1,5 @@
+import {loadNames,openWithNames} from './purchaseNames.js';
+import {documented,purchaseRows,receiptRows} from '../../domain/wbs/purchaseIdentity.js';
 import {purchasePlan,purchaseTiming} from './purchaseTiming.js';
 import {openPurchaseStop,showPurchaseStops,holdDuration} from './purchaseStopSheet.js';
 import {itemTable,purchaseLines,purchaseNotes,exportPurchases} from './purchaseList.js';
@@ -60,7 +62,11 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
     const line=value=>{const row=documentRef.createElement('p');row.textContent=value;info.append(row);};
     if(record.total)line('فاکتور · '+formatDate(record.date)+' · '+formatMoney(record.total));
     if(record.paid)line('پرداخت · '+person(record.payer)+' · '+formatDate(record.paidDate)+' · '+formatMoney(record.paidAmount));
-    if(record.delivered)line('تحویل · '+person(record.receiver)+' · '+formatDate(record.deliveryDate)+' · '+toPersianDigits(record.quantity)+' '+record.unit);
+    if(record.invoiceItems?.length)info.append(itemTable(record.invoiceItems));
+    if(record.delivered && record.received){
+      line('تحویل · '+person(record.receiver)+' · '+formatDate(record.deliveryDate));
+      info.append(itemTable(receiptRows(entity)));
+    }else if(record.delivered)line('تحویل · '+person(record.receiver)+' · '+formatDate(record.deliveryDate)+' · '+toPersianDigits(record.quantity)+' '+record.unit);
     for(const [key,label] of [['invoice','فاکتور'],['paymentFiles','رسید پرداخت'],['receipt','رسید تحویل']]){
       for(const file of record[key]||[]){
         const open=documentRef.createElement('button');
@@ -91,8 +97,9 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
       row.textContent=['پیش‌فاکتور '+quote.number,formatDate(quote.date),formatMoney(quote.amount),
         quote.deliveryDate && 'موعد پیشنهادی '+formatDate(quote.deliveryDate)].filter(Boolean).join(' · ');
       details.append(row);
+      if(!quote.lines && quote.items?.length)details.append(itemTable(quote.items));
       for(const line of quote.lines||[]){
-        const item=items.find(row=>row.id===line.itemId);
+        const item=(quote.items||items).find(row=>row.id===line.itemId);
         if(!item)continue;
         const entry=documentRef.createElement('p');
         entry.textContent=[item.name,quantitiesForOrder.format(line.quantity)+' '+item.unit,formatMoney(line.unitPrice)+' / '+item.unit].join(' · ');
@@ -118,7 +125,7 @@ function appendPurchaseDocuments(card,documentRef,project,entity){
       details.append(row);
       const list=documentRef.createElement('ul');
       for(const line of entity.purchaseOrder.lines||[]){
-        const item=items.find(value=>value.id===line.itemId);
+        const item=(entity.purchaseOrder.items||items).find(value=>value.id===line.itemId);
         if(!item)continue;
         const entry=documentRef.createElement('li');
         entry.textContent=[item.name,quantitiesForOrder.format(line.quantity)+' '+item.unit,
@@ -183,7 +190,16 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     return btn;
   }
   function showItems(host,edit){
-    if(lines.length)host.append(itemTable(lines,edit));
+    if(documented(entity))edit=null;
+    if(lines.length){
+      const table=itemTable(lines,edit);
+      host.append(table);
+      if(!documented(entity)&&lines.some(line=>line.catalogId)){
+        loadNames(project.id).then(index=>{
+          if(table.parentNode===host)table.replaceWith(itemTable(purchaseRows(entity,index),edit));
+        }).catch(()=>{table.title='نمایش آخرین نام ذخیره‌شده';});
+      }
+    }
     else appendText(host,'هنوز قلمی ثبت نشده است.');
     if(purchaseNotes(entity))appendText(block(host,'توضیحات تکمیلی'),purchaseNotes(entity));
     if(approval)return;
@@ -327,7 +343,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
       const more=block(actions,'اسناد و پرداخت');
       for(const [section,name] of operations){
         const current=label==='در انتظار '+name;
-        link(current?actions:more,'ثبت '+name,()=>edit(section));
+        link(current?actions:more,'ثبت '+name,()=>openWithNames(project.id,entity,()=>{if(card.isConnected)edit(section);}));
       }
     }
   };

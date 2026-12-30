@@ -1,3 +1,5 @@
+import {loadNames} from './purchaseNames.js';
+import {documented,currentRows} from '../../domain/wbs/purchaseIdentity.js';
 import {todayRepository} from '../../data/todayRepository.js';
 import {projectRepository} from '../../data/projectRepository.js';
 import {workTaskApi,saveIndependentPurchase} from '../../domain/wbs/workTaskApi.js';
@@ -11,7 +13,7 @@ import {currentExecutionActor} from './executionActor.js';
 import {purchaseItemsField} from './purchaseItemsField.js';
 import {openWbsSheet} from './wbsSheet.js';
 
-export function openPurchaseLine(projectId,item,id,numericButton,refresh,kind){
+export async function openPurchaseLine(projectId,item,id,numericButton,refresh,kind){
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   const toast=text=>window.KarhaUI?.showToast?.(text);
   const allowed=()=>canWriteProjectModule(projectId,'execution:shopping') &&
@@ -22,15 +24,20 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh,kind){
   const original=get();
   const line=id && original?.purchaseItems?.find(row=>row.id===id);
   if(!original || (id && !line))return toast('فهرست خرید تغییر کرده است');
-  if(original.purchaseQuote?.lines){
-    return toast('برای تغییر اقلام، ابتدا محاسبه از روی اقلام خرید را در پیش‌فاکتور خاموش و مبلغ کل را ذخیره کنید');
+  if(documented(original)){
+    return toast('اقلام این خرید سند دارند و برای حفظ سوابق قابل تغییر نیستند');
+  }
+  let shown=line;
+  if(line?.catalogId){
+    try{shown=currentRows([line],await loadNames(projectId))[0];}
+    catch{return toast('دریافت نام جاری کالا انجام نشد');}
   }
   let editor,dirty=false,remove;
   const paint=root=>{
     const services=(line?.kind||kind)==='service'
       ? serviceDirectory(collectShoppingItems(projectRepository.find(projectId),undefined,{includeApproved:true})
           .flatMap(row=>row.entity.purchaseItems||[])) : [];
-    editor=purchaseItemsField(document,[line||{kind}],{projectId,readOnly:false,numericButton,single:true,services});
+    editor=purchaseItemsField(document,[shown||{kind}],{projectId,readOnly:false,numericButton,single:true,services});
     root.replaceChildren(editor.element);
     if(id){
       remove=document.createElement('input');
@@ -52,6 +59,7 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh,kind){
         ['approved','pending_approval'].includes(current.completionState)){
         toast('این خرید قابل ویرایش نیست');return false;
       }
+      if(documented(current)){toast('برای این خرید سند ثبت شده است');return false;}
       const lines=current.purchaseItems||[];
       if(id && JSON.stringify(lines.find(row=>row.id===id))!==JSON.stringify(line)){
         toast('قلم تغییر کرده است؛ دوباره باز کنید');return false;

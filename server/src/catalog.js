@@ -114,6 +114,18 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
     if(id&&(!old||(!isOwner&&!old.starter&&old.origin!==projectId))){
       await client.query('ROLLBACK');return send(403,{error:'access'});
     }
+    if(old && input.unit!==old.unit){
+      // A catalog is shared by the owner's projects, including archived purchase documents.
+      const linked=await client.query(
+        `SELECT 1 FROM projects WHERE owner_account_id=$1 AND
+          (jsonb_path_exists(payload,'$.**.catalogId ? (@ == $key)',jsonb_build_object('key',$2::text))
+           OR (id=$3 AND $4::text IS NOT NULL AND
+             jsonb_path_exists(payload,'$.**.catalogId ? (@ == $key)',jsonb_build_object('key',$4::text))))
+          LIMIT 1`,[owner,id,old.origin||projectId,old.legacyId||null]);
+      if(linked.rowCount){
+        await client.query('ROLLBACK');return send(422,{error:'unit_in_use'});
+      }
+    }
     if((input.category!==old?.category&&input.category.split('/').length>2)||
        (input.directoryVersion===undefined&&stored.version>0&&!old&&
          ((input.category&&!stored.categories.includes(input.category))||(input.brand&&!stored.brands.some(b=>b.name===input.brand))))||
@@ -137,7 +149,12 @@ export async function catalogRequest(pool,request,response,account,projectId,mod
     summary.photo=typeof input.thumb==='string' && input.thumb.length<65000 &&
       /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(input.thumb)?input.thumb:'';
     summary.category=organizeSteel(summary,stored).category;
-    const product={...summary,photo:input.photo,colors:input.colors.map((c,i)=>({...summary.colors[i],photo:c.photo}))};
+    const priorHistory=id?(await client.query(
+      "SELECT payload->'product'->'nameHistory' AS history FROM app_snapshots WHERE account_id=$1 AND scope=$2",
+      [owner,'goods.'+id])).rows[0]?.history:null;
+    const nameHistory=Array.isArray(priorHistory)?priorHistory:[];
+    if(old&&old.name!==summary.name)nameHistory.push({from:old.name,to:summary.name,at:Date.now()});
+    const product={...summary,nameHistory,photo:input.photo,colors:input.colors.map((c,i)=>({...summary.colors[i],photo:c.photo}))};
     await client.query(
       `INSERT INTO app_snapshots(account_id,scope,revision,payload,source) VALUES ($1,$2,1,$3::jsonb,'browser')
        ON CONFLICT(account_id,scope) DO UPDATE SET revision=app_snapshots.revision+1,payload=EXCLUDED.payload,updated_at=now()`,
