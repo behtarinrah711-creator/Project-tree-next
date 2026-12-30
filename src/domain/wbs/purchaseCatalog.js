@@ -34,7 +34,7 @@ export function combinedLines(rows){
     const factor=row.unit===row.baseUnit?1:row.conversions?.find(c=>c.unit===row.unit)?.factor;
     const known=row.catalogId&&row.sku&&row.baseUnit&&Number.isFinite(factor)&&factor>0;
     const key=known?JSON.stringify([row.catalogId,row.sku,row.baseUnit]):
-      JSON.stringify([row.catalogId||'',catalogKey(row)]);
+      JSON.stringify([row.kind==='service',row.catalogId||'',catalogKey(row)]);
     const line=groups.get(key);
     if(line){
       const prior=line.unit===line.baseUnit?1:line.conversions?.find(c=>c.unit===line.unit)?.factor;

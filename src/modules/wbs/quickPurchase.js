@@ -3,14 +3,15 @@ import {projectRepository} from '../../data/projectRepository.js';
 import {workTaskApi,saveIndependentPurchase} from '../../domain/wbs/workTaskApi.js';
 import {wbsApi} from '../../domain/wbs/wbsApi.js';
 import {workFormHistoryEntry} from '../../domain/wbs/workFormHistory.js';
-import {validatePurchaseItems} from '../../domain/wbs/purchaseItems.js';
+import {collectShoppingItems} from '../../domain/wbs/shoppingDomain.js';
+import {serviceDirectory,validatePurchaseItems} from '../../domain/wbs/purchaseItems.js';
 import {canManageExecutionReports,canWriteProjectModule} from '../roleManagement/permissionState.js';
 import {canWritePlanning,planningAccessLevel} from '../roleManagement/planningAccess.js';
 import {currentExecutionActor} from './executionActor.js';
 import {purchaseItemsField} from './purchaseItemsField.js';
 import {openWbsSheet} from './wbsSheet.js';
 
-export function openPurchaseLine(projectId,item,id,numericButton,refresh){
+export function openPurchaseLine(projectId,item,id,numericButton,refresh,kind){
   const ref={kind:item.kind,id:item.id,workId:item.workId};
   const toast=text=>window.KarhaUI?.showToast?.(text);
   const allowed=()=>canWriteProjectModule(projectId,'execution:shopping') &&
@@ -21,9 +22,15 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
   const original=get();
   const line=id && original?.purchaseItems?.find(row=>row.id===id);
   if(!original || (id && !line))return toast('فهرست خرید تغییر کرده است');
+  if(original.purchaseQuote?.lines){
+    return toast('برای تغییر اقلام، ابتدا محاسبه از روی اقلام خرید را در پیش‌فاکتور خاموش و مبلغ کل را ذخیره کنید');
+  }
   let editor,dirty=false,remove;
   const paint=root=>{
-    editor=purchaseItemsField(document,[line||{}],{projectId,readOnly:false,numericButton,single:true});
+    const services=(line?.kind||kind)==='service'
+      ? serviceDirectory(collectShoppingItems(projectRepository.find(projectId),undefined,{includeApproved:true})
+          .flatMap(row=>row.entity.purchaseItems||[])) : [];
+    editor=purchaseItemsField(document,[line||{kind}],{projectId,readOnly:false,numericButton,single:true,services});
     root.replaceChildren(editor.element);
     if(id){
       remove=document.createElement('input');
@@ -35,7 +42,7 @@ export function openPurchaseLine(projectId,item,id,numericButton,refresh){
     }
     root.querySelector('.catalog-select')?.focus();
   };
-  openWbsSheet({title:id?'ویرایش قلم':'افزودن قلم',saveLabel:id?'ذخیره':'ثبت و بعدی',
+  openWbsSheet({title:id?'ویرایش قلم':kind==='service'?'افزودن خدمات':'افزودن کالا',saveLabel:id?'ذخیره':'ثبت و بعدی',
     autoFocus:false,historyKey:'purchase-line:'+projectId+':'+item.id,
     body:paint,onClose:()=>{if(dirty)refresh?.();},
     onSave(root){

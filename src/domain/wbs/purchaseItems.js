@@ -12,6 +12,10 @@ export function validatePurchaseItems(items){
     ids.add(id);
     const catalogId=typeof item.catalogId==='string'?item.catalogId.trim():'';
     const snapshot={};
+    if(item.kind==='service'){
+      if(catalogId || item.sku!==undefined)return {ok:false,index};
+      snapshot.kind='service';
+    }
     if(item.sku!==undefined){
       if(!catalogId||typeof item.sku!=='string'||!item.sku||item.sku.length>4000||
         typeof item.baseUnit!=='string'||!item.baseUnit.trim()||item.baseUnit.length>500||
@@ -26,4 +30,16 @@ export function validatePurchaseItems(items){
     values.push({...snapshot,...(catalogId?{catalogId}:{}),id,name,unit,quantity,specification:typeof item.specification==='string'?item.specification.trim():''});
   }
   return {ok:true,items:values};
+}
+
+export function purchaseKind(row){
+  return row.kind==='service'?'خدمات':'کالا';
+}
+
+export function serviceDirectory(items){
+  const names=new Set(['پمپاژ بتن','پمپاژ مازاد','حمل','بارگیری','تخلیه','جرثقیل','برشکاری']);
+  for(const item of items){
+    if(item.kind==='service' && item.name?.trim())names.add(item.name.trim());
+  }
+  return [...names].sort((a,b)=>a.localeCompare(b,'fa'));
 }
