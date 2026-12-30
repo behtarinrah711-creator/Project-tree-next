@@ -96,6 +96,8 @@ async function request(id,key,item,directoryMode=false){
     if(rows.some(row=>row.id!==key&&productKey(row)===productKey(item)))throw Error('کالای تکراری');
     const productId=key||uid();
     const saved={...item,starter:false,version:(item.version||0)+1,id:productId,code:item.code||productCode(productId)};
+    const prior=rows.find(row=>row.id===key);
+    if(prior&&prior.name!==saved.name)saved.nameHistory=[...(prior.nameHistory||[]),{from:prior.name,to:saved.name,at:Date.now()}];
     localStorage.setItem(storage,JSON.stringify({directory,products:[saved,...rows.filter(row=>row.id!==productId)]}));
     return saved;
   }
@@ -105,6 +107,7 @@ async function request(id,key,item,directoryMode=false){
     method:item?'POST':'GET',cache:'no-store',body:item?JSON.stringify(item):undefined,
     headers:{authorization:'Bearer '+session.token,'content-type':'application/json'},
   });
+  if(response.status===422)throw Error('واحد کالای استفاده‌شده قابل تغییر نیست');
   if(directoryMode&&!response.ok&&[400,409].includes(response.status)){
     const {error}=await response.json();
     throw Error(error);
@@ -112,6 +115,11 @@ async function request(id,key,item,directoryMode=false){
   if(!response.ok)throw Error(response.status===409?'کالا تکراری است یا تغییر کرده؛ دوباره بررسی کنید':
     response.status===403?'دسترسی کافی ندارید':response.status===413?'حجم تصاویر زیاد است':'ارتباط با بانک کالا برقرار نشد');
   return response.json();
+}
+
+export async function catalogProducts(id){
+  const {rows}=await entries(id);
+  return rows;
 }
 
 async function entries(id){
@@ -210,6 +218,11 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
     description.value=draft.specification;
     description.oninput=()=>{draft.specification=description.value;};
     const setUnit=value=>{
+      if(original && value!==original.unit && projectRepository.all().some(project=>
+        collectShoppingItems(project,undefined,{includeApproved:true}).some(({entity})=>
+          entity.purchaseItems?.some(row=>row.catalogId===original.id)))){
+        toast('واحد کالای استفاده‌شده قابل تغییر نیست');return;
+      }
       if(draft.unit!==value){draft.unit=value;draft.conversions=[];paint();}
     };
     const addUnit=()=>ask('نام واحد',value=>{
@@ -709,6 +722,16 @@ export function catalogSettings(body,list,id){
         for(const [key,label] of Object.entries({unit:'واحد',brand:'برند',specification:'توضیحات',category:'دسته‌بندی'})){
           if(!item[key])continue;
           const value=document.createElement('span');value.textContent=key==='category'?compactPath(item[key]):item[key];root.append(fieldRow(label,value));
+        }
+        if(item.nameHistory?.length){
+          const history=document.createElement('details'),caption=document.createElement('summary');
+          caption.textContent='تاریخچه نام کالا';history.append(caption);
+          for(const change of item.nameHistory){
+            const entry=document.createElement('p');
+            entry.textContent=new Date(change.at).toLocaleDateString('fa-IR')+' · از «'+change.from+'» به «'+change.to+'»';
+            history.append(entry);
+          }
+          root.append(history);
         }
         if(canEdit(item)){
           if(canRemove()){

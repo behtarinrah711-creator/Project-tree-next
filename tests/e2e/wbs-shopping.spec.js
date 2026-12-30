@@ -39,6 +39,40 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => Boolean(window.KarhaLegacy && window.KarhaApp));
 });
 
+test('purchase receipt accepts only goods and aggregate output resolves current names',async({page})=>{
+  await page.route('**/goods?directory=1',route=>route.fulfill({json:{
+    products:[{id:'concrete',name:'بتن آماده C25',unit:'مترمکعب'}],
+    directory:{version:0,brands:[],categories:[]}
+  }}));
+  const result=await page.evaluate(async project=>{
+    const {purchaseRecordFields}=await import('/src/modules/wbs/purchaseRecord.js');
+    const {numericButton}=await import('/src/modules/wbs/workTaskView.js');
+    const {exportPurchases}=await import('/src/modules/wbs/purchaseList.js');
+    const material={id:'a',catalogId:'concrete',name:'بتن قبلی',quantity:340,unit:'مترمکعب'};
+    const pump={id:'b',kind:'service',name:'پمپاژ',quantity:290,unit:'مترمکعب'};
+    const task={...project.tasks[1].subtasks[0],purchaseItems:[material,pump],purchaseRecord:{total:500}};
+    const form=purchaseRecordFields({task,contacts:[],rules:{},numericButton,dateField:(doc,key)=>{
+      const el=doc.createElement('label'),button=doc.createElement('button');button.name=key;el.append(button);return el;
+    }});
+    const inputs=form.element.querySelectorAll('[name="receivedQuantity"]');
+    inputs[0].dataset.value='300';
+    const rows=form.value().received;
+    form.destroy();
+    task.purchaseRecord={delivered:true,received:rows};
+    project.tasks[1].subtasks[0]=task;
+    await exportPurchases(project,[{entity:task}]);
+    return [inputs.length,rows[0].catalogId,rows[0].quantity];
+  },project);
+  expect(result).toEqual([1,'concrete',300]);
+  const sheet=page.locator('#wbsSheetOverlay');
+  await expect(sheet.locator('.buy-export-preview')).toContainText('بتن قبلی');
+  await sheet.getByLabel('تجمیع اقلام یکسان').check();
+  await expect(sheet.locator('.buy-export-preview')).toContainText('بتن آماده C25');
+  const stock=sheet.locator('details').filter({hasText:'ورودی انبار کل پروژه'});
+  await expect(stock).toContainText('بتن آماده C25');
+  await expect(stock).not.toContainText('پمپاژ');
+});
+
 test('shopping is a native WBS view with its own modular surface', async ({ page }) => {
   const shoppingTab = page.locator('.wbs-tab[aria-label="خریدها"]');
   await expect(shoppingTab).toBeVisible();
@@ -173,8 +207,8 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
 });
 
 test('catalog edits the same product from its card and category and updates service suggestions',async({page})=>{
-  const product={id:'waterstop',version:1,name:'واتر استاپ تخت عرض ۳۰',unit:'متر',category:'آب بندی',brand:'',colors:[],photo:''};
-  const directory={version:0,brands:[],categories:[product.category]};
+  const product={id:'waterstop',version:1,name:'واتر استاپ تخت عرض ۳۰',unit:'متر',category:'مصالح / آب بندی',brand:'',colors:[],photo:''};
+  const directory={version:0,brands:[],categories:['مصالح',product.category]};
   await page.route('**/api/v1/projects/e2e-wbs-shopping/goods**',async route=>{
     const req=route.request();
     const meta=new URL(req.url()).searchParams.has('directory');
@@ -199,11 +233,20 @@ test('catalog edits the same product from its card and category and updates serv
   await sheet.locator('.goods-save').click();
   await expect(button('ویرایش واتر استاپ ۳۵')).toBeVisible();
   await button('دسته‌بندی‌ها').click();
-  await page.locator('.goods-fold').first().click();
-  await button('ویرایش واتر استاپ ۳۵').click();
+  for(const path of ['مصالح','مصالح / آب بندی']){
+    const row=page.locator('.goods-category').filter({has:button('باز و بسته کردن '+path)});
+    await row.locator('.goods-label').click();
+    await expect(sheet.getByLabel('نام دسته')).toHaveValue(path.split(' / ').pop());
+    await expect(sheet.getByRole('button',{name:'حذف دسته'})).toBeVisible();
+    await sheet.getByRole('button',{name:'بستن'}).click();
+    await row.locator('.goods-fold').click();
+  }
+  await expect(button('ویرایش واتر استاپ ۳۵')).toHaveCount(0);
+  await page.locator('.goods-tree-item').click();
+  await expect(sheet.getByRole('button',{name:'حذف از بانک کالا'})).toBeVisible();
   await sheet.getByLabel('عنوان کالا').fill('واتر استاپ ۴۰');
   await sheet.locator('.goods-save').click();
-  await expect(button('ویرایش واتر استاپ ۴۰')).toBeVisible();
+  await expect(page.locator('.goods-tree-item')).toContainText('واتر استاپ ۴۰');
   await button('خدمات').click();
   await button('ویرایش پمپاژ بتن').click();
   await sheet.getByLabel('عنوان خدمات').fill('پمپ دکل');

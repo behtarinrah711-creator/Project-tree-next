@@ -1,3 +1,4 @@
+import {validReceipt} from './purchaseIdentity.js';
 import {validPurchaseReasons} from './purchaseHold.js';
 import {needsQuoteReview,pendingPurchaseQuoteApprovers} from './purchaseOrder.js';
 export const stages={
@@ -48,7 +49,8 @@ export function purchaseIssue(task,rules,final=false,projectId){
   if(record.paid && record.total && record.paidAmount>record.total)return 'مبلغ پرداخت بیشتر از فاکتور است';
   if(record.paid && (!Number.isSafeInteger(record.paidAmount) || record.paidAmount<=0 ||
     !record.payer || !record.paidDate))return 'پرداخت‌کننده، تاریخ و مبلغ پرداخت را مشخص کنید';
-  if(record.delivered && (!record.receiver || !(record.quantity>0) || !record.unit?.trim() ||
+  if(record.delivered && !validReceipt(task))return 'مقدار تحویل هر کالا باید مثبت و حداکثر برابر مقدار سفارش باشد';
+  if(record.delivered && (!record.receiver || (!record.received && (!(record.quantity>0) || !record.unit?.trim())) ||
     !record.deliveryDate || !record.receipt?.length))return 'مقدار، واحد، تاریخ، تحویل‌گیرنده و رسید تحویل را وارد کنید';
   if(final && rules.invoice==='required' && (!record.invoice?.length || !(record.total>0) || !record.date))
     return 'فاکتور نهایی، تاریخ و مبلغ آن الزامی است';

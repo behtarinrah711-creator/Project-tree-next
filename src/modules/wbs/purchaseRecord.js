@@ -1,3 +1,4 @@
+import {orderedRows,purchaseRows} from '../../domain/wbs/purchaseIdentity.js';
 import {fieldRow} from './wbsSheet.js';
 import {mountFileUploader} from '../files/fileUploader.js';
 
@@ -80,11 +81,24 @@ export function purchaseRecordFields({task,projectId,contacts,rules,numericButto
       toggle(delivery,'تحویل شده','delivered');
       date(delivery,'تاریخ تحویل','deliveryDate');
       person(delivery,'تحویل‌گیرنده','receiver');
-      const unit=document.createElement('input');
-      unit.className='wbs-input';
-      unit.value=record.unit||'';
-      add(delivery,'واحد','unit',unit);
-      amount(delivery,'مقدار','quantity',()=>unit.value.trim());
+      const goods=orderedRows(purchaseRows(task),task.purchaseOrder).filter(row=>row.kind!=='service');
+      if(goods.length && (!record.delivered || record.received)){
+        const fields=goods.map(row=>{
+          const old=record.received?.find(line=>line.id===row.id);
+          const input=numericButton('receivedQuantity',old?.quantity??0,{decimal:true,unit:()=>row.unit});
+          input.disabled=readOnly;
+          delivery.append(fieldRow(row.name+' · '+row.quantity.toLocaleString('fa-IR')+' '+row.unit,input));
+          return {row,input};
+        });
+        readers.received=()=>fields.map(({row,input})=>({...row,quantity:Number(input.dataset.value)}))
+          .filter(row=>row.quantity!==0);
+      }else{
+        const unit=document.createElement('input');
+        unit.className='wbs-input';
+        unit.value=record.unit||'';
+        add(delivery,'واحد','unit',unit);
+        amount(delivery,'مقدار','quantity',()=>unit.value.trim());
+      }
       files(delivery,'receipt','افزودن رسید تحویل');
     }
   }

@@ -1,10 +1,13 @@
+import {loadNames} from './purchaseNames.js';
+import {purchaseRows,currentRows,inventoryReceipts,receiptRows} from '../../domain/wbs/purchaseIdentity.js';
+import {collectShoppingItems} from '../../domain/wbs/shoppingDomain.js';
 import {purchaseKind} from '../../domain/wbs/purchaseItems.js';
 import {combinedLines} from '../../domain/wbs/purchaseCatalog.js';
 import {openWbsSheet} from './wbsSheet.js';
 import {toPersianDigits} from '../../ui/digits.js';
 
-export function purchaseLines(entity){
-  return (entity.purchaseItems||[]).filter(row=>row?.name);
+export function purchaseLines(entity,index){
+  return purchaseRows(entity,index).filter(row=>row?.name);
 }
 export function purchaseNotes(entity){
   return entity.purchaseRecord?.instructions || (entity.kind==='work'?entity.description:'') || '';
@@ -41,10 +44,14 @@ export function itemTable(lines,edit){
   }
   return table;
 }
-export function exportPurchases(project,items){
+export async function exportPurchases(project,items){
+  let index;
+  try{index=await loadNames(project.id);}
+  catch{window.KarhaUI?.showToast?.('بانک کالا در دسترس نیست؛ نام‌های ثبت‌شده نمایش داده می‌شوند');}
   openWbsSheet({title:'خروجی لیست خرید',autoFocus:false,showSave:false,body(root){
     root.classList.add('buy-export');
     const choices=element('section'),preview=element('section'),actions=element('div');
+    preview.className='buy-export-preview';
     actions.className='buy-links';
     const rows=[];
     function check(host,name,checked=true){
@@ -56,7 +63,7 @@ export function exportPurchases(project,items){
     const combined=check(choices,'تجمیع اقلام یکسان',false);
     const notes=check(choices,'نمایش توضیحات تکمیلی');
     for(const {entity} of items){
-      const lines=purchaseLines(entity);
+      const lines=purchaseLines(entity,index);
       const group=element('details'),heading=element('summary');
       const name=entity.title||entity.text||'خرید';
       const all=check(heading,name+' ('+toPersianDigits(String(lines.length))+')',!!lines.length);
@@ -96,11 +103,27 @@ export function exportPurchases(project,items){
         }
       }
       if(totals.length){
-        render('لیست تجمیعی',combinedLines(totals));
+        render('لیست تجمیعی',combinedLines(currentRows(totals,index)));
         for(const note of instructions){preview.append(element('p',note));text+='\n'+note;}
       }
       if(!count)preview.append(element('p','قلمی انتخاب نشده است. ابتدا اقلام خرید را ثبت یا انتخاب کنید.'));
       share.disabled=print.disabled=!count;
+    }
+    const received=collectShoppingItems(project,undefined,{includeApproved:true})
+      .map(row=>row.entity).filter(task=>task.purchaseRecord?.delivered);
+    if(received.length){
+      const stock=element('details');
+      stock.append(element('summary','ورودی انبار کل پروژه'));
+      const totals=inventoryReceipts(received,index);
+      if(totals.length)stock.append(itemTable(totals));
+      stock.append(element('small','جمع تحویل کالا قبل از کسر مصرف و خروج'));
+      for(const task of received){
+        const rows=receiptRows(task);
+        stock.append(element('h4',task.title||task.text||'خرید'));
+        if(rows.length)stock.append(itemTable(rows));
+        else stock.append(element('small','تحویل فاقد ردیف کالای قابل تشخیص، خارج از جمع'));
+      }
+      root.prepend(stock);
     }
     paint();
     share.onclick=async()=>{

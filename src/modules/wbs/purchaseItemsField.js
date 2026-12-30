@@ -88,7 +88,7 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
     bind(item);
     name.addEventListener('input',()=>{entry.catalogId=null;bind({});});
     if(!readOnly){
-      unit.onclick=()=>chooseUnit(entry.sku?[entry.baseUnit,...entry.conversions.map(c=>c.unit)]:
+      unit.onclick=()=>chooseUnit(entry.sku?[unit.value]:
         entry.catalogId?[unit.value]:isService?['سرویس','مقطوع',...units]:units,selected=>{
         unit.value=selected;
         row.dispatchEvent(new Event('change',{bubbles:true}));
