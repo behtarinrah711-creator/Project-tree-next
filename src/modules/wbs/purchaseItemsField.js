@@ -57,11 +57,13 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
       const fallback=()=>populate(services.map(name=>({name})));
       if(projectId)purchaseServices(projectId).then(populate).catch(fallback);
       else fallback();
+      let applied;
       name.addEventListener('change',()=>{
         const selected=choices.get(name.value.trim());
-        if(!selected)return;
-        if(selected.unit)unit.value=selected.unit;
-        if(selected.specification)specification.value=selected.specification;
+        if(!selected||!('unit' in selected))return;
+        if(!unit.value||unit.value===applied?.unit)unit.value=selected.unit||'';
+        if(!specification.value||specification.value===applied?.specification)specification.value=selected.specification||'';
+        applied=selected;
       });
       name.setAttribute('list',options.id);
       name.placeholder='انتخاب از بانک خدمات یا ورود عنوان جدید';
