@@ -1,3 +1,4 @@
+import {saveService} from './serviceBank.js';
 import {steelPath} from './steelItems.js';
 import {units} from './catalogSteel.js';
 import {catalogText} from './purchaseCatalog.js';
@@ -26,9 +27,14 @@ export function changeDirectory(stored,products,change){
   if(!change||directory.version!==change.version)reject('فهرست تغییر کرده، دوباره باز کنید',409);
   const {kind,previous='',parent='',english='',website='',logo=''}=change;
   const name=typeof change.name==='string'?change.name.trim():'';
+  if(kind==='service'){
+    saveService(directory,change,['سرویس','مقطوع',...availableUnits(directory)],reject);
+    return {directory,rows:products,changed:[]};
+  }
   if(directory.simpleSteel&&kind==='feature')reject('تعریف ویژگی غیرفعال است');
   if(kind==='unit'&&previous){
     if(typeof previous!=='string'||!availableUnits(directory).includes(previous))reject('واحد پیدا نشد',409);
+    if(directory.services?.some(s=>s.unit===previous))reject('این واحد در بانک خدمات استفاده شده است',409);
     if(products.some(p=>p.unit===previous||p.conversions?.some(c=>c.unit===previous)))reject('این واحد در بانک کالا استفاده شده است',409);
     if(units.includes(previous))directory.hiddenUnits=[...(directory.hiddenUnits||[]),previous];
     directory.units=(directory.units||[]).filter(u=>u!==previous);

@@ -533,3 +533,13 @@
   color:#164b86;
 }
 .buy-grid .buy-kind.is-service{background:#dcf7ed;color:#146449}
+
+.goods-edit-row{display:flex;align-items:center;gap:6px;min-width:0}
+.goods-edit-row > :first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.goods-edit-row .goods-edit,.goods-unit-row .goods-edit{
+  margin-inline-start:auto;
+  color:#14599f;
+  font-size:13px;
+  min-height:40px;
+  padding:6px 9px;
+}

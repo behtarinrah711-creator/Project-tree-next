@@ -1,3 +1,5 @@
+import {bankServices} from '../../domain/wbs/serviceBank.js';
+import {collectShoppingItems} from '../../domain/wbs/shoppingDomain.js';
 import {visibleCatalog,recycle,branchCounts,checkDirectoryChange} from '../../domain/wbs/catalogTrash.js';
 import {chooseUnit,allUnits,initFields,serializeFields} from './catalogFields.js';
 import {simpleDirectory,withSteel,lookupKey,compactPath} from '../../domain/wbs/steelItems.js';
@@ -296,6 +298,18 @@ export async function pickCatalog(id,select,seed){
   });
 }
 
+function servicesFor(id,directory){
+  const project=projectRepository.find(id);
+  const history=project?collectShoppingItems(project,undefined,{includeApproved:true})
+    .flatMap(row=>row.entity.purchaseItems||[]):[];
+  return bankServices(directory,history);
+}
+
+export async function purchaseServices(id){
+  const {directory}=await request(id,null,null,true);
+  return servicesFor(id,directory);
+}
+
 export function catalogSettings(body,list,id){
   if(!allowed(id,settings))return;
   const nav=document.createElement('nav'),panel=document.createElement('section');
@@ -325,7 +339,7 @@ export function catalogSettings(body,list,id){
     options(categoryFilter,'همهٔ دسته‌ها',directory.categories);
   }
   const expanded=new Set();
-  const names={products:'کالاها',category:'دسته‌بندی‌ها',brand:'برندها',unit:'واحدها'};
+  const names={products:'کالاها',service:'خدمات',category:'دسته‌بندی‌ها',brand:'برندها',unit:'واحدها'};
   if(canRemove())names.trash='حذف‌شده‌ها';
   function switchTab(value){
     tab=value;search.value='';
@@ -333,7 +347,7 @@ export function catalogSettings(body,list,id){
     search.placeholder='جست‌وجو در '+names[tab]+'…';
     filters.hidden=tab!=='products';
     add.hidden=tab==='trash';
-    add.textContent='＋ افزودن '+({products:'کالا',category:'دسته',brand:'برند',unit:'واحد'})[tab];
+    add.textContent='＋ افزودن '+({products:'کالا',service:'خدمات',category:'دسته',brand:'برند',unit:'واحد'})[tab];
     if(ready)paint();
   }
   for(const [key,label] of Object.entries(names)){
@@ -342,6 +356,35 @@ export function catalogSettings(body,list,id){
   }
   function manage(kind,previous='',initialParent=''){
     if(!writable())return;
+    if(kind==='service'){
+      const original=previous||{};
+      const name=textInput(original.name||'');
+      const description=textInput(original.specification||'');
+      let unit=original.unit||'',busy=false,close;
+      const pick=button(unit||'انتخاب واحد',()=>chooseUnit(['سرویس','مقطوع',...allUnits(directory)],value=>{
+        unit=value;pick.textContent=value;
+      }));
+      openWbsSheet({title:previous?'ویرایش خدمات':'افزودن خدمات',historyKey:'goods-service:'+id,
+        body(root,dismiss){
+          close=dismiss;
+          root.classList.add('goods-compact');
+          root.append(fieldRow('عنوان خدمات',name),fieldRow('واحد',pick),fieldRow('توضیحات',description));
+        },
+        onSave(){
+          if(busy||!writable())return false;
+          const change={kind,previous:original.name||'',version:directory.version,
+            name:name.value.trim(),unit,specification:description.value.trim()};
+          if(servicesFor(id,directory).some(s=>s.name!==original.name&&catalogText(s.name)===catalogText(change.name))){
+            toast('این عنوان خدمات قبلاً ثبت شده است');return false;
+          }
+          try{changeDirectory(directory,products,change);}catch(e){toast(e.message);return false;}
+          busy=true;
+          request(id,null,change,true).then(()=>{close();search.value='';load();})
+            .catch(e=>toast(e.message)).finally(()=>{busy=false;});
+          return false;
+        }});
+      return;
+    }
     if(kind==='unit'){
       const name=textInput(previous);
       let close,busy=false;
@@ -435,6 +478,17 @@ export function catalogSettings(body,list,id){
   }
   function directoryRows(){
     const query=catalogText(search.value);
+    if(tab==='service'){
+      for(const row of servicesFor(id,directory)){
+        const title=join([row.name,row.unit,row.specification]);
+        if(!catalogText(title).includes(query))continue;
+        const line=document.createElement('div');line.className='goods-unit-row';line.textContent=title;
+        if(writable())line.append(editButton(row,()=>manage('service',row)));
+        results.append(line);
+      }
+      if(!results.childElementCount)results.textContent='خدماتی پیدا نشد';
+      return;
+    }
     if(tab==='trash'&&canRemove()){
       for(const entry of directory.trash||[]){
         const title=entry.kind==='category'?entry.path:entry.name;
@@ -516,7 +570,7 @@ export function catalogSettings(body,list,id){
       if(query){
         for(const item of products.filter(p=>matchesProduct(p,search.value))){
           const line=button(join([item.name,item.brand,item.category]),()=>view(item));
-          line.className='goods-tree-item';results.append(line);
+          line.className='goods-tree-item';results.append(withEdit(item,line));
         }
       }
       let dragging=null;
@@ -607,7 +661,7 @@ export function catalogSettings(body,list,id){
                 if(item.specification){
                   const hint=document.createElement('small');hint.textContent=item.specification;line.append(hint);
                 }
-                nested.append(line);
+                nested.append(withEdit(item,line));
               }
             }
           }
@@ -623,20 +677,40 @@ export function catalogSettings(body,list,id){
     }
     if(!results.childElementCount)results.textContent='موردی پیدا نشد';
   }
-  async function view(row){
+  function canEdit(item){
+    const access=window.KarhaSaosaWorkspaceAccess?.[id];
+    return writable()&&(!item.origin||item.origin===id||access?.isOwner||access?.role==='owner');
+  }
+  function editButton(row,action){
+    const edit=button('ویرایش',action);
+    edit.classList.add('goods-edit');
+    edit.setAttribute('aria-label','ویرایش '+row.name);
+    return edit;
+  }
+  function withEdit(item,control){
+    if(!canEdit(item))return control;
+    const wrap=document.createElement('div');
+    wrap.className='goods-edit-row';
+    wrap.append(control,editButton(item,()=>view(item,true)));
+    return wrap;
+  }
+  async function view(row,editing=false){
     if(!allowed(id,settings))return;
     try{
       const item=row.legacy||row.starter?row:await request(id,row.id);
       if(item!==row&&item.version===row.version)item.category=row.category;
       if(!panel.isConnected||!allowed(id,settings))return;
+      if(editing){
+        if(canEdit(item))editor(id,directory,refresh,item);
+        return;
+      }
       openWbsSheet({title:item.name,historyKey:'catalog-view:'+id,showSave:false,body(root,dismiss){
         root.classList.add('goods-compact');
         for(const [key,label] of Object.entries({unit:'واحد',brand:'برند',specification:'توضیحات',category:'دسته‌بندی'})){
           if(!item[key])continue;
           const value=document.createElement('span');value.textContent=key==='category'?compactPath(item[key]):item[key];root.append(fieldRow(label,value));
         }
-        const access=window.KarhaSaosaWorkspaceAccess?.[id];
-        if(writable()&&(!item.origin||item.origin===id||access?.isOwner||access?.role==='owner')){
+        if(canEdit(item)){
           if(canRemove()){
             const remove=button('حذف از بانک کالا',()=>{
               confirmRemoval(root,remove,'«'+item.name+'» از بانک تمام پروژه‌ها حذف شود؟ لیست‌های خرید قبلی حفظ می‌شوند.',async()=>{
@@ -675,7 +749,7 @@ export function catalogSettings(body,list,id){
       card.append(info);
       const family=JSON.stringify([row.name,row.category,row.brand].map(catalogText));
       if(!families.has(family))families.set(family,{row,cards:[]});
-      families.get(family).cards.push(card);
+      families.get(family).cards.push(withEdit(row,card));
     }
     for(const {row,cards} of families.values()){
       if(cards.length===1){results.append(cards[0]);continue;}
@@ -687,7 +761,7 @@ export function catalogSettings(body,list,id){
     if(!results.childElementCount)results.textContent='کالایی پیدا نشد';
   }
   function refresh(saved){
-    products=[saved,...products.filter(p=>p.id!==saved.id&&productKey(p)!==productKey(saved))];
+    products=[saved,...products.filter(p=>p.id!==saved.id&&!(p.legacy&&p.id===saved.legacyId)&&productKey(p)!==productKey(saved))];
     directory=directoryOf(directory,[saved]);updateFilters();
     if(tab==='category')for(const path of directory.categories)if(under(compactPath(saved.category),path))expanded.add(path);
     search.value=brandFilter.value=categoryFilter.value='';paint();

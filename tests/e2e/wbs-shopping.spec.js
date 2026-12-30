@@ -171,3 +171,42 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
   await expect(product).not.toContainText('K-E2E');
   await expect(product.locator('.stpl-avatar')).toBeHidden();
 });
+
+test('catalog edits the same product from its card and category and updates service suggestions',async({page})=>{
+  const product={id:'waterstop',version:1,name:'واتر استاپ تخت عرض ۳۰',unit:'متر',category:'آب بندی',brand:'',colors:[],photo:''};
+  const directory={version:0,brands:[],categories:[product.category]};
+  await page.route('**/api/v1/projects/e2e-wbs-shopping/goods**',async route=>{
+    const req=route.request();
+    const meta=new URL(req.url()).searchParams.has('directory');
+    if(req.method()==='POST'){
+      const input=req.postDataJSON();
+      if(meta)directory.services=[input];
+      else Object.assign(product,input,{version:product.version+1});
+    }
+    await route.fulfill({json:meta?{directory,products:[product]}:product});
+  });
+  await page.evaluate(async()=>{
+    window.KarhaSaosaWorkspaceAccess={'e2e-wbs-shopping':{role:'owner'}};
+    const {catalogSettings}=await import('/src/modules/wbs/catalogView.js');
+    const host=document.createElement('main');
+    document.body.replaceChildren(host);
+    catalogSettings(host,null,'e2e-wbs-shopping');
+  });
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const sheet=page.locator('#wbsSheetOverlay');
+  await button('ویرایش واتر استاپ تخت عرض ۳۰').click();
+  await sheet.getByLabel('عنوان کالا').fill('واتر استاپ ۳۵');
+  await sheet.locator('.goods-save').click();
+  await expect(button('ویرایش واتر استاپ ۳۵')).toBeVisible();
+  await button('دسته‌بندی‌ها').click();
+  await page.locator('.goods-fold').first().click();
+  await button('ویرایش واتر استاپ ۳۵').click();
+  await sheet.getByLabel('عنوان کالا').fill('واتر استاپ ۴۰');
+  await sheet.locator('.goods-save').click();
+  await expect(button('ویرایش واتر استاپ ۴۰')).toBeVisible();
+  await button('خدمات').click();
+  await button('ویرایش پمپاژ بتن').click();
+  await sheet.getByLabel('عنوان خدمات').fill('پمپ دکل');
+  await sheet.locator('.wbs-sheet-save').click();
+  await expect(button('ویرایش پمپ دکل')).toBeVisible();
+});

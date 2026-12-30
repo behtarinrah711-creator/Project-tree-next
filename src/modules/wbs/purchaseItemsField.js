@@ -1,7 +1,7 @@
 import {serviceDirectory,purchaseKind} from '../../domain/wbs/purchaseItems.js';
 import {chooseUnit} from './catalogFields.js';
 import {units} from '../../domain/wbs/catalogSteel.js';
-import {pickCatalog} from './catalogView.js';
+import {pickCatalog,purchaseServices} from './catalogView.js';
 import { uid } from '../../data/projectFactories.js';
 import { fieldRow } from './wbsSheet.js';
 
@@ -44,11 +44,25 @@ export function purchaseItemsField(documentRef, items, {projectId,readOnly, nume
     if(isService && !readOnly){
       const options=documentRef.createElement('datalist');
       options.id='services-'+uid();
-      for(const value of services){
-        const option=documentRef.createElement('option');
-        option.value=value;
-        options.append(option);
+      const choices=new Map();
+      function populate(rows){
+        for(const row of rows){
+          const option=documentRef.createElement('option');
+          option.value=row.name;
+          option.label=[row.unit,row.specification].filter(Boolean).join(' · ')||row.name;
+          options.append(option);
+          choices.set(row.name,row);
+        }
       }
+      const fallback=()=>populate(services.map(name=>({name})));
+      if(projectId)purchaseServices(projectId).then(populate).catch(fallback);
+      else fallback();
+      name.addEventListener('change',()=>{
+        const selected=choices.get(name.value.trim());
+        if(!selected)return;
+        if(selected.unit)unit.value=selected.unit;
+        if(selected.specification)specification.value=selected.specification;
+      });
       name.setAttribute('list',options.id);
       name.placeholder='انتخاب از بانک خدمات یا ورود عنوان جدید';
       row.append(options);
