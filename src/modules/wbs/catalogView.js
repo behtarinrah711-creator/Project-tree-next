@@ -186,7 +186,7 @@ function picture(src,size){
   return img;
 }
 
-function editor(id,directory,done,original,seed={},fromPurchase=false){
+function editor(id,directory,done,original,seed={},fromPurchase=false,appendRemoval=null){
   const allowedWrite=()=>canWriteProjectModule(id,settings)||
     (fromPurchase&&!original&&canWriteProjectModule(id,shopping));
   if(!allowedWrite())return;
@@ -229,10 +229,11 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
       const clear=button('×',()=>set(''));clear.classList.add('goods-icon');clear.hidden=!draft[key];
       const row=fieldRow(label,pick);row.append(clear);body.append(row);
     }
+    appendRemoval?.(body,close);
     return name;
   }
   async function save(next){
-    if(saving||!allowedWrite())return;
+    if(saving||!allowedWrite()||body.querySelector('.goods-confirm'))return;
     const product={photo:'',...draft,directoryVersion:directory.version};
     if(product.attributes && original?.specification!==product.specification.trim())delete product.attributes;
     serializeFields(product);
@@ -267,7 +268,7 @@ function editor(id,directory,done,original,seed={},fromPurchase=false){
       (next?'M2 10l5 5L18 4M12 12l3 3L26 4':'M5 10l6 6L23 4')+'"/></svg>';
     action.append(next?'ثبت و بعدی':'ثبت');actions.append(action);
   }
-  openWbsSheet({title:original?'ویرایش کالا':'افزودن کالا',keepParent:fromPurchase,showSave:false,footer:actions,
+  openWbsSheet({autoFocus:!original,title:original?'ویرایش کالا':'افزودن کالا',keepParent:fromPurchase,showSave:false,footer:actions,
     historyKey:'catalog-edit:'+id,body(root,dismiss){body=root;body.classList.add('goods-compact');close=dismiss;paint();}});
 }
 
@@ -417,7 +418,7 @@ export function catalogSettings(body,list,id){
     const message=document.createElement('div');
     message.setAttribute('role','alert');message.className='goods-error';
     let close;
-    openWbsSheet({title:(previous?'ویرایش ':'افزودن ')+(isBrand?'برند':'دسته'),historyKey:'goods-directory:'+id,
+    openWbsSheet({presentation:isBrand?'':'stage-create',autoFocus:isBrand||!previous,title:(previous?'ویرایش ':'افزودن ')+(isBrand?'برند':'دسته'),historyKey:'goods-directory:'+id,
       body(root,dismiss){
         close=dismiss;
         root.append(fieldRow(isBrand?'نام برند':'نام دسته',name));
@@ -569,8 +570,8 @@ export function catalogSettings(body,list,id){
       const tree=categoryTree(directory.categories.map(category=>({category})));
       if(query){
         for(const item of products.filter(p=>matchesProduct(p,search.value))){
-          const line=button(join([item.name,item.brand,item.category]),()=>view(item));
-          line.className='goods-tree-item';results.append(withEdit(item,line));
+          const line=button(join([item.name,item.brand,item.category]),()=>view(item,true));
+          line.className='goods-tree-item';results.append(line);
         }
       }
       let dragging=null;
@@ -593,6 +594,7 @@ export function catalogSettings(body,list,id){
             fold.setAttribute('aria-label','باز و بسته کردن '+path);
           }
           const title=button(number.map(n=>n.toLocaleString('fa-IR')).join('.')+' ـ '+(query?path:child.title),()=>{
+            if(writable())return manage('category',path);
             if(!fold.disabled){fold.click();return;}
             switchTab('products');brandFilter.value='';categoryFilter.value=path;paint();
           });
@@ -654,14 +656,14 @@ export function catalogSettings(body,list,id){
               const nested=document.createElement('div');nested.className='goods-nested';branch.append(nested);
               draw(child,nested,number);
               for(const item of direct){
-                const line=button('',()=>view(item));line.className='goods-tree-item';
+                const line=button('',()=>view(item,true));line.className='goods-tree-item';
                 const text=document.createElement('span');
                 text.textContent=join([item.name,item.unit,item.brand]);
                 line.append(text);
                 if(item.specification){
                   const hint=document.createElement('small');hint.textContent=item.specification;line.append(hint);
                 }
-                nested.append(withEdit(item,line));
+                nested.append(line);
               }
             }
           }
@@ -700,8 +702,19 @@ export function catalogSettings(body,list,id){
       const item=row.legacy||row.starter?row:await request(id,row.id);
       if(item!==row&&item.version===row.version)item.category=row.category;
       if(!panel.isConnected||!allowed(id,settings))return;
-      if(editing){
-        if(canEdit(item))editor(id,directory,refresh,item);
+      function appendRemoval(root,dismiss){
+        if(!canRemove())return;
+        const remove=button('حذف از بانک کالا',()=>{
+          confirmRemoval(root,remove,'«'+item.name+'» از بانک تمام پروژه‌ها حذف شود؟ لیست‌های خرید قبلی حفظ می‌شوند.',async()=>{
+            if(item.legacy)await request(id,null,{kind:'legacy',previous:item.id,version:directory.version,remove:true},true);
+            else await request(id,item.id,{archive:true,version:item.version,directoryVersion:directory.version});
+            dismiss();toast('کالا از بانک حذف شد');await load();
+          });
+        });
+        remove.classList.add('goods-danger');root.append(remove);
+      }
+      if(editing&&canEdit(item)){
+        editor(id,directory,refresh,item,{},false,appendRemoval);
         return;
       }
       openWbsSheet({title:item.name,historyKey:'catalog-view:'+id,showSave:false,body(root,dismiss){
@@ -711,18 +724,9 @@ export function catalogSettings(body,list,id){
           const value=document.createElement('span');value.textContent=key==='category'?compactPath(item[key]):item[key];root.append(fieldRow(label,value));
         }
         if(canEdit(item)){
-          if(canRemove()){
-            const remove=button('حذف از بانک کالا',()=>{
-              confirmRemoval(root,remove,'«'+item.name+'» از بانک تمام پروژه‌ها حذف شود؟ لیست‌های خرید قبلی حفظ می‌شوند.',async()=>{
-                if(item.legacy)await request(id,null,{kind:'legacy',previous:item.id,version:directory.version,remove:true},true);
-                else await request(id,item.id,{archive:true,version:item.version,directoryVersion:directory.version});
-                dismiss();toast('کالا از بانک حذف شد');await load();
-              });
-            });
-            remove.classList.add('goods-danger');root.append(remove);
-          }
+          appendRemoval(root,dismiss);
           root.append(button('ویرایش کالا',()=>{
-            if(!root.querySelector('.goods-confirm'))editor(id,directory,refresh,item);
+            if(!root.querySelector('.goods-confirm'))editor(id,directory,refresh,item,{},false,appendRemoval);
           }));
         }
       }});
