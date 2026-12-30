@@ -521,3 +521,15 @@
 .wbs-input.goods-card{padding:8px 10px;margin:5px 0;font-size:14px;line-height:1.55}
 .goods-card .goods-meta,.goods-tree-item small{font-size:12px;white-space:pre-line}
 .goods-nested .goods-tree-item{font-size:13px;min-height:42px}
+
+.shopping-item-card .buy-links{flex-wrap:wrap}
+.buy-grid .buy-kind{
+  display:inline-block;
+  margin-inline:4px;
+  padding:1px 5px;
+  border-radius:6px;
+  font-size:.75em;
+  background:#e6effc;
+  color:#164b86;
+}
+.buy-grid .buy-kind.is-service{background:#dcf7ed;color:#146449}

@@ -189,7 +189,6 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     if(approval)return;
     const bar=documentRef.createElement('div');bar.className='buy-links';host.append(bar);
     if(edit){
-      bar.style.flexWrap='wrap';
       link(bar,'+ افزودن کالا',()=>edit());
       link(bar,'+ افزودن خدمات',()=>edit(undefined,'service'));
     }

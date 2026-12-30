@@ -26,8 +26,7 @@ export function itemTable(lines,edit){
     cell.textContent=line.name;
     const badge=element('span',purchaseKind(line));
     const service=line.kind==='service';
-    Object.assign(badge.style,{display:'inline-block',fontSize:'0.75em',marginInline:'4px',
-      borderRadius:'6px',padding:'1px 5px',background:service?'#dcf7ed':'#e6effc',color:service?'#146449':'#164b86'});
+    badge.className=service?'buy-kind is-service':'buy-kind';
     cell.append(badge);
     if(line.specification)cell.append(element('small',line.specification));
     row.insertCell().textContent=toPersianDigits(String(line.quantity));
