@@ -515,6 +515,7 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
       scheduleMode:task.scheduleMode||'manual',updatedSchedule:root._updatedSchedule()});
     if(draft.type==='خرید' && !subwork){
       draft.purchaseItems=task?.purchaseItems||[];
+      if(task?.purchaseSubmission)draft.purchaseSubmission=task.purchaseSubmission;
       if(purchaseRecord){
         draft.purchaseRecord=purchaseRecord.value();
         if(saveStandalone)draft.purchaseRequestApproval=task.purchaseRequestApproval;

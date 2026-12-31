@@ -96,10 +96,11 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
       if(kind==='execution-approvals'){
         const scope=body.scope;
         const rejecting=body.action==='reject_execution';
-        const requestReview=body.action==='approve_purchase_request';
+        const rejectRequest=body.action==='reject_purchase_request';
+        const requestReview=body.action==='approve_purchase_request' || rejectRequest;
         const quoteReview=body.action==='approve_purchase_quote' || requestReview;
         const reason=typeof body.reason==='string'?body.reason.trim():'';
-        if((rejecting ? scope!=='execution:today' || reason.length<5 : !quoteReview && body.action!=='approve_execution')
+        if((rejectRequest && reason.length<5) || (rejecting ? scope!=='execution:today' || reason.length<5 : !quoteReview && body.action!=='approve_execution')
           || !['execution:today','execution:shopping'].includes(scope)){
           sendJson(response,400,{message:'عملیات نامعتبر است'});return true;
         }
@@ -115,9 +116,9 @@ export function createContractHandoffHandler({pool,sessionSecret,storage}){
         if(quoteReview){
           const rules=policyOf(row.payload.settings);
           const entity=scope!=='execution:shopping'?null:requestReview
-            ?approveRequest(item.entity,rules,actor,Date.now())
+            ?approveRequest(item.entity,rules,actor,Date.now(),rejectRequest?reason:'')
             :needsQuoteReview(item.entity,rules)?approvePurchaseQuote(item.entity,actor,Date.now()):null;
-          if(!entity){sendJson(response,403,{message:'این پیش‌فاکتور در انتظار تأیید شما نیست'});return true;}
+          if(!entity){sendJson(response,403,{message:'این مورد در انتظار تأیید شما نیست'});return true;}
           const project=applyExecutionApproval(row.payload,item,entity);
           await client.query('UPDATE projects SET payload=$2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[projectId,JSON.stringify(project)]);
           await client.query('COMMIT');committed=true;sendJson(response,200,{entity});

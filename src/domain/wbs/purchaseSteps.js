@@ -1,11 +1,16 @@
-import {pendingRequestReviewers,requestReviewNeeded,needsQuoteReview} from './purchasePolicy.js';
+import {requestState} from './purchaseRequest.js';
+import {requestReviewNeeded,needsQuoteReview} from './purchasePolicy.js';
 import {pendingPurchaseQuoteApprovers} from './purchaseOrder.js';
 
 export function purchaseSteps(entity,rules,pending){
   const record=entity.purchaseRecord||{},steps=[];
   const add=(name,done,waiting)=>steps.push({name,done:!!done,waiting});
   add('ثبت درخواست',entity.purchaseItems?.some(line=>line?.name) || entity.purchaseQuote || entity.purchaseOrder || record.total || record.delivered,'تنظیم لیست خرید');
-  if(requestReviewNeeded(entity,rules))add('تأیید درخواست',!pendingRequestReviewers(entity,rules).length,'در انتظار تأیید درخواست');
+  if(requestReviewNeeded(entity,rules)){
+    const state=requestState(entity,rules);
+    add('ارسال درخواست',state.complete || state.pending.length,state.reason?'درخواست رد شد':'آماده ارسال درخواست');
+    add('تأیید درخواست',state.complete,'در انتظار تأیید درخواست');
+  }
   if(entity.purchaseQuote || rules.quote==='required' || rules.quote!=='off' && entity.hasPreInvoice){
     add('دریافت پیش‌فاکتور',entity.purchaseQuote,'در انتظار پیش‌فاکتور');
     if(entity.hasPreInvoice && entity.purchaseQuote && needsQuoteReview(entity,rules))add('تأیید پیش‌فاکتور',!pendingPurchaseQuoteApprovers(entity).length,'در انتظار تأیید پیش‌فاکتور');

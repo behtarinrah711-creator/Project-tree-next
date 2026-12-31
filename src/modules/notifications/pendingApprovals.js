@@ -35,7 +35,7 @@ async function submitExecutionDecision(projectId,scope,item,actor,reason,revisio
   const {kind,id,workId}=item;
   if(!isSaosaHost()){
     if(item.quoteReview || item.requestReview){
-      const entity=item.requestReview?approveRequest(item.entity,policyOf(projectRepository.find(projectId)?.settings),actor,Date.now())
+      const entity=item.requestReview?approveRequest(item.entity,policyOf(projectRepository.find(projectId)?.settings),actor,Date.now(),reason)
         :approvePurchaseQuote(item.entity,actor,Date.now());
       if(!entity)throw new Error('این پیش‌فاکتور در انتظار تأیید شما نیست.');
       projectRepository.updateProject(projectId,project=>applyExecutionApproval(project,item,entity));
@@ -51,7 +51,7 @@ async function submitExecutionDecision(projectId,scope,item,actor,reason,revisio
   }
   const response=await fetch('/api/v1/projects/'+encodeURIComponent(projectId)+'/execution-approvals/'+encodeURIComponent(id)+'/handoff',{
     method:'POST',headers:{authorization:'Bearer '+fileToken(),'content-type':'application/json'},
-    body:JSON.stringify({action:item.requestReview?'approve_purchase_request':item.quoteReview?'approve_purchase_quote':reason?'reject_execution':'approve_execution',scope,kind,workId,reason,...(revision||{}),updatedAt:item.entity.updatedAt||0}),
+    body:JSON.stringify({action:item.requestReview?(reason?'reject_purchase_request':'approve_purchase_request'):item.quoteReview?'approve_purchase_quote':reason?'reject_execution':'approve_execution',scope,kind,workId,reason,...(revision||{}),updatedAt:item.entity.updatedAt||0}),
   });
   const result=await response.json().catch(()=>({}));
   if(!response.ok || !result.entity)throw new Error(result.message || 'ثبت تأیید انجام نشد.');
@@ -152,10 +152,36 @@ function approvalOptions(documentRef,project,group,item,onChanged,{approved=fals
       const queue=pendingApprovals(projectRepository.find(project.id));
       const currentGroup=queue.groups.find(candidate=>candidate.id===group.id);
       const current=currentGroup?.items.find(candidate=>String(candidate.id)===String(item.id)
-        && String(candidate.workId)===String(item.workId) && candidate.kind===item.kind);
-      if(!current || !currentGroup.writable)throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
+        && String(candidate.workId)===String(item.workId) && candidate.kind===item.kind && Boolean(candidate.requestReview)===Boolean(item.requestReview));
+      if(!current || !currentGroup.writable || (item.requestReview && current.entity.updatedAt!==item.entity.updatedAt))throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
       return {current,actor:queue.actor};
     };
+    if(item.requestReview){
+      approval.rejectAction=button(documentRef,'رد درخواست',()=>{
+        const input=documentRef.createElement('textarea');
+        input.className='wbs-input';input.placeholder='علت رد درخواست (حداقل ۵ حرف)';
+        const feedback=documentRef.createElement('p');
+        let busy=false;
+        openWbsSheet({title:'رد درخواست خرید',saveLabel:'ثبت رد',
+          body(root){root.append(input,feedback);},
+          onSave(){
+            if(busy)return false;
+            const reason=input.value.trim();
+            if(reason.length<5){feedback.textContent='علت رد باید حداقل ۵ حرف باشد';return false;}
+            busy=true;
+            (async()=>{
+              try{
+                const {current,actor}=currentExecution();
+                await submitExecutionDecision(project.id,group.scope,current,actor,reason);
+                closeWbsSheet();onChanged();
+              }catch(error){feedback.textContent=error.message;}
+              finally{busy=false;}
+            })();
+            return false;
+          }
+        });
+      },'contract-review-action execution-review-action is-reject');
+    }
     if(group.id==='execution'){
       const reject=button(documentRef,'رد کردن',()=>{
         let progress=Math.min(99,Math.max(0,Math.trunc(Number(item.entity.progress)||0)));
@@ -222,7 +248,7 @@ function approvalOptions(documentRef,project,group,item,onChanged,{approved=fals
           && (execution
             ? String(candidate.workId)===String(item.workId) && candidate.kind===item.kind && Boolean(candidate.requestReview)===Boolean(item.requestReview) && Boolean(candidate.quoteReview)===Boolean(item.quoteReview)
             : Boolean(candidate.parentContractId)===Boolean(item.parentContractId) && candidate.statementType===item.statementType));
-        if(!current || !currentGroup.writable)throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
+        if(!current || !currentGroup.writable || (item.requestReview && current.entity.updatedAt!==item.entity.updatedAt))throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
         if(execution){
           await submitExecutionDecision(project.id,group.scope,current,queue.actor);
         }else if(action!=='approve_contract' || isSaosaHost()){
@@ -266,7 +292,7 @@ function approvalOptions(documentRef,project,group,item,onChanged,{approved=fals
         const approved=records?.find(row=>!row.trashed && row.statementType===item.statementType && String(row.id)===String(item.id));
         if(approved && canRevokeContractApproval(approved,queue.actor))current=approved;
       }
-      if(!current || !currentGroup.writable)throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
+      if(!current || !currentGroup.writable || (item.requestReview && current.entity.updatedAt!==item.entity.updatedAt))throw new Error('این مورد دیگر در انتظار تأیید شما نیست.');
       let updated;
       if(action!=='approve_contract' || isSaosaHost()){
         updated=await saveContractHandoff(project.id,current,action.replace('approve_','reject_'),{reason});

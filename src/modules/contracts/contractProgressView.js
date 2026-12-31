@@ -34,8 +34,14 @@ export function renderContractProgressCircle(documentRef,contract,project,onClic
 }
 
 export function renderContractProgress(documentRef,contract,project,onOpen,openCompleted=false,steps=contractProgressSteps(contract,project)){
-  const list=documentRef.createElement('ol');list.className='contract-progress'+(contract.statementType?' contract-progress--horizontal':'');list.dir='rtl';
-  list.setAttribute('aria-label',contract.statementType?'مراحل صورت‌وضعیت':contract.parentContractId?'مراحل الحاقیه':'مراحل قرارداد');
+  const list=renderStageBoxes(documentRef,steps,contract.statementType?'مراحل صورت‌وضعیت':contract.parentContractId?'مراحل الحاقیه':'مراحل قرارداد',contract,onOpen,openCompleted);
+  if(project)progressRecords.set(list,{projectId:project.id,recordId:contract.id,kind:recordKind(contract)});
+  return list;
+}
+
+export function renderStageBoxes(documentRef,steps,title,contract={},onOpen,openCompleted=false){
+  const list=documentRef.createElement('ol');list.className='contract-progress'+(contract.statementType || contract.horizontal?' contract-progress--horizontal':'');list.dir='rtl';
+  list.setAttribute('aria-label',title);
   const current=steps.findIndex(step=>!step.done);
   steps.forEach((step,index)=>{
     const item=documentRef.createElement('li');
@@ -62,7 +68,6 @@ export function renderContractProgress(documentRef,contract,project,onOpen,openC
     }else item.append(label,dot);
     list.appendChild(item);
   });
-  if(project)progressRecords.set(list,{projectId:project.id,recordId:contract.id,kind:recordKind(contract)});
   list.onclick=event=>event.stopPropagation();
   return list;
 }
