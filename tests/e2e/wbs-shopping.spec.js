@@ -173,8 +173,8 @@ test('purchase under a final stage keeps one schedule and adds lines from its ca
 });
 
 test('catalog edits the same product from its card and category and updates service suggestions',async({page})=>{
-  const product={id:'waterstop',version:1,name:'واتر استاپ تخت عرض ۳۰',unit:'متر',category:'آب بندی',brand:'',colors:[],photo:''};
-  const directory={version:0,brands:[],categories:[product.category]};
+  const product={id:'waterstop',version:1,name:'واتر استاپ تخت عرض ۳۰',unit:'متر',category:'مصالح / آب بندی',brand:'',colors:[],photo:''};
+  const directory={version:0,brands:[],categories:['مصالح',product.category]};
   await page.route('**/api/v1/projects/e2e-wbs-shopping/goods**',async route=>{
     const req=route.request();
     const meta=new URL(req.url()).searchParams.has('directory');
@@ -199,11 +199,20 @@ test('catalog edits the same product from its card and category and updates serv
   await sheet.locator('.goods-save').click();
   await expect(button('ویرایش واتر استاپ ۳۵')).toBeVisible();
   await button('دسته‌بندی‌ها').click();
-  await page.locator('.goods-fold').first().click();
-  await button('ویرایش واتر استاپ ۳۵').click();
+  for(const path of ['مصالح','مصالح / آب بندی']){
+    const row=page.locator('.goods-category').filter({has:button('باز و بسته کردن '+path)});
+    await row.locator('.goods-label').click();
+    await expect(sheet.getByLabel('نام دسته')).toHaveValue(path.split(' / ').pop());
+    await expect(sheet.getByRole('button',{name:'حذف دسته'})).toBeVisible();
+    await sheet.getByRole('button',{name:'بستن'}).click();
+    await row.locator('.goods-fold').click();
+  }
+  await expect(button('ویرایش واتر استاپ ۳۵')).toHaveCount(0);
+  await page.locator('.goods-tree-item').click();
+  await expect(sheet.getByRole('button',{name:'حذف از بانک کالا'})).toBeVisible();
   await sheet.getByLabel('عنوان کالا').fill('واتر استاپ ۴۰');
   await sheet.locator('.goods-save').click();
-  await expect(button('ویرایش واتر استاپ ۴۰')).toBeVisible();
+  await expect(page.locator('.goods-tree-item')).toContainText('واتر استاپ ۴۰');
   await button('خدمات').click();
   await button('ویرایش پمپاژ بتن').click();
   await sheet.getByLabel('عنوان خدمات').fill('پمپ دکل');
