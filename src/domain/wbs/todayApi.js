@@ -1,4 +1,4 @@
-import {submitRequest} from './purchaseRequest.js';
+import {registerRequest,sendRegisteredRequest} from './purchaseRequest.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from './purchaseHold.js';
 import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
@@ -106,12 +106,20 @@ function dailyStatusChange(entity,status,reasonId,note,actor,at,day){
   return {ok:true,entry:event('daily_status',actor,at,{day,status,...details})};
 }
 
+function changePurchaseRequest(projectId,ref,updatedAt,action){
+  if(!canWriteProjectModule(projectId,'execution:shopping'))return {ok:false,code:'forbidden'};
+  const task=todayRepository.get(projectId,ref);
+  if(!task || task.updatedAt!==updatedAt)return {ok:false};
+  const next=action(task,policyOf(projectRepository.find(projectId)?.settings),Date.now());
+  return next?mutate(projectId,ref,()=>next):{ok:false};
+}
+
 export const todayApi = {
-  submitPurchaseRequest(projectId,ref,ids,updatedAt){
-    const task=todayRepository.get(projectId,ref);
-    if(!task || task.updatedAt!==updatedAt)return {ok:false};
-    const next=submitRequest(task,policyOf(projectRepository.find(projectId)?.settings),ids,Date.now());
-    return next?mutate(projectId,ref,()=>next):{ok:false};
+  registerPurchaseRequest(projectId,ref,ids,updatedAt){
+    return changePurchaseRequest(projectId,ref,updatedAt,(task,rules,at)=>registerRequest(task,rules,ids,at));
+  },
+  submitPurchaseRequest(projectId,ref,updatedAt){
+    return changePurchaseRequest(projectId,ref,updatedAt,sendRegisteredRequest);
   },
   saveInterruption(projectId,ref,draft,actor,clock=Date.now){
     const entity=todayRepository.get(projectId,ref);

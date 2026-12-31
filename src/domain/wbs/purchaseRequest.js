@@ -53,3 +53,23 @@ export function approveRequest(task,rules,actor,at,reason=''){
   return {...task,purchaseRequestApproval:{scope:state.scope,token:state.token,accepted:[...state.accepted],
     votes,reason:reason.trim(),by:actor.contactId,at},updatedAt:at};
 }
+
+export function registeredRows(task,rules){
+  const saved=task.purchaseRegistration?.rows;
+  if(!Array.isArray(saved) || !saved.length)return [];
+  const keys=new Set(saved.map(lineKey));
+  const rows=requestState(task,rules).remaining.filter(row=>keys.has(lineKey(row)));
+  return rows.length===saved.length?rows:[];
+}
+
+export function registerRequest(task,rules,ids,at){
+  const state=requestState(task,rules);
+  if(task.type!=='خرید'||task.completed||task.trashed||state.pending.length||!ids?.length)return null;
+  const rows=state.remaining.filter(row=>ids.includes(row.id));
+  if(rows.length!==ids.length||!validatePurchaseItems(rows).ok)return null;
+  return {...task,purchaseRegistration:{at,rows:rows.map(row=>({...row}))},updatedAt:at};
+}
+
+export function sendRegisteredRequest(task,rules,at){
+  return submitRequest(task,rules,registeredRows(task,rules).map(row=>row.id),at);
+}
