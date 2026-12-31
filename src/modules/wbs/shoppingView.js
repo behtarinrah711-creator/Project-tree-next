@@ -1,3 +1,5 @@
+import {renderStageBoxes} from '../contracts/contractProgressView.js';
+import {requestReviewNeeded,requestState} from '../../domain/wbs/purchaseRequest.js';
 import {purchasePlan,purchaseTiming} from './purchaseTiming.js';
 import {openPurchaseStop,showPurchaseStops,holdDuration} from './purchaseStopSheet.js';
 import {itemTable,purchaseLines,purchaseNotes,exportPurchases} from './purchaseList.js';
@@ -150,7 +152,9 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const currentActor=currentExecutionActor(project);const assigned=writable && isExecutionAssignee(entity,currentActor);
   const manager=writable && canManageExecutionReports(project.id,'execution:shopping');
   const title=entity.title||entity.text||'خرید';
-  const lines=purchaseLines(entity);
+  const policy=policyOf(project.settings);
+  const review=requestReviewNeeded(entity,policy)?requestState(entity,policy):null;
+  const lines=item.requestReview?review.rows:purchaseLines(entity);
   const stop=!pending && executionInterruption(entity,tehranTodayJalali());
   const {steps,label,next}=purchaseSteps(entity,policyOf(project.settings),pending);
   const quantity=toPersianDigits(String(lines.length));
@@ -186,6 +190,42 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     if(lines.length)host.append(itemTable(lines,edit));
     else appendText(host,'هنوز قلمی ثبت نشده است.');
     if(purchaseNotes(entity))appendText(block(host,'توضیحات تکمیلی'),purchaseNotes(entity));
+    if(review && !approval && !entity.completed && !pending){
+      host.append(renderStageBoxes(documentRef,[
+        {id:'items',label:'ثبت اقلام',done:!!lines.length},
+        {id:'submit',label:'ارسال درخواست',done:review.complete || review.pending.length>0},
+        {id:'review',label:'تأیید درخواست',done:review.complete,rejected:!!review.reason},
+      ],'مراحل درخواست خرید',{horizontal:true}));
+      const names=review.reviewers.map(id=>project.contacts?.find(c=>!c.trashed && String(c.id)===id));
+      const ready=names.length && names.every(Boolean);
+      appendText(host,ready?'مسئول تأیید: '+names.map(c=>contactName(c)).join('، '):'مسئول تأیید را در ویرایش خرید یا تنظیمات خرید مشخص کنید.');
+      if(review.reason)appendText(host,'علت رد: '+review.reason);
+      if(review.pending.length)appendText(host,'در انتظار تأیید '+toPersianDigits(String(review.rows.length))+' قلم');
+      else if(review.remaining.length && ready && writable && !stop){
+        link(host,review.reason?'ارسال مجدد درخواست':'ارسال درخواست خرید',()=>{
+          const selected=new Set(review.remaining.map(row=>row.id));
+          openWbsSheet({title:'انتخاب اقلام درخواست',saveLabel:'ارسال',autoFocus:false,keepParent:true,
+            body(root){
+              for(const row of review.remaining){
+                const box=documentRef.createElement('input');
+                box.type='checkbox';box.checked=true;
+                box.onchange=()=>box.checked?selected.add(row.id):selected.delete(row.id);
+                const label=documentRef.createElement('label');
+                label.className='wbs-field-row';
+                label.append(box,[row.name,row.specification,toPersianDigits(String(row.quantity))+' '+row.unit].filter(Boolean).join(' · '));
+                root.append(label);
+              }
+            },
+            onSave(){
+              if(!selected.size){window.KarhaUI?.showToast?.('حداقل یک قلم انتخاب کنید');return false;}
+              const result=todayApi.submitPurchaseRequest(project.id,refOf(item),[...selected],entity.updatedAt);
+              if(!result.ok){window.KarhaUI?.showToast?.('اقلام یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.');return false;}
+              onChanged?.();return true;
+            }
+          });
+        });
+      }
+    }
     if(approval)return;
     const bar=documentRef.createElement('div');bar.className='buy-links';host.append(bar);
     if(edit){
@@ -201,10 +241,12 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const meta=(approver?'مسئول تأیید: '+contactName(approver)+' · ':'')+'زمان‌بندی: '+dateText+' · اهمیت: '+priority+(contractor?' · پیمانکار: '+contactName(contractor):'');
   const actions=documentRef.createElement('div');actions.className='today-task-actions';
   if(approval){
+    if(item.requestReview)appendText(info,'اقلام ارسال‌شده برای تأیید درخواست خرید');
     appendText(info,meta);
     appendPurchaseDocuments(info,documentRef,project,entity);
     if(approval.action){
       actions.appendChild(approval.action);
+      if(approval.rejectAction)actions.appendChild(approval.rejectAction);
       card.appendChild(actions);
     }
     card.appendChild(renderReports(documentRef,entity));

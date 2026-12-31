@@ -7,7 +7,7 @@ const task={type:'خرید',purchaseItems:[{name:'سیمان'}]};
 const status=(entity,settings={},pending=false)=>purchaseSteps(entity,policyOf({purchaseRules:settings}),pending).label;
 test('shopping status follows documents and enabled approvals, not manual progress',()=>{
   assert.equal(status({type:'خرید',progress:90}),'تنظیم لیست خرید');
-  assert.equal(status({...task,approvalContactId:'a'},{request:'required'}),'در انتظار تأیید درخواست');
+  assert.equal(status({...task,approvalContactId:'a'},{request:'required'}),'آماده ارسال درخواست');
   const quote={...task,hasPreInvoice:true,executionApproverContactIds:['a']};
   assert.equal(status(quote),'در انتظار پیش‌فاکتور');
   assert.equal(status({...quote,purchaseQuote:{amount:50}}),'در انتظار تأیید پیش‌فاکتور');

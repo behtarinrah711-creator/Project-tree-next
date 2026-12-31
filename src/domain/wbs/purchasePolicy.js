@@ -1,3 +1,5 @@
+import {requestState,requestReviewNeeded} from './purchaseRequest.js';
+export {requestReviewNeeded,pendingRequestReviewers,approveRequest} from './purchaseRequest.js';
 import {validPurchaseReasons} from './purchaseHold.js';
 import {needsQuoteReview,pendingPurchaseQuoteApprovers} from './purchaseOrder.js';
 export const stages={
@@ -31,8 +33,9 @@ export function purchaseIssue(task,rules,final=false,projectId){
   if(rules.review==='required' && record.review===false)return 'تأیید خرید الزامی است';
   if(rules.quoteReview==='required' && task.purchaseQuote && !task.hasPreInvoice)return 'پیش‌فاکتور نیاز به بررسی دارد';
   if(requestReviewNeeded(task,rules)){
-    if(!reviewers)return 'مسئول تأیید درخواست خرید را انتخاب کنید';
-    if((final || task.purchaseOrder) && pendingRequestReviewers({...task,completed:false},rules).length)
+    const state=requestState(task,rules);
+    if(!state.reviewers.length)return 'مسئول تأیید درخواست خرید را انتخاب کنید';
+    if((final || task.purchaseOrder) && !state.complete)
       return 'درخواست خرید را ابتدا ذخیره و تأیید کنید';
   }
   if(rules.quote==='required' && (final || task.purchaseOrder) && !task.purchaseQuote)
@@ -54,27 +57,4 @@ export function purchaseIssue(task,rules,final=false,projectId){
     return 'فاکتور نهایی، تاریخ و مبلغ آن الزامی است';
   if(final && rules.delivery==='required' && !record.delivered)return 'رسید تحویل الزامی است';
   return '';
-}
-
-export function requestReviewNeeded(task,rules){
-  return task.type==='خرید' && (rules.request==='required' ||
-    (rules.request==='optional' && task.purchaseRecord?.request===true));
-}
-
-function requestKey(task){
-  return JSON.stringify([task.title||task.text,task.purchaseItems||[],task.counterpartyContactId,
-    task.purchaseQuote?.amount,task.linkedWbsId,task.executionApproverContactIds||[task.approvalContactId]]);
-}
-
-export function pendingRequestReviewers(task,rules){
-  if(!requestReviewNeeded(task,rules) || task.completed)return [];
-  const votes=task.purchaseRequestApproval?.key===requestKey(task)?task.purchaseRequestApproval.votes:[];
-  return (task.executionApproverContactIds||[task.approvalContactId]).filter(id=>id && !votes.some(v=>v.contactId===id));
-}
-
-export function approveRequest(task,rules,actor,at){
-  if(!pendingRequestReviewers(task,rules).includes(actor.contactId))return null;
-  const key=requestKey(task);
-  const votes=task.purchaseRequestApproval?.key===key?task.purchaseRequestApproval.votes:[];
-  return {...task,purchaseRequestApproval:{key,votes:[...votes,{contactId:actor.contactId,at}]},updatedAt:at};
 }

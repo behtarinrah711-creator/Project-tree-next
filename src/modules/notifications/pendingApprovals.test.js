@@ -149,3 +149,15 @@ test('the approval inbox renders the original cards with only review controls',(
     [globalThis.window,globalThis.document,globalThis.Node,projectRepository.find]=old;
   }
 });
+
+test('shopping inbox routes only submitted rows to the configured default reviewer',async()=>{
+  const {submitRequest,approveRequest}=await import('../../domain/wbs/purchaseRequest.js');
+  const rules={request:'required',reviewer:'me'};
+  const draft={id:'buy',title:'خرید بتن',type:'خرید',purchaseItems:[{id:'a',name:'بتن',quantity:240,unit:'مترمکعب'}]};
+  const queue=task=>pendingApprovals({...project,settings:{purchaseRules:rules},tasks:[
+    {...project.tasks[0],workTasks:[task]}]},windowFor({'execution:shopping':'full'})).groups.find(g=>g.id==='shopping').items;
+  assert.equal(queue(draft).length,0);
+  const sent=submitRequest(draft,rules,['a'],1);
+  assert.deepEqual(queue(sent).map(i=>[i.id,i.requestReview]),[['buy',true]]);
+  assert.equal(queue(approveRequest(sent,rules,{contactId:'me'},2,'اصلاح شود')).length,0);
+});

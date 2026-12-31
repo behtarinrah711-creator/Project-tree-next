@@ -1,3 +1,4 @@
+import {submitRequest} from './purchaseRequest.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from './purchaseHold.js';
 import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
@@ -106,6 +107,12 @@ function dailyStatusChange(entity,status,reasonId,note,actor,at,day){
 }
 
 export const todayApi = {
+  submitPurchaseRequest(projectId,ref,ids,updatedAt){
+    const task=todayRepository.get(projectId,ref);
+    if(!task || task.updatedAt!==updatedAt)return {ok:false};
+    const next=submitRequest(task,policyOf(projectRepository.find(projectId)?.settings),ids,Date.now());
+    return next?mutate(projectId,ref,()=>next):{ok:false};
+  },
   saveInterruption(projectId,ref,draft,actor,clock=Date.now){
     const entity=todayRepository.get(projectId,ref);
     const by=actorValue(actor);
