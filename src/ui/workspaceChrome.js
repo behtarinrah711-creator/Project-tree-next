@@ -131,6 +131,14 @@ export function installWorkspaceChrome({
     style?.setProperty?.('--workspace-page-top', `${topbarHeight + contextHeight}px`);
   }
 
+  function canOpenWarehouse(projectId,summary){
+    if(!projectId || String(summary?.id)!==String(projectId))return false;
+    // The chrome summary contains only the project id and name.
+    const repository=windowRef.KarhaApp?.projectRepository;
+    const project=repository?.find ? repository.find(projectId) : summary;
+    return warehouseVisible(project,'warehouse',windowRef);
+  }
+
   function updateWorkspaceContextBar(routeModuleOverride){
     const state = getPresentationState() || {};
     const context = get('workspaceProjectContext');
@@ -150,7 +158,7 @@ export function installWorkspaceChrome({
     const routeProjectId = windowRef.KarhaRoute?.projectId;
     const homeProjectId = routeProjectId || state.project?.id;
     const warehouse=get('bottomWarehouseBtn');
-    if(warehouse)warehouse.hidden=!homeProjectId || String(state.project?.id)!==String(homeProjectId) || !warehouseVisible(state.project,'warehouse',windowRef);
+    if(warehouse)warehouse.hidden=!canOpenWarehouse(homeProjectId,state.project);
     const permissions=windowRef.KarhaSaosaWorkspaceAccess?.[homeProjectId]?.permissions?.modules;
     const warehouseMember=permissions && Object.hasOwn(permissions,'warehouse') && permissions.warehouse!=='none';
     for(const [id,keys] of [
@@ -289,7 +297,7 @@ export function installWorkspaceChrome({
 
   function openWarehouse(projectId,replace=false){
     const project=getPresentationState()?.project;
-    if(!projectId || String(project?.id)!==String(projectId) || !warehouseVisible(project,'warehouse',windowRef))return;
+    if(!canOpenWarehouse(projectId,project))return;
     windowRef.KarhaApp?.projectWorkspace?.selectProject?.(projectId,{moduleId:'warehouse',replace});
   }
 
