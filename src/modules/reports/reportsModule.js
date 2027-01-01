@@ -1,3 +1,4 @@
+import {workspaceOption} from '../../ui/workspaceOption.js';
 import {visibleBaselineVersions,removeBaselineVersion} from '../../domain/wbs/baseline.js';
 import {markDirty,persist} from '../../sync/persistAdapter.js';
 import {openExecutionDelayReport} from '../wbs/executionInterruption.js';
@@ -151,17 +152,7 @@ export const reportsModule = {
     sections.forEach(section => {
       if(section.id==='contract-addenda' || section.id==='baseline-reports' && !baselineAccess.visible) return;
       if(section.id==='daily-execution-reports' && !canViewDailyReports) return;
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'workspace-option';
-      row.innerHTML = `
-        <span class="workspace-option-main">
-          <span class="workspace-option-title">${section.title}</span>
-          <span class="workspace-option-meta">${section.meta}</span>
-        </span>
-        <span class="workspace-option-arrow"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></span>
-      `;
-
+      const row = workspaceOption(section);
       row.addEventListener('click', () => {
         if(section.id==='execution-delays'){
           if(!projectPermissionState(activeProjectId,['reports:reports']).visible)return;

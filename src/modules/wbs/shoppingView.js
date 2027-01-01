@@ -159,7 +159,9 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const stop=!pending && executionInterruption(entity,tehranTodayJalali());
   const {steps,label,next}=purchaseSteps(entity,policyOf(project.settings),pending);
   const quantity=toPersianDigits(String(lines.length));
-  const overview=`
+  const overview=approval?.warehouse?
+    '<strong>'+esc(title)+'</strong><small>'+esc(item.path.join(' ← '))+'</small>':
+    `
     <strong>${esc(title)}</strong>
     <small>${esc(item.path.join(' ← '))}</small>
     <span class="purchase-line"><span class="buy-state ${next?'waiting':''}">${stop?esc('متوقف · '+stop.reason+' · '+holdDuration(stop)):label}</span><span class="${item.mode==='overdue'?'is-danger':''}">${esc(toPersianDigits(remainingLabel(entity,today)))}</span></span>
@@ -292,6 +294,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
   const info=block(panelHost,'اقلام خرید ('+quantity+')',!!approval);
   info.className='purchase-info';
   showItems(info);
+  if(approval?.warehouse)return card;
   const approver=project.contacts?.find(c=>String(c.id)===String(entity.approvalContactId));
   const meta=(approver?'مسئول تأیید: '+contactName(approver)+' · ':'')+'زمان‌بندی: '+dateText+' · اهمیت: '+priority+(contractor?' · پیمانکار: '+contactName(contractor):'');
   const actions=documentRef.createElement('div');actions.className='today-task-actions';

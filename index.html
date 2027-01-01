@@ -168,6 +168,10 @@
     <svg viewBox="0 0 24 24" fill="none"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m8 14 2.2 2.2L16 11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span>اجرا</span>
   </button>
+  <button type="button" class="bottom-nav-item" id="bottomWarehouseBtn" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20V8l9-5 9 5v12H3ZM7 20V10h10v10M7 13h10M7 16h10"/></svg>
+    <span>انبار</span>
+  </button>
   <button type="button" class="bottom-nav-item" id="bottomReportsBtn">
     <svg viewBox="0 0 24 24" fill="none"><path d="M5 19V11M12 19V5M19 19v-8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4 19.5h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
     <span>گزارش</span>
@@ -461,6 +465,9 @@
   <div class="page-body" id="projectTrashPageBody"></div>
 </div>
 
+<div class="page-overlay workspace-page hidden" id="warehousePage">
+  <div class="page-body" id="warehousePageBody"></div>
+</div>
 <div class="page-overlay workspace-page hidden" id="reportsPage">
   <div class="page-body" id="reportsPageBody"></div>
 </div>

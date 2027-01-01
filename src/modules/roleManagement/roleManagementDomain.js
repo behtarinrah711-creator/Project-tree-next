@@ -1,9 +1,12 @@
+import {warehouseSections} from '../../domain/warehouse.js';
+
 export const PROJECT_ROLES = Object.freeze([
   Object.freeze({ id:'employer', label:'کارفرما' }),
   Object.freeze({ id:'accountant', label:'حسابدار' }),
   Object.freeze({ id:'site-supervisor', label:'سرپرست کارگاه' }),
   Object.freeze({ id:'site-manager', label:'مدیر کارگاه' }),
   Object.freeze({ id:'site-chief', label:'رئیس کارگاه' }),
+  Object.freeze({ id:'warehouse-keeper', label:'انباردار' }),
   Object.freeze({ id:'contractor', label:'پیمانکار' }),
 ]);
 
@@ -38,6 +41,10 @@ const PERMISSION_GROUPS = Object.freeze([
   Object.freeze({ id:'execution', label:'اجرا', modules:[
     Object.freeze({id:'execution:today',label:'کارها'}),
     Object.freeze({id:'execution:shopping',label:'خریدها'}),
+  ] }),
+  Object.freeze({ id:'warehouse', label:'انبار', modules:[
+    {id:'warehouse',label:'تب انبار'},
+    ...warehouseSections.map(section=>({id:'warehouse:'+section.key,label:section.title})),
   ] }),
   Object.freeze({ id:'reports', label:'گزارش', modules:[
     Object.freeze({id:'reports:reports',label:'گزارش‌ها'}),

@@ -3,6 +3,8 @@ export const PROJECT_ROUTE_SURFACES = Object.freeze({
   planning: Object.freeze({ pageId:null, footer:'Planning', subpage:null }),
   execution: Object.freeze({ pageId:null, footer:'Execution', subpage:null }),
   tasks: Object.freeze({ pageId:null, footer:'Execution', subpage:null }),
+  warehouse: Object.freeze({ pageId:'warehousePage', footer:'Warehouse', subpage:null }),
+  'warehouse-requests': Object.freeze({ pageId:'warehousePage', footer:'Warehouse', subpage:'warehouse-requests' }),
   reports: Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:null }),
   'contract-addenda': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'contract-addenda' }),
   'daily-execution-reports': Object.freeze({ pageId:'reportsPage', footer:'Reports', subpage:'daily-execution-reports' }),

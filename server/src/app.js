@@ -1,3 +1,6 @@
+import {canReadWarehouse,canSetWarehouse} from './warehouseAccess.js';
+import {warehouseRequests} from '../../src/domain/wbs/warehouseRequests.js';
+import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {routeFinance,createFinanceReviewHandler} from './contractRouting.js';
 import {canChangeCatalog} from '../../src/domain/wbs/purchaseCatalog.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from '../../src/domain/wbs/purchaseHold.js';
@@ -897,22 +900,26 @@ async function handleAssistantWorkspace(pool,sessionSecret,request,response,url)
   }finally{client.release();}
 }
 
-async function readWorkspace(pool, accountId){
-  const [projects, preferences] = await Promise.all([
-    pool.query(
+function visibleProjects(pool,accountId,projectId=null){
+  return pool.query(
       `SELECT p.payload, r.role_key, r.permissions
          FROM project_memberships m
          JOIN projects p ON p.id = m.project_id
          JOIN accounts a ON a.id = m.account_id
          JOIN project_roles r ON r.id = m.role_id AND r.project_id = m.project_id
-        WHERE m.account_id = $1 AND m.status = 'active'
+        WHERE m.account_id = $1 AND m.status = 'active'${projectId===null?'':' AND p.id=$2'}
           AND (p.owner_account_id=m.account_id OR (${acceptedMembership} AND EXISTS (
             SELECT 1 FROM jsonb_array_elements(COALESCE(p.payload->'projectMembers','[]'::jsonb)) listed
              WHERE listed->>'mobile'=a.phone AND listed->>'status'='active'
           )))
         ORDER BY p.created_at, p.id`,
-      [accountId],
-    ),
+      projectId===null?[accountId]:[accountId,projectId],
+    );
+}
+
+async function readWorkspace(pool, accountId){
+  const [projects, preferences] = await Promise.all([
+    visibleProjects(pool,accountId),
     pool.query(
       `SELECT payload FROM app_snapshots
         WHERE account_id = $1 AND scope = 'workspace_preferences'`,
@@ -1169,6 +1176,11 @@ async function saveWorkspace(pool, accountId, snapshot){
           else delete settings.purchaseCatalog;
           project={...project,settings:!currentPayload.settings && !Object.keys(settings).length?undefined:settings};
         }
+        const warehouse=project.settings?.warehouse===undefined?currentPayload.settings?.warehouse:project.settings.warehouse;
+        if(!isDeepStrictEqual(warehouse,currentPayload.settings?.warehouse) &&
+          !canSetWarehouse(String(existing.rows[0].owner_account_id)===String(accountId),permissions,warehouse,currentPayload.contacts)){
+          throw Object.assign(new Error('تنظیمات انبار معتبر نیست یا مجوز تغییر ندارید'),{statusCode:403});
+        }
         const purchaseRules=project.settings?.purchaseRules??currentPayload.settings?.purchaseRules;
         if(!isDeepStrictEqual(purchaseRules,currentPayload.settings?.purchaseRules) &&
           (String(existing.rows[0].owner_account_id)!==String(accountId) || !validRules(purchaseRules,currentPayload.contacts)))
@@ -1277,6 +1289,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         if(catalog)savedProject={...savedProject,settings:{...savedProject.settings,purchaseCatalog:catalog}};
         if(review)savedProject={...savedProject,settings:{...savedProject.settings,contractFinanceReview:review}};
+        if(warehouse)savedProject={...savedProject,settings:{...savedProject.settings,warehouse}};
         if(purchaseRules)savedProject={...savedProject,settings:{...savedProject.settings,purchaseRules}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
@@ -1697,6 +1710,20 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
         }catch(error){
           await client.query('ROLLBACK');throw error;
         }finally{client.release();}
+      }
+
+      const warehouseRoute=/^\/api\/v1\/projects\/([^/]+)\/warehouse\/requests$/.exec(url.pathname);
+      if(warehouseRoute && request.method==='GET'){
+        const accountId=await authenticate(request,pool,sessionSecret);
+        if(!accountId)return sendJson(response,401,{error:'unauthorized'});
+        const projectId=decodeURIComponent(warehouseRoute[1]);
+        const [row]=(await visibleProjects(pool,accountId,projectId)).rows;
+        if(!row || !canReadWarehouse(workspaceAccess(row.role_key,row.permissions),row.payload.settings)){
+          return sendJson(response,403,{error:'forbidden'});
+        }
+        const project=flattenProjectTasks(row.payload);
+        const requests=warehouseRequests(collectShoppingItems(project),policyOf(project.settings));
+        return sendJson(response,200,{requests});
       }
 
       if(url.pathname === '/api/v1/workspace'){
