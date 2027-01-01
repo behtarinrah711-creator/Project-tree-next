@@ -161,3 +161,18 @@ test('shopping inbox routes only submitted rows to the configured default review
   assert.deepEqual(queue(sent).map(i=>[i.id,i.requestReview]),[['buy',true]]);
   assert.equal(queue(approveRequest(sent,rules,{contactId:'me'},2,'اصلاح شود')).length,0);
 });
+
+test('project work approver receives their own request only with shopping access',async()=>{
+  const {recordAndSend}=await import('../../domain/wbs/purchaseRequest.js');
+  const {policyOf}=await import('../../domain/wbs/purchasePolicy.js');
+  const settings={purchaseRules:{request:'required',buyer:'other'},projectDetails:{responsibilities:{workApproval:['me']}}};
+  const draft={id:'buy',title:'خرید بتن',type:'خرید',executionApproverContactIds:[],assigneeContactId:'other',
+    purchaseItems:[{id:'a',name:'بتن',quantity:20,unit:'مترمکعب'}]};
+  const sent=recordAndSend(draft,policyOf(settings),['a'],1,{contactId:'me'});
+  const data={...project,settings,tasks:[{...project.tasks[0],workTasks:[sent]}]};
+  const queue=level=>pendingApprovals(data,windowFor({'execution:shopping':level,'execution:today':'full'}))
+    .groups.find(g=>g.id==='shopping');
+  assert.equal(queue('none').items.length,0);
+  assert.equal(queue('view').writable,false);
+  assert.deepEqual(queue('full').items.map(i=>[i.id,i.requestReview]),[['buy',true]]);
+});

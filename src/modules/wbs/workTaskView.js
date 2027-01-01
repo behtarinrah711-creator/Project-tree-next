@@ -1,3 +1,4 @@
+import {purchaseReviewerIds} from '../../domain/wbs/purchaseRequest.js';
 import {purchaseStageTree} from '../../domain/wbs/branchingPolicy.js';
 import {policyOf,purchaseIssue} from '../../domain/wbs/purchasePolicy.js';
 import {purchaseRecordFields} from './purchaseRecord.js';
@@ -459,10 +460,12 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
   let purchaseDocuments,purchaseRecord;
   const rules=policyOf(projectDefaults?.settings);
   const configured=!!projectDefaults?.settings?.purchaseRules || !!saveStandalone;
+  if(purchaseEntry || task?.type==='خرید'){
+    initialResponsibilities.workApproval=purchaseReviewerIds(task,{...rules,projectWorkApprovers:initialResponsibilities.workApproval});
+  }
   if((purchaseEntry || task?.type==='خرید') && configured){
     if(!task?.assigneeContactId && rules.buyer)initialResponsibilities.followUp=[rules.buyer];
     if(!task?.financeContactIds?.length && rules.financeReviewer)initialResponsibilities.finance=[rules.financeReviewer];
-    if(!executionApproverIds(task||{}).length && rules.reviewer)initialResponsibilities.workApproval=[rules.reviewer];
   }
   let dismissForm,formRoot,initialDraft;
   let activityId=task?.activityId || '';
@@ -527,9 +530,6 @@ function taskForm({ promotion=null, purchaseEntry=null, fromTree=false, fromGant
       else if(task?.type==='خرید')Object.assign(draft,{purchaseQuote:task.purchaseQuote,purchaseOrder:task.purchaseOrder});
       if(draft.purchaseQuote && rules.quote!=='off')draft.hasPreInvoice=true;
       if(draft.purchaseRecord?.invoice?.length && rules.invoice!=='off')draft.hasInvoice=true;
-      if(draft.purchaseRecord && !draft.purchaseRecord.request && !draft.purchaseRecord.review &&
-        !(draft.hasPreInvoice && (rules.quoteReview==='required'||draft.purchaseRecord.quoteReview && rules.quoteReview==='optional')))
-        draft.executionApproverContactIds=[];
     }
     return draft;
   }
