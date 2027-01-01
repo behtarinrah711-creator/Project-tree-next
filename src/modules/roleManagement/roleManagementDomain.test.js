@@ -18,7 +18,7 @@ function registry(){
 }
 
 test('roles and access levels expose the complete product vocabulary',()=>{
-  assert.deepEqual(PROJECT_ROLES.map(item=>item.label),['کارفرما','حسابدار','سرپرست کارگاه','مدیر کارگاه','رئیس کارگاه','پیمانکار']);
+  assert.deepEqual(PROJECT_ROLES.map(item=>item.label),['کارفرما','حسابدار','سرپرست کارگاه','مدیر کارگاه','رئیس کارگاه','انباردار','پیمانکار']);
   assert.deepEqual(ACCESS_LEVELS.map(item=>item.id),['none','view','edit','create','full']);
   assert.equal(canDeleteWithAccess('create'),false);
   assert.equal(canDeleteWithAccess('full'),true);
@@ -30,6 +30,8 @@ test('permission list comes from registry and never delegates role management',(
     'dashboard',
     'planning:tree','planning:timeline','planning:costline',
     'execution:today','execution:shopping',
+    'warehouse','warehouse:requests','warehouse:stock','warehouse:receipts',
+    'warehouse:issues','warehouse:transfers','warehouse:loans','warehouse:counts',
     'reports:reports','reports:delay',
     'people','activities','contracts',
   ]);
@@ -37,6 +39,7 @@ test('permission list comes from registry and never delegates role management',(
     ['خانه',['خانه']],
     ['برنامه',['درخت پروژه','نمودار گانت','برآورد هزینه']],
     ['اجرا',['کارها','خریدها']],
+    ['انبار',['تب انبار','درخواست‌ها','موجودی','ورود','خروج','انتقال','امانات','انبارگردانی']],
     ['گزارش',['گزارش‌ها','دیرکردها']],
     ['تنظیمات',['مخاطبین','فعالیت‌ها','قراردادها']],
   ]);
@@ -59,6 +62,8 @@ test('member creation accepts only the exact 09xxxxxxxxx mobile format',()=>{
     dashboard:'view',
     'planning:tree':'none','planning:timeline':'none','planning:costline':'none',
     'execution:today':'none','execution:shopping':'none',
+    warehouse:'none','warehouse:requests':'none','warehouse:stock':'none','warehouse:receipts':'none',
+    'warehouse:issues':'none','warehouse:transfers':'none','warehouse:loans':'none','warehouse:counts':'none',
     'reports:reports':'none','reports:delay':'none',
     people:'none',activities:'none',contracts:'none',
   });
