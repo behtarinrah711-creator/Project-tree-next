@@ -11,6 +11,7 @@ export const roles={buyer:'مسئول خرید',reviewer:'مسئول تأیید 
 export function policyOf(settings={}){
   const rules={request:'off',quote:'optional',quoteReview:'required',invoice:'optional',review:'optional',
     finance:'optional',delivery:'optional',...settings.purchaseRules};
+  rules.projectWorkApprovers=settings.projectDetails?.responsibilities?.workApproval || [];
   if(settings.purchaseFinanceApproval==='locked')rules.finance='required';
   if(rules.quote==='off')rules.quoteReview='off';
   return rules;

@@ -76,3 +76,19 @@ test('disabled approval records and recalls without sending',()=>{
   assert.equal(saved.requestHistory[0].event,'ثبت شد');
   assert.deepEqual(registeredRows(recallRequest(saved,off,2,{},'اصلاح'),off),[]);
 });
+
+test('resubmitting after mandatory review uses the project approver, never buyer or finance',()=>{
+  const buyer={contactId:'buyer'};
+  const draft={...task,executionApproverContactIds:[],assigneeContactId:'buyer',financeContactIds:['finance']};
+  const off={request:'optional'};
+  const back=recallRequest(recordAndSend(draft,off,['a'],1,buyer),off,2,buyer,'اصلاح');
+  const required={request:'required',buyer:'buyer',financeReviewer:'finance',projectWorkApprovers:['me']};
+  const sent=recordAndSend(back,required,['a'],3,buyer);
+  assert.deepEqual(requestState(sent,required).pending,['me']);
+  assert.equal(approveRequest(sent,required,buyer,4),null);
+  assert.ok(approveRequest(sent,required,{contactId:'me'},4));
+  const configured={...required,reviewer:'default'};
+  assert.deepEqual(requestState(back,configured).reviewers,['default']);
+  assert.deepEqual(requestState({...back,executionApproverContactIds:['assigned']},configured).reviewers,['assigned']);
+  assert.equal(recordAndSend({...back,clearedResponsibilityRoles:['workApproval']},required,['a'],4,buyer),null);
+});

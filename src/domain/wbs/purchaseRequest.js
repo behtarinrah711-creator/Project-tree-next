@@ -5,11 +5,21 @@ export function requestReviewNeeded(task,rules){
     (rules.request==='optional' && task.purchaseRecord?.request===true));
 }
 
+export function purchaseReviewerIds(task={},rules={}){
+  const unique=ids=>[...new Set((Array.isArray(ids)?ids:[]).filter(Boolean).map(String))];
+  const assigned=unique(task?.executionApproverContactIds);
+  if(assigned.length)return assigned;
+  if(task?.clearedResponsibilityRoles?.includes('workApproval'))return [];
+  if(task?.approvalContactId)return [String(task.approvalContactId)];
+  if(rules.reviewer)return [String(rules.reviewer)];
+  if(task?.isSubwork || task?.completionState==='pending_approval')return [];
+  return unique(rules.projectWorkApprovers);
+}
+
 // Use explicit fields so JSONB key ordering cannot invalidate a decision.
 const lineKey=row=>JSON.stringify([row.id,row.kind||'goods',row.catalogId,row.name,row.specification||'',row.quantity,row.unit,row.sku]);
 export function requestState(task,rules){
-  const ids=task.executionApproverContactIds?.length?task.executionApproverContactIds:[task.approvalContactId || rules.reviewer];
-  const reviewers=[...new Set(ids.filter(Boolean).map(String))].sort();
+  const reviewers=purchaseReviewerIds(task,rules).sort();
   const lines=Array.isArray(task.purchaseItems)?task.purchaseItems.filter(Boolean):[];
   const decision=task.purchaseRequestApproval;
   const batch=task.purchaseSubmission;

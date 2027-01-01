@@ -33,7 +33,6 @@
   .toast{
     position:fixed;bottom:96px;left:50%;transform:translateX(-50%);
     background:#323232;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;
-    opacity:0;pointer-events:none;transition:opacity .25s ease;z-index:60;
+    opacity:0;pointer-events:none;transition:opacity .25s ease;z-index:61;
   }
   .toast.show{opacity:1;}
-
