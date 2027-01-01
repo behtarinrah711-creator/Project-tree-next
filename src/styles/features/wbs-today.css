@@ -686,7 +686,6 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .today-report-sheet [aria-invalid="true"]{outline:2px solid #b42318;}
 .today-report-sheet .today-report-field-error{display:block;color:#b42318;margin-top:4px;}
 
-.shopping-item-card > .contract-workflow-panel{min-width:0;padding-inline:10px}
 .purchase-request-body{min-height:min(46dvh,380px);display:flex;flex-direction:column;gap:12px}
 .buy-grid.request-grid :is(th,td):first-child{width:32px;text-align:center}
 .request-grid.has-selection :is(th,td):nth-child(2){width:34px;text-align:center}
