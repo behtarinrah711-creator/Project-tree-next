@@ -73,3 +73,11 @@ export function registerRequest(task,rules,ids,at){
 export function sendRegisteredRequest(task,rules,at){
   return submitRequest(task,rules,registeredRows(task,rules).map(row=>row.id),at);
 }
+
+export function withdrawRequest(task,rules,at){
+  const state=requestState(task,rules);
+  if(!state.pending.length)return null;
+  const purchaseRegistration={at:task.purchaseRegistration?.at || task.purchaseSubmission.at,
+    rows:state.rows.map(row=>({...row}))};
+  return {...task,purchaseRegistration,purchaseSubmission:null,updatedAt:at};
+}
