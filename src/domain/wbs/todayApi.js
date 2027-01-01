@@ -1,4 +1,4 @@
-import {registerRequest,sendRegisteredRequest} from './purchaseRequest.js';
+import {registerRequest,sendRegisteredRequest,withdrawRequest} from './purchaseRequest.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from './purchaseHold.js';
 import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
@@ -117,6 +117,9 @@ function changePurchaseRequest(projectId,ref,updatedAt,action){
 export const todayApi = {
   registerPurchaseRequest(projectId,ref,ids,updatedAt){
     return changePurchaseRequest(projectId,ref,updatedAt,(task,rules,at)=>registerRequest(task,rules,ids,at));
+  },
+  withdrawPurchaseRequest(projectId,ref,updatedAt){
+    return changePurchaseRequest(projectId,ref,updatedAt,withdrawRequest);
   },
   submitPurchaseRequest(projectId,ref,updatedAt){
     return changePurchaseRequest(projectId,ref,updatedAt,sendRegisteredRequest);

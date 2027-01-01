@@ -169,7 +169,6 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     '<button class="purchase-overview" type="button" aria-haspopup="dialog">'+overview+'</button>';
   const panelHost=documentRef.createElement('div');
   panelHost.className='purchase-panels';
-  card.append(panelHost);
   function appendText(host,text){
     const row=documentRef.createElement('div');
     row.textContent=text;
@@ -187,60 +186,77 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     btn.type='button';btn.textContent=name;btn.onclick=handler;host.append(btn);
     return btn;
   }
+  function requestPanel(){
+    const saved=registeredRows(entity,policy);
+    const waiting=review.pending.length>0;
+    const complete=review.complete;
+    const rejected=needsReview && !!review.reason;
+    const rows=waiting?review.rows:complete?lines:saved;
+    const stages=[{id:'items',label:'ثبت درخواست خرید',done:!!rows.length}];
+    if(needsReview)stages.push(
+      {id:'submit',label:'ارسال برای تأیید',done:complete || waiting || rejected},
+      {id:'review',label:'تأیید درخواست',done:complete,rejected});
+    const names=review.reviewers.map(id=>project.contacts?.find(c=>!c.trashed && String(c.id)===id));
+    const ready=names.length && names.every(Boolean);
+    const canAct=writable && !stop && !pending && !entity.completed;
+    function openStage(event,step){
+      const edit=canAct && step.id==='items' && !waiting && !!review.remaining.length;
+      const send=canAct && step.id==='submit' && !waiting && ready && saved.length;
+      const withdraw=canAct && waiting && step.id==='submit';
+      const selected=new Set((saved.length?saved:review.remaining).map(row=>row.id));
+      openWbsSheet({title:step.label,autoFocus:false,showSave:!!(edit || send || withdraw),
+        saveLabel:withdraw?'پس گرفتن':send?(rejected?'ارسال مجدد':'ارسال'):saved.length?'ذخیره':'ثبت',
+        body(root){
+          root.classList.add('buy-detail');
+          appendText(root,title);
+          if(needsReview)appendText(root,ready?'مسئول تأیید: '+names.map(c=>contactName(c)).join('، '):'مسئول تأیید را در ویرایش خرید یا تنظیمات خرید مشخص کنید.');
+          if(rejected)appendText(root,'علت رد: '+review.reason);
+          else if(waiting)appendText(root,'در انتظار تأیید');
+          else if(complete)appendText(root,'درخواست تأیید شده است.');
+          else if(saved.length)appendText(root,'درخواست ثبت شده است.');
+          else if(!lines.length)appendText(root,'ابتدا از بخش اقلام خرید، کالا یا خدمات اضافه کنید.');
+          else if(entity.purchaseRegistration?.rows?.some(old=>review.remaining.some(row=>row.id===old.id)))
+            appendText(root,'اقلام تغییر کرده‌اند. درخواست را دوباره ثبت کنید.');
+          if(edit){
+            appendText(root,'اقلام درخواست را انتخاب کنید.');
+            for(const row of review.remaining){
+              const box=documentRef.createElement('input');
+              box.type='checkbox';box.checked=selected.has(row.id);
+              box.onchange=()=>box.checked?selected.add(row.id):selected.delete(row.id);
+              const label=documentRef.createElement('label');
+              label.className='wbs-field-row';
+              label.append(box,[row.name,row.specification,toPersianDigits(String(row.quantity))+' '+row.unit].filter(Boolean).join(' · '));
+              root.append(label);
+            }
+          }else if(rows.length)root.append(itemTable(rows));
+          if(waiting && canAct && !withdraw)appendText(root,'برای پس گرفتن درخواست، مرحله «ارسال برای تأیید» را باز کنید.');
+        },
+        onSave(){
+          if(!edit && !send && !withdraw)return false;
+          if(edit && !selected.size){window.KarhaUI?.showToast?.('حداقل یک قلم انتخاب کنید');return false;}
+          const ref=refOf(item);
+          const result=withdraw?todayApi.withdrawPurchaseRequest(project.id,ref,entity.updatedAt)
+            :send?todayApi.submitPurchaseRequest(project.id,ref,entity.updatedAt)
+            :todayApi.registerPurchaseRequest(project.id,ref,[...selected],entity.updatedAt);
+          if(!result.ok){window.KarhaUI?.showToast?.('درخواست یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.');return false;}
+          onChanged?.();return true;
+        }
+      });
+    }
+    const panel=documentRef.createElement('section');
+    panel.className='contract-workflow-panel'+(rejected?' is-rejected':'');
+    const body=documentRef.createElement('div');
+    body.className='contract-workflow-body';
+    body.append(renderStageBoxes(documentRef,stages,'مراحل درخواست خرید',{horizontal:true},openStage,true));
+    panel.append(body);
+    return panel;
+  }
+  if(!approval || item.requestReview)card.append(requestPanel());
+  card.append(panelHost);
   function showItems(host,edit){
     if(lines.length)host.append(itemTable(lines,edit));
     else appendText(host,'هنوز قلمی ثبت نشده است.');
     if(purchaseNotes(entity))appendText(block(host,'توضیحات تکمیلی'),purchaseNotes(entity));
-    if(!approval && !entity.completed && !pending){
-      const saved=registeredRows(entity,policy);
-      const waiting=review.pending.length>0;
-      const stages=[{id:'items',label:'ثبت درخواست خرید',done:!!saved.length || waiting || review.complete}];
-      if(needsReview)stages.push(
-        {id:'submit',label:'ارسال برای تأیید',done:review.complete || waiting || !!review.reason},
-        {id:'review',label:'تأیید درخواست',done:review.complete,rejected:!!review.reason});
-      host.append(renderStageBoxes(documentRef,stages,'مراحل درخواست خرید',{horizontal:true}));
-      const names=review.reviewers.map(id=>project.contacts?.find(c=>!c.trashed && String(c.id)===id));
-      const ready=names.length && names.every(Boolean);
-      if(needsReview){
-        appendText(host,ready?'مسئول تأیید: '+names.map(c=>contactName(c)).join('، '):'مسئول تأیید را در ویرایش خرید یا تنظیمات خرید مشخص کنید.');
-        if(review.reason)appendText(host,'علت رد: '+review.reason);
-      }
-      if(waiting)appendText(host,'در انتظار تأیید '+toPersianDigits(String(review.rows.length))+' قلم');
-      else if(review.remaining.length){
-        if(saved.length)appendText(host,'درخواست ثبت‌شده: '+saved.map(row=>row.name+' '+toPersianDigits(String(row.quantity))+' '+row.unit).join('، '));
-        else if(entity.purchaseRegistration?.rows?.some(old=>review.remaining.some(row=>row.id===old.id)))
-          appendText(host,'اقلام تغییر کرده‌اند. درخواست را دوباره ثبت کنید.');
-      }else if(!lines.length)appendText(host,'برای ثبت درخواست، ابتدا کالا یا خدمات اضافه کنید.');
-      if(!waiting && review.remaining.length && writable && !stop){
-        if(needsReview && ready && saved.length)link(host,review.reason?'ارسال مجدد برای تأیید':'ارسال برای تأیید',()=>{
-          const result=todayApi.submitPurchaseRequest(project.id,refOf(item),entity.updatedAt);
-          if(!result.ok)return window.KarhaUI?.showToast?.('درخواست یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.');
-          onChanged?.();
-        });
-        link(host,saved.length?'ویرایش درخواست خرید':'ثبت درخواست خرید',()=>{
-          const selected=new Set((saved.length?saved:review.remaining).map(row=>row.id));
-          openWbsSheet({title:'انتخاب اقلام درخواست',saveLabel:'ثبت',autoFocus:false,keepParent:true,
-            body(root){
-              for(const row of review.remaining){
-                const box=documentRef.createElement('input');
-                box.type='checkbox';box.checked=selected.has(row.id);
-                box.onchange=()=>box.checked?selected.add(row.id):selected.delete(row.id);
-                const label=documentRef.createElement('label');
-                label.className='wbs-field-row';
-                label.append(box,[row.name,row.specification,toPersianDigits(String(row.quantity))+' '+row.unit].filter(Boolean).join(' · '));
-                root.append(label);
-              }
-            },
-            onSave(){
-              if(!selected.size){window.KarhaUI?.showToast?.('حداقل یک قلم انتخاب کنید');return false;}
-              const result=todayApi.registerPurchaseRequest(project.id,refOf(item),[...selected],entity.updatedAt);
-              if(!result.ok){window.KarhaUI?.showToast?.('اقلام یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.');return false;}
-              onChanged?.();return true;
-            }
-          });
-        });
-      }
-    }
     if(approval)return;
     const bar=documentRef.createElement('div');bar.className='buy-links';host.append(bar);
     if(edit){

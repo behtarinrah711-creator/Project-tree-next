@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerRequest,registeredRows,sendRegisteredRequest,requestState,approveRequest} from './purchaseRequest.js';
+import {withdrawRequest,registerRequest,registeredRows,sendRegisteredRequest,requestState,approveRequest} from './purchaseRequest.js';
 
 const task={type:'خرید',id:'t',purchaseItems:['a','b'].map(id=>({id,name:id,unit:'عدد',quantity:1}))};
 const rules={request:'required',reviewer:'r'};
@@ -33,4 +33,20 @@ test('a changed quantity invalidates the entire saved selection',()=>{
   const saved=registerRequest(task,rules,['a','b'],1);
   const changed={...saved,purchaseItems:[task.purchaseItems[0],{...task.purchaseItems[1],quantity:2}]};
   assert.equal(sendRegisteredRequest(changed,rules,2),null);
+});
+
+test('withdraw clears inbox, preserves selection and requires fresh votes',()=>{
+  const draft={...task,executionApproverContactIds:['r','s']};
+  const saved=registerRequest(draft,rules,['b'],1);
+  assert.equal(withdrawRequest(saved,rules,2),null);
+  const sent=sendRegisteredRequest(saved,rules,3);
+  const partial=approveRequest(sent,rules,{contactId:'r'},4);
+  const back=withdrawRequest(partial,rules,5);
+  assert.deepEqual(requestState(back,rules).pending,[]);
+  assert.deepEqual(registeredRows(back,rules),[task.purchaseItems[1]]);
+  assert.equal(approveRequest(back,rules,{contactId:'s'},6),null);
+  const resent=sendRegisteredRequest(back,rules,7);
+  assert.deepEqual(requestState(resent,rules).pending,['r','s']);
+  const approved=approveRequest(partial,rules,{contactId:'s'},8);
+  assert.equal(withdrawRequest(approved,rules,9),null);
 });
