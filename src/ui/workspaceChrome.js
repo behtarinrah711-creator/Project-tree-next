@@ -1,10 +1,10 @@
 import { canEditContractAddenda } from '../domain/contractAddenda.js';
-import { canViewProjectHome } from '../modules/roleManagement/permissionState.js';
+import { canViewProjectHome, projectPermissionState } from '../modules/roleManagement/permissionState.js';
 import { planningPermissionState } from '../modules/roleManagement/planningAccess.js';
 import { getGlobalRoute, getGlobalRouteByModule } from '../core/globalRoutes.js';
 
 const WORKSPACE_PAGE_IDS = Object.freeze([
-  'projectsPage','profilePage','calendarPage','createPage','reportsPage','accountingPage','settingsPage',
+  'projectsPage','profilePage','calendarPage','createPage','warehousePage','reportsPage','accountingPage','settingsPage',
   'projectDetailsPage','projectSettingsPage','projectActivitiesPage','contactsPage','projectTrashPage','contractsPage','contractFormPage','contractPreviewPage',
   'roleManagementPage','financialSettingsPage','notificationsPage',
   'contractTemplateFormPage','contractTemplatesPage','activityFormPage',
@@ -14,11 +14,13 @@ const FOOTER_MODULES = Object.freeze({
   bottomHomeBtn: ['dashboard', null],
   bottomPlanningBtn: ['planning', null],
   bottomExecutionBtn: ['execution', null],
+  bottomWarehouseBtn: ['warehouse', null],
   bottomReportsBtn: ['reports', 'reports-root'],
   bottomFinancialBtn: ['accounting', 'accounting'],
 });
 
 const SECTION_TITLES = Object.freeze({
+  Warehouse: 'انبار',
   Reports: 'گزارش',
   Financial: 'مالی',
   Settings: 'تنظیمات',
@@ -30,6 +32,7 @@ const MENU_TITLES = Object.freeze({
 });
 
 const ACCOUNTING_SUBPAGE_TITLES = Object.freeze({
+  'warehouse-requests': 'درخواست‌های انبار',
   'contract-addenda': 'الحاقیه‌ها',
   'daily-execution-reports': 'گزارش‌های روزانهٔ اجرا',
   'baseline-reports': 'برنامه‌های مبنا',
@@ -146,6 +149,18 @@ export function installWorkspaceChrome({
     const routeModuleId = routeModuleOverride || windowRef.KarhaRoute?.moduleId;
     const routeProjectId = windowRef.KarhaRoute?.projectId;
     const homeProjectId = routeProjectId || state.project?.id;
+    const warehouse=get('bottomWarehouseBtn');
+    if(warehouse)warehouse.hidden=!homeProjectId || !projectPermissionState(homeProjectId,['warehouse'],windowRef).visible;
+    const permissions=windowRef.KarhaSaosaWorkspaceAccess?.[homeProjectId]?.permissions?.modules;
+    const warehouseMember=permissions && Object.hasOwn(permissions,'warehouse') && !warehouse?.hidden;
+    for(const [id,keys] of [
+      ['bottomExecutionBtn',['execution:today','execution:shopping']],
+      ['bottomReportsBtn',['reports:reports','reports:delay','contracts','planning:timeline']],
+      ['bottomFinancialBtn',['accounting','accounting-contracts','accounting-statements','pending-payments','account-ledger','party-ledgers','petty-cash','payment-forecast']],
+    ]){
+      const button=get(id);
+      if(button)button.hidden=!!warehouseMember && !projectPermissionState(homeProjectId,keys,windowRef).visible;
+    }
     if(homeButton) homeButton.hidden = !!homeProjectId && !canViewProjectHome(homeProjectId,windowRef);
     setPlanningFooterMounted(!state.project || planningPermissionState(state.project.id,windowRef).visible);
     settingsTrigger?.classList?.toggle?.('active',SETTINGS_MODULES.has(routeModuleId));
@@ -186,7 +201,7 @@ export function installWorkspaceChrome({
     topbar?.classList?.remove?.('root-workspace-context');
     get('topbarTitle')?.classList?.remove?.('global-menu-context');
     get('topbarTitle')?.classList?.remove?.('notebook-context');
-    const subpage = state.workspaceSubpage || null;
+    const subpage = key==='Warehouse' ? (routeModuleId==='warehouse-requests'?'warehouse-requests':null) : state.workspaceSubpage || null;
     const sectionTitle = SECTION_TITLES[key] || (key === 'Home' && subpage === 'archive' ? 'آرشیو شده ها' : '');
     const routeProject = routeProjectId && String(routeProjectId) === String(state.project?.id)
       ? state.project
@@ -224,7 +239,7 @@ export function installWorkspaceChrome({
     contextName.textContent = subTitle;
     if(backBtn){
       backBtn.hidden = false;
-      backBtn.onclick = handleContextBack;
+      backBtn.onclick = subpage==='warehouse-requests' ? ()=>openWarehouse(routeProjectId,true) : handleContextBack;
     }
     if(actionBtn){
       const isAddenda = subpage === 'contract-addenda';
@@ -272,10 +287,16 @@ export function installWorkspaceChrome({
   function enterWorkspaceSurface(){ get('content')?.replaceChildren?.(); }
   function enterProjectsSurface(){ clearMenuRoot(); closeBottomPages(); renderProjectsSurface(); }
 
+  function openWarehouse(projectId,replace=false){
+    if(!projectId || !projectPermissionState(projectId,['warehouse'],windowRef).visible)return;
+    windowRef.KarhaApp?.projectWorkspace?.selectProject?.(projectId,{moduleId:'warehouse',replace});
+  }
+
   Object.entries(FOOTER_MODULES).forEach(([id, [moduleId]]) => {
     const button = get(id);
     if(!button) return;
     button.onclick = () => {
+      if(moduleId==='warehouse')return openWarehouse(windowRef.KarhaRoute?.projectId);
       navigateFooter(moduleId);
     };
   });

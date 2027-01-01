@@ -20,11 +20,11 @@ function element(id, initial=[]){
   };
 }
 
-function harness({hash=''}={}){
+function harness({hash='',warehouse=false}={}){
   const ids=new Map();
   const make=(id,classes=[])=>{const value=element(id,classes);ids.set(id,value);return value;};
-  const footers=['Home','Planning','Execution','Reports','Financial'].map(key=>make(`bottom${key}Btn`,['bottom-nav-item']));
-  const pages=['projectsPage','profilePage','reportsPage','accountingPage','settingsPage','contractsPage','content'];
+  const footers=['Home','Planning','Execution',...(warehouse?['Warehouse']:[]),'Reports','Financial'].map(key=>make(`bottom${key}Btn`,['bottom-nav-item']));
+  const pages=['warehousePage','projectsPage','profilePage','reportsPage','accountingPage','settingsPage','contractsPage','content'];
   pages.forEach(id=>make(id,['hidden']));
   const topbar=make('topbar');
   const title=make('topbarTitle'); title.main=element('main');
@@ -315,4 +315,33 @@ test('legacy retains only thin chrome delegates and keeps contract back policy c
   assert.match(source,/function renderWorkspaceLoginPrompt\(content\)/);
   assert.doesNotMatch(source,/برای ورود به Workspace/);
   assert.match(source,/if\(workspaceSubpage === 'contractForm'\)\{ requestCloseContractForm\(\); return; \}/);
+});
+
+test('warehouse tab, requests header and return follow independent project access',()=>{
+  const h=harness({warehouse:true});
+  const modules={warehouse:'none','execution:shopping':'full'};
+  h.windowRef.KarhaSaosaWorkspaceAccess={A:{role:'member',permissions:{modules}}};
+  const calls=[];
+  h.windowRef.KarhaApp={projectWorkspace:{selectProject:(id,options)=>calls.push([id,options.moduleId])}};
+  const tab=h.ids.get('bottomWarehouseBtn');
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,true);
+  tab.onclick();
+  assert.deepEqual(calls,[]);
+  modules.warehouse='view';
+  modules['execution:shopping']='none';
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,false);
+  assert.equal(h.ids.get('bottomExecutionBtn').hidden,true);
+  tab.onclick();
+  assert.deepEqual(calls,[['A','warehouse']]);
+  h.windowRef.KarhaRoute.moduleId='warehouse-requests';
+  h.chrome.applyRoute('warehouse-requests',getProjectRouteSurface('warehouse-requests'));
+  assert.equal(tab.classList.contains('active'),true);
+  assert.equal(h.ids.get('warehousePage').classList.contains('hidden'),false);
+  assert.equal(h.ids.get('workspaceProjectName').textContent,'درخواست‌های انبار');
+  h.ids.get('workspaceContextBack').onclick();
+  assert.deepEqual(calls[1],['A','warehouse']);
+  h.chrome.applyRoute('reports',getProjectRouteSurface('reports'));
+  assert.equal(h.ids.get('warehousePage').classList.contains('hidden'),true);
 });

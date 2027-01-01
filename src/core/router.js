@@ -11,6 +11,7 @@ import { planningPermissionState } from '../modules/roleManagement/planningAcces
 function projectLandingModule(projectId){
   if(planningPermissionState(projectId).visible) return 'planning';
   if(projectPermissionState(projectId,['execution:today','execution:shopping']).visible) return 'execution';
+  if(projectPermissionState(projectId,['warehouse']).visible) return 'warehouse';
   return 'reports';
 }
 
@@ -141,6 +142,9 @@ export class AppRouter{
     const globalSurface = route.surface === 'global' || route.moduleId === 'notebook' || route.moduleId === 'notebook-export';
     if(isCondemnedRoute(moduleId)) moduleId = 'dashboard';
     const homeDenied = !!projectId && !globalSurface && !canViewProjectHome(projectId);
+    if(projectId && ['warehouse','warehouse-requests'].includes(moduleId) && !projectPermissionState(projectId,['warehouse']).visible){
+      moduleId=homeDenied?projectLandingModule(projectId):'dashboard';
+    }
     if(homeDenied && (moduleId === 'dashboard' || !moduleRegistry.get(moduleId))){
       moduleId = projectLandingModule(projectId);
     }

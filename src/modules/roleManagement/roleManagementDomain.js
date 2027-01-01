@@ -4,6 +4,7 @@ export const PROJECT_ROLES = Object.freeze([
   Object.freeze({ id:'site-supervisor', label:'سرپرست کارگاه' }),
   Object.freeze({ id:'site-manager', label:'مدیر کارگاه' }),
   Object.freeze({ id:'site-chief', label:'رئیس کارگاه' }),
+  Object.freeze({ id:'warehouse-keeper', label:'انباردار' }),
   Object.freeze({ id:'contractor', label:'پیمانکار' }),
 ]);
 
@@ -39,6 +40,7 @@ const PERMISSION_GROUPS = Object.freeze([
     Object.freeze({id:'execution:today',label:'کارها'}),
     Object.freeze({id:'execution:shopping',label:'خریدها'}),
   ] }),
+  Object.freeze({ id:'warehouse', label:'انبار', registryModules:['warehouse'] }),
   Object.freeze({ id:'reports', label:'گزارش', modules:[
     Object.freeze({id:'reports:reports',label:'گزارش‌ها'}),
     Object.freeze({id:'reports:delay',label:'دیرکردها'}),
