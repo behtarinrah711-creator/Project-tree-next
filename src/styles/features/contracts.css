@@ -2099,10 +2099,10 @@ textarea.contract-project-item-input{
 }
 .contract-statement-form .contract-advance-requested .ft-value:not(.ft-placeholder){font-weight:700;}
 
-:is(#contractsPageBody,#accountingPageBody,.contract-status-sheet,#reportsPageBody,#notificationsPageBody,.contract-details-body,#contractPendingAddenda) .contract-workflow-panel .contract-progress.contract-progress--horizontal{
+:is(.shopping-item-card,#contractsPageBody,#accountingPageBody,.contract-status-sheet,#reportsPageBody,#notificationsPageBody,.contract-details-body,#contractPendingAddenda) .contract-workflow-panel .contract-progress.contract-progress--horizontal{
   display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;scrollbar-width:none;width:100%;min-width:0;max-width:100%;
 }
-:is(#contractsPageBody,#accountingPageBody,.contract-status-sheet,#reportsPageBody,#notificationsPageBody,.contract-details-body,#contractPendingAddenda) .contract-workflow-panel .contract-progress.contract-progress--horizontal > .contract-progress-step{
+:is(.shopping-item-card,#contractsPageBody,#accountingPageBody,.contract-status-sheet,#reportsPageBody,#notificationsPageBody,.contract-details-body,#contractPendingAddenda) .contract-workflow-panel .contract-progress.contract-progress--horizontal > .contract-progress-step{
   display:block;
   flex:0 0 auto;
   min-width:max-content;

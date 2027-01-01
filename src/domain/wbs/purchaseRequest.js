@@ -50,7 +50,7 @@ export function approveRequest(task,rules,actor,at,reason=''){
   if(!state.pending.includes(actor.contactId) || (reason && reason.trim().length<5))return null;
   const votes=reason?[]:[...state.votes,{contactId:actor.contactId,at}];
   if(!reason && state.pending.length===1)for(const row of state.rows)state.accepted.add(lineKey(row));
-  return {...task,purchaseRequestApproval:{scope:state.scope,token:state.token,accepted:[...state.accepted],
+  return {...task,requestHistory:historyWith(task,actor,at,reason?'رد شد':'تأیید شد',reason),purchaseRequestApproval:{scope:state.scope,token:state.token,accepted:[...state.accepted],
     votes,reason:reason.trim(),by:actor.contactId,at},updatedAt:at};
 }
 
@@ -80,4 +80,27 @@ export function withdrawRequest(task,rules,at){
   const purchaseRegistration={at:task.purchaseRegistration?.at || task.purchaseSubmission.at,
     rows:state.rows.map(row=>({...row}))};
   return {...task,purchaseRegistration,purchaseSubmission:null,updatedAt:at};
+}
+
+function historyWith(task,actor,at,event,reason=''){
+  return [...(task.requestHistory||[]),{at,event,reason:reason.trim(),contactId:actor?.contactId,name:actor?.name}];
+}
+
+export function recordAndSend(task,rules,ids,at,actor){
+  const saved=registerRequest(task,rules,ids,at);
+  if(!saved)return null;
+  const review=requestReviewNeeded(task,rules);
+  const next=review?sendRegisteredRequest(saved,rules,at):saved;
+  if(!next)return null;
+  return {...next,requestHistory:historyWith(task,actor,at,review?'ثبت و ارسال شد':'ثبت شد')};
+}
+
+export function recallRequest(task,rules,at,actor,reason){
+  if(!reason?.trim())return null;
+  const review=requestReviewNeeded(task,rules);
+  const next=review?withdrawRequest(task,rules,at):
+    task.type==='خرید' && !task.completed && !task.trashed && registeredRows(task,rules).length
+      ?{...task,purchaseSubmission:null,purchaseRegistration:null,updatedAt:at}:null;
+  if(!next)return null;
+  return {...next,requestHistory:historyWith(task,actor,at,'پس گرفته شد',reason)};
 }

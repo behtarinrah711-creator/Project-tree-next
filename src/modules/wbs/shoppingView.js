@@ -13,7 +13,7 @@ import { canManageExecutionReports, canWriteProjectModule } from '../roleManagem
 import { todayApi, COMMENT_MIN_LENGTH, REJECTION_MIN_LENGTH } from '../../domain/wbs/todayApi.js';
 import { executionInterruption,executionReportDay, contractorForItem, remainingLabel, tehranTodayJalali, timeState } from '../../domain/wbs/todayDomain.js';
 import { matchesPurchaseMode, collectShoppingItems } from '../../domain/wbs/shoppingDomain.js';
-import { fieldRow, openWbsSheet, closeWbsSheet } from './wbsSheet.js';
+import { appendSheetPath, fieldRow, openWbsSheet, closeWbsSheet } from './wbsSheet.js';
 import { toPersianDigits } from '../../ui/digits.js';
 import { currentExecutionActor, isExecutionApprover, isExecutionAssignee } from './executionActor.js';
 import { appendReportPhotos, openDailyExecutionReport } from './dailyExecutionReport.js';
@@ -191,55 +191,79 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     const waiting=review.pending.length>0;
     const complete=review.complete;
     const rejected=needsReview && !!review.reason;
+    const filed=waiting || complete || (!needsReview && saved.length>0);
     const rows=waiting?review.rows:complete?lines:saved;
-    const stages=[{id:'items',label:'ثبت درخواست خرید',done:!!rows.length}];
-    if(needsReview)stages.push(
-      {id:'submit',label:'ارسال برای تأیید',done:complete || waiting || rejected},
-      {id:'review',label:'تأیید درخواست',done:complete,rejected});
+    const stages=[{id:'items',label:'درخواست',done:filed || rejected}];
+    if(needsReview)stages.push({id:'review',label:'تأیید درخواست',done:complete,rejected});
     const names=review.reviewers.map(id=>project.contacts?.find(c=>!c.trashed && String(c.id)===id));
     const ready=names.length && names.every(Boolean);
     const canAct=writable && !stop && !pending && !entity.completed;
     function openStage(event,step){
-      const edit=canAct && step.id==='items' && !waiting && !!review.remaining.length;
-      const send=canAct && step.id==='submit' && !waiting && ready && saved.length;
-      const withdraw=canAct && waiting && step.id==='submit';
+      const edit=canAct && step.id==='items' && !filed && !!review.remaining.length;
+      const withdraw=canAct && step.id==='items' && (waiting || (!needsReview && saved.length>0));
       const selected=new Set((saved.length?saved:review.remaining).map(row=>row.id));
-      openWbsSheet({title:step.label,autoFocus:false,showSave:!!(edit || send || withdraw),
-        saveLabel:withdraw?'پس گرفتن':send?(rejected?'ارسال مجدد':'ارسال'):saved.length?'ذخیره':'ثبت',
+      const toast=message=>window.KarhaUI?.showToast?.(message);
+      const stale='درخواست یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.';
+      function recall(){
+        const reason=textArea(documentRef,'','reason');
+        openWbsSheet({title:'پس گرفتن درخواست',saveLabel:'ثبت',keepParent:true,
+          body(root){root.append(fieldRow('دلیل پس گرفتن',reason));},
+          onSave(){
+            if(!reason.value.trim()){toast('دلیل پس گرفتن را وارد کنید');return false;}
+            const result=todayApi.withdrawPurchaseRequest(project.id,refOf(item),entity.updatedAt,currentActor,reason.value);
+            if(!result.ok){toast(stale);return false;}
+            closeWbsSheet();
+            onChanged?.();
+            toast('درخواست خرید پس گرفته شد');
+            return true;
+          }
+        });
+      }
+      openWbsSheet({title:edit?'ثبت درخواست خرید':step.label,autoFocus:false,showSave:edit,saveLabel:'ثبت',
         body(root){
-          root.classList.add('buy-detail');
-          appendText(root,title);
+          root.classList.add('buy-detail','purchase-request-body');
+          appendSheetPath(root.parentElement,title);
           if(needsReview)appendText(root,ready?'مسئول تأیید: '+names.map(c=>contactName(c)).join('، '):'مسئول تأیید را در ویرایش خرید یا تنظیمات خرید مشخص کنید.');
           if(rejected)appendText(root,'علت رد: '+review.reason);
           else if(waiting)appendText(root,'در انتظار تأیید');
           else if(complete)appendText(root,'درخواست تأیید شده است.');
-          else if(saved.length)appendText(root,'درخواست ثبت شده است.');
-          else if(!lines.length)appendText(root,'ابتدا از بخش اقلام خرید، کالا یا خدمات اضافه کنید.');
-          else if(entity.purchaseRegistration?.rows?.some(old=>review.remaining.some(row=>row.id===old.id)))
-            appendText(root,'اقلام تغییر کرده‌اند. درخواست را دوباره ثبت کنید.');
-          if(edit){
-            appendText(root,'اقلام درخواست را انتخاب کنید.');
-            for(const row of review.remaining){
-              const box=documentRef.createElement('input');
-              box.type='checkbox';box.checked=selected.has(row.id);
-              box.onchange=()=>box.checked?selected.add(row.id):selected.delete(row.id);
-              const label=documentRef.createElement('label');
-              label.className='wbs-field-row';
-              label.append(box,[row.name,row.specification,toPersianDigits(String(row.quantity))+' '+row.unit].filter(Boolean).join(' · '));
-              root.append(label);
-            }
-          }else if(rows.length)root.append(itemTable(rows));
-          if(waiting && canAct && !withdraw)appendText(root,'برای پس گرفتن درخواست، مرحله «ارسال برای تأیید» را باز کنید.');
+          if(edit)root.append(itemTable(review.remaining,null,{selected}));
+          else if(rows.length)root.append(itemTable(rows,null,{}));
+          else appendText(root,'هنوز درخواستی ثبت نشده است.');
+          const bottom=documentRef.createElement('div');
+          bottom.className='request-bottom contract-history-sheet';
+          if(withdraw)link(bottom,'پس گرفتن درخواست',recall).className='request-withdraw';
+          const history=block(bottom,'تاریخچه');
+          history.className='contract-history contract-history--titled';
+          const events=entity.requestHistory||[];
+          if(!events.length)appendText(history,'هنوز رویدادی ثبت نشده است.');
+          for(const entry of [...events].reverse()){
+            const row=documentRef.createElement('div');
+            row.className='contract-history-entry';
+            const part=(tag,cls,value)=>{
+              const el=documentRef.createElement(tag);el.className=cls;el.textContent=value;row.append(el);return el;
+            };
+            part('div','contract-history-event',entry.event);
+            const person=project.contacts?.find(c=>String(c.id)===entry.contactId);
+            part('div','contract-history-actor',person?contactName(person):entry.name);
+            if(entry.reason)part('p','',entry.reason);
+            const date=new Date(entry.at);
+            const stamp=part('div','contract-history-stamp',date.toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran',month:'long',year:'numeric',day:'numeric'}));
+            const time=documentRef.createElement('span');
+            time.textContent=date.toLocaleTimeString('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'});
+            stamp.append(time);history.append(row);
+          }
+          root.append(bottom);
         },
         onSave(){
-          if(!edit && !send && !withdraw)return false;
-          if(edit && !selected.size){window.KarhaUI?.showToast?.('حداقل یک قلم انتخاب کنید');return false;}
-          const ref=refOf(item);
-          const result=withdraw?todayApi.withdrawPurchaseRequest(project.id,ref,entity.updatedAt)
-            :send?todayApi.submitPurchaseRequest(project.id,ref,entity.updatedAt)
-            :todayApi.registerPurchaseRequest(project.id,ref,[...selected],entity.updatedAt);
-          if(!result.ok){window.KarhaUI?.showToast?.('درخواست یا دسترسی تغییر کرده است. خرید را دوباره باز کنید.');return false;}
-          onChanged?.();return true;
+          if(!edit)return false;
+          if(!selected.size){toast('حداقل یک قلم انتخاب کنید');return false;}
+          if(needsReview && !ready){toast('مسئول تأیید درخواست خرید را انتخاب کنید');return false;}
+          const result=todayApi.registerPurchaseRequest(project.id,refOf(item),[...selected],entity.updatedAt,currentActor);
+          if(!result.ok){toast(stale);return false;}
+          onChanged?.();
+          toast(needsReview?'درخواست خرید ثبت و ارسال گردید':'درخواست خرید ثبت گردید');
+          return true;
         }
       });
     }
@@ -251,7 +275,7 @@ export function renderShoppingCard(documentRef,project,item,today,onChanged,appr
     panel.append(body);
     return panel;
   }
-  if(!approval || item.requestReview)card.append(requestPanel());
+  if(lines.length && (!approval || item.requestReview))card.append(requestPanel());
   card.append(panelHost);
   function showItems(host,edit){
     if(lines.length)host.append(itemTable(lines,edit));
