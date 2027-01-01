@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {withdrawRequest,registerRequest,registeredRows,sendRegisteredRequest,requestState,approveRequest} from './purchaseRequest.js';
+import {recordAndSend,recallRequest,withdrawRequest,registerRequest,registeredRows,sendRegisteredRequest,requestState,approveRequest} from './purchaseRequest.js';
 
 const task={type:'خرید',id:'t',purchaseItems:['a','b'].map(id=>({id,name:id,unit:'عدد',quantity:1}))};
 const rules={request:'required',reviewer:'r'};
@@ -49,4 +49,30 @@ test('withdraw clears inbox, preserves selection and requires fresh votes',()=>{
   assert.deepEqual(requestState(resent,rules).pending,['r','s']);
   const approved=approveRequest(partial,rules,{contactId:'s'},8);
   assert.equal(withdrawRequest(approved,rules,9),null);
+});
+
+test('one save sends selected items, recall requires a reason and clears the inbox',()=>{
+  const actor={contactId:'buyer',name:'خریدار'};
+  assert.equal(recordAndSend(task,{request:'required'},['b'],1,actor),null);
+  const sent=recordAndSend(task,rules,['b'],1,actor);
+  assert.deepEqual(requestState(sent,rules).pending,['r']);
+  assert.deepEqual(requestState(sent,rules).rows,[task.purchaseItems[1]]);
+  assert.equal(recallRequest(sent,rules,2,actor,'  '),null);
+  const back=recallRequest(sent,rules,2,actor,' اصلاح مقدار ');
+  assert.deepEqual(requestState(back,rules).pending,[]);
+  assert.equal(back.requestHistory[1].reason,'اصلاح مقدار');
+  const again=recordAndSend(back,rules,['a'],3,actor);
+  const rejected=approveRequest(again,rules,{contactId:'r'},4,'اصلاح شود');
+  const approved=approveRequest(recordAndSend(rejected,rules,['a'],5,actor),rules,{contactId:'r'},6);
+  assert.deepEqual(approved.requestHistory.map(e=>e.at),[1,2,3,4,5,6]);
+  assert.equal(approved.requestHistory[3].reason,'اصلاح شود');
+  assert.equal(recallRequest(approved,rules,7,actor,'اصلاح'),null);
+});
+
+test('disabled approval records and recalls without sending',()=>{
+  const off={request:'off'};
+  const saved=recordAndSend(task,off,['a'],1,{});
+  assert.deepEqual(requestState(saved,off).pending,[]);
+  assert.equal(saved.requestHistory[0].event,'ثبت شد');
+  assert.deepEqual(registeredRows(recallRequest(saved,off,2,{},'اصلاح'),off),[]);
 });

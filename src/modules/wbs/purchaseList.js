@@ -14,23 +14,35 @@ function element(tag,text){
   if(text)node.textContent=text;
   return node;
 }
-export function itemTable(lines,edit){
+export function itemTable(lines,edit,request){
   const table=element('table');
-  table.className='buy-grid';
+  table.className='buy-grid purchase-lines';
   const head=table.createTHead().insertRow();
-  for(const name of ['عنوان','مقدار','واحد'])head.append(element('th',name));
+  const columns=request?['ردیف',...(request.selected?['']:[]),'عنوان','مقدار']:['عنوان','مقدار','واحد'];
+  if(request)table.className+=request.selected?' request-grid has-selection':' request-grid';
+  for(const name of columns)head.append(element('th',name));
   const body=table.createTBody();
   for(const line of lines){
     const row=body.insertRow();
+    if(request)row.insertCell().textContent=toPersianDigits(String(body.rows.length));
+    if(request?.selected){
+      const box=element('input');
+      box.type='checkbox';
+      box.checked=request.selected.has(line.id);
+      box.setAttribute('aria-label','انتخاب '+line.name);
+      box.onchange=()=>box.checked?request.selected.add(line.id):request.selected.delete(line.id);
+      row.insertCell().append(box);
+    }
     const cell=row.insertCell();
+    cell.className='purchase-line-title';
     cell.textContent=line.name;
     const badge=element('span',purchaseKind(line));
     const service=line.kind==='service';
     badge.className=service?'buy-kind is-service':'buy-kind';
     cell.append(badge);
-    if(line.specification)cell.append(element('small',line.specification));
-    row.insertCell().textContent=toPersianDigits(String(line.quantity));
-    row.insertCell().textContent=line.unit;
+    if(String(line.specification??'').trim())cell.append(element('small',line.specification));
+    row.insertCell().textContent=toPersianDigits(String(line.quantity))+(request?' '+line.unit:'');
+    if(!request)row.insertCell().textContent=line.unit;
     if(edit){
       const button=element('button','✎');
       button.type='button';

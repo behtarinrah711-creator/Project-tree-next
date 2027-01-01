@@ -1,4 +1,4 @@
-import {registerRequest,sendRegisteredRequest,withdrawRequest} from './purchaseRequest.js';
+import {recordAndSend,recallRequest} from './purchaseRequest.js';
 import {purchaseParties,purchaseReviews,reasonsForPurchase} from './purchaseHold.js';
 import {purchaseIssue,policyOf} from './purchasePolicy.js';
 import {crewAttendance,priorReportProgress,validateCrewAttendance} from './dailyWorkReport.js';
@@ -115,14 +115,11 @@ function changePurchaseRequest(projectId,ref,updatedAt,action){
 }
 
 export const todayApi = {
-  registerPurchaseRequest(projectId,ref,ids,updatedAt){
-    return changePurchaseRequest(projectId,ref,updatedAt,(task,rules,at)=>registerRequest(task,rules,ids,at));
+  registerPurchaseRequest(projectId,ref,ids,updatedAt,actor){
+    return changePurchaseRequest(projectId,ref,updatedAt,(task,rules,at)=>recordAndSend(task,rules,ids,at,actorValue(actor)));
   },
-  withdrawPurchaseRequest(projectId,ref,updatedAt){
-    return changePurchaseRequest(projectId,ref,updatedAt,withdrawRequest);
-  },
-  submitPurchaseRequest(projectId,ref,updatedAt){
-    return changePurchaseRequest(projectId,ref,updatedAt,sendRegisteredRequest);
+  withdrawPurchaseRequest(projectId,ref,updatedAt,actor,reason){
+    return changePurchaseRequest(projectId,ref,updatedAt,(task,rules,at)=>recallRequest(task,rules,at,actorValue(actor),reason));
   },
   saveInterruption(projectId,ref,draft,actor,clock=Date.now){
     const entity=todayRepository.get(projectId,ref);
