@@ -1,4 +1,4 @@
-import {canReadWarehouse} from './warehouseAccess.js';
+import {canReadWarehouse,canSetWarehouse} from './warehouseAccess.js';
 import {warehouseRequests} from '../../src/domain/wbs/warehouseRequests.js';
 import {collectShoppingItems} from '../../src/domain/wbs/shoppingDomain.js';
 import {routeFinance,createFinanceReviewHandler} from './contractRouting.js';
@@ -1176,6 +1176,11 @@ async function saveWorkspace(pool, accountId, snapshot){
           else delete settings.purchaseCatalog;
           project={...project,settings:!currentPayload.settings && !Object.keys(settings).length?undefined:settings};
         }
+        const warehouse=project.settings?.warehouse===undefined?currentPayload.settings?.warehouse:project.settings.warehouse;
+        if(!isDeepStrictEqual(warehouse,currentPayload.settings?.warehouse) &&
+          !canSetWarehouse(String(existing.rows[0].owner_account_id)===String(accountId),permissions,warehouse,currentPayload.contacts)){
+          throw Object.assign(new Error('تنظیمات انبار معتبر نیست یا مجوز تغییر ندارید'),{statusCode:403});
+        }
         const purchaseRules=project.settings?.purchaseRules??currentPayload.settings?.purchaseRules;
         if(!isDeepStrictEqual(purchaseRules,currentPayload.settings?.purchaseRules) &&
           (String(existing.rows[0].owner_account_id)!==String(accountId) || !validRules(purchaseRules,currentPayload.contacts)))
@@ -1284,6 +1289,7 @@ async function saveWorkspace(pool, accountId, snapshot){
         if(policyChanged || priorPolicy)savedProject={...savedProject,settings:{...savedProject.settings,delayFloatPolicy:policyChanged?policy:priorPolicy}};
         if(catalog)savedProject={...savedProject,settings:{...savedProject.settings,purchaseCatalog:catalog}};
         if(review)savedProject={...savedProject,settings:{...savedProject.settings,contractFinanceReview:review}};
+        if(warehouse)savedProject={...savedProject,settings:{...savedProject.settings,warehouse}};
         if(purchaseRules)savedProject={...savedProject,settings:{...savedProject.settings,purchaseRules}};
         if(purchasePolicy)savedProject={...savedProject,settings:{...savedProject.settings,purchaseFinanceApproval:purchasePolicy}};
         savedProject=preservePurchaseQuoteApprovals(currentPayload,withStageMode(savedProject));
@@ -1712,7 +1718,7 @@ export function createApp({pool, sessionSecret, sendLoginCode, sendInvitationSms
         if(!accountId)return sendJson(response,401,{error:'unauthorized'});
         const projectId=decodeURIComponent(warehouseRoute[1]);
         const [row]=(await visibleProjects(pool,accountId,projectId)).rows;
-        if(!row || !canReadWarehouse(workspaceAccess(row.role_key,row.permissions))){
+        if(!row || !canReadWarehouse(workspaceAccess(row.role_key,row.permissions),row.payload.settings)){
           return sendJson(response,403,{error:'forbidden'});
         }
         const project=flattenProjectTasks(row.payload);

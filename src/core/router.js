@@ -5,13 +5,13 @@ import { isProjectVisibleForSession } from './projectVisibility.js';
 import { isCondemnedRoute } from '../modules/condemned/index.js';
 import { isSaosaHost, readSaosaSession } from '../cloud/saosaWorkspaceSync.js';
 import { getGlobalRoute } from './globalRoutes.js';
-import { canViewProjectHome, projectPermissionState } from '../modules/roleManagement/permissionState.js';
+import { canViewProjectHome, projectPermissionState, warehouseVisible } from '../modules/roleManagement/permissionState.js';
 import { planningPermissionState } from '../modules/roleManagement/planningAccess.js';
 
-function projectLandingModule(projectId){
+function projectLandingModule(projectId,rawProject){
   if(planningPermissionState(projectId).visible) return 'planning';
   if(projectPermissionState(projectId,['execution:today','execution:shopping']).visible) return 'execution';
-  if(projectPermissionState(projectId,['warehouse']).visible) return 'warehouse';
+  if(warehouseVisible(rawProject)) return 'warehouse';
   return 'reports';
 }
 
@@ -142,11 +142,11 @@ export class AppRouter{
     const globalSurface = route.surface === 'global' || route.moduleId === 'notebook' || route.moduleId === 'notebook-export';
     if(isCondemnedRoute(moduleId)) moduleId = 'dashboard';
     const homeDenied = !!projectId && !globalSurface && !canViewProjectHome(projectId);
-    if(projectId && ['warehouse','warehouse-requests'].includes(moduleId) && !projectPermissionState(projectId,['warehouse']).visible){
-      moduleId=homeDenied?projectLandingModule(projectId):'dashboard';
+    if(projectId && ['warehouse','warehouse-requests'].includes(moduleId) && !warehouseVisible(rawProject,moduleId==='warehouse'?'warehouse':'warehouse:requests')){
+      moduleId=homeDenied?projectLandingModule(projectId,rawProject):'dashboard';
     }
     if(homeDenied && (moduleId === 'dashboard' || !moduleRegistry.get(moduleId))){
-      moduleId = projectLandingModule(projectId);
+      moduleId = projectLandingModule(projectId,rawProject);
     }
     if(projectId && moduleId !== route.moduleId){
       const hash = `#/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(moduleId)}`;

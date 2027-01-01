@@ -329,6 +329,10 @@ test('warehouse tab, requests header and return follow independent project acces
   tab.onclick();
   assert.deepEqual(calls,[]);
   modules.warehouse='view';
+  modules['warehouse:requests']='full';
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,true);
+  h.state.project.settings={warehouse:{enabled:true,managerId:'c'}};
   modules['execution:shopping']='none';
   h.chrome.updateWorkspaceContextBar();
   assert.equal(tab.hidden,false);

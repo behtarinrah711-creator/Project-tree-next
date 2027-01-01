@@ -1,3 +1,4 @@
+import {warehouseLevel} from '../../domain/warehouse.js';
 const EDIT_LEVELS=new Set(['edit','create','full']);
 const KNOWN_LEVELS=new Set(['none','view','create','full']);
 
@@ -53,4 +54,10 @@ export function canManageExecutionReports(projectId,key,windowRef=globalThis.win
   if(access.role==='owner' || access.isOwner===true)return true;
   return (access.role==='admin' || access.permissions?.adminAccess===true) &&
     projectPermissionState(projectId,[key],windowRef).levels[key]==='full';
+}
+
+export function warehouseVisible(project,key='warehouse',windowRef=globalThis.window){
+  if(!project?.id)return false;
+  const {levels}=projectPermissionState(project.id,['warehouse',key],windowRef);
+  return warehouseLevel(project.settings,levels,key)!=='none';
 }

@@ -1,3 +1,4 @@
+import {warehouseSettings} from './warehouseSettings.js';
 import {fileToken} from '../files/fileApi.js';
 import {catalogSettings} from '../wbs/catalogView.js';
 import {purchaseSettings} from './purchaseRules.js';
@@ -32,13 +33,25 @@ export default {
     }
     const section=new URLSearchParams(window.location.hash.split('?')[1]).get('section');
     const heading=body.closest?.('#projectSettingsPage')?.querySelector('h2');
-    if(heading)heading.textContent=section==='contract-finance'?'تنظیمات قرارداد و صورت‌وضعیت‌ها':section==='catalog'?'بانک کالا':section==='purchase'?'تنظیمات خرید':this.title;
+    if(heading)heading.textContent=section==='warehouse'?'تنظیمات انبار':section==='contract-finance'?'تنظیمات قرارداد و صورت‌وضعیت‌ها':section==='catalog'?'بانک کالا':section==='purchase'?'تنظیمات خرید':this.title;
     if(section==='catalog'){
       catalogSettings(body,null,projectId);
       return {projectId,moduleId:this.id};
     }
     const list = document.createElement('div');
     list.className = 'workspace-option-list';
+    if(section==='warehouse'){
+      const editable=()=>isProjectOwner(projectId) && canWriteProjectModule(projectId,'project-settings');
+      body.append(warehouseSettings(project,editable,warehouse=>{
+        const saved=projectRepository.updateProject(projectId,current=>({...current,settings:{...current.settings,warehouse}}));
+        if(!saved)return;
+        markDirty(projectId);
+        persist();
+        window.KarhaWorkspaceChrome?.updateWorkspaceContextBar?.();
+        window.KarhaUI?.showToast?.('تنظیمات انبار ذخیره شد');
+      }));
+      return {projectId,moduleId:this.id};
+    }
     if(section==='contract-finance'){
       const editable=()=>isProjectOwner(projectId)&&canWriteProjectModule(projectId,'project-settings');
       const status=document.createElement('p');

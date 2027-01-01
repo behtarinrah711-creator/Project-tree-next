@@ -1,5 +1,5 @@
 import { canEditContractAddenda } from '../domain/contractAddenda.js';
-import { canViewProjectHome, projectPermissionState } from '../modules/roleManagement/permissionState.js';
+import { canViewProjectHome, projectPermissionState, warehouseVisible } from '../modules/roleManagement/permissionState.js';
 import { planningPermissionState } from '../modules/roleManagement/planningAccess.js';
 import { getGlobalRoute, getGlobalRouteByModule } from '../core/globalRoutes.js';
 
@@ -150,9 +150,9 @@ export function installWorkspaceChrome({
     const routeProjectId = windowRef.KarhaRoute?.projectId;
     const homeProjectId = routeProjectId || state.project?.id;
     const warehouse=get('bottomWarehouseBtn');
-    if(warehouse)warehouse.hidden=!homeProjectId || !projectPermissionState(homeProjectId,['warehouse'],windowRef).visible;
+    if(warehouse)warehouse.hidden=!homeProjectId || String(state.project?.id)!==String(homeProjectId) || !warehouseVisible(state.project,'warehouse',windowRef);
     const permissions=windowRef.KarhaSaosaWorkspaceAccess?.[homeProjectId]?.permissions?.modules;
-    const warehouseMember=permissions && Object.hasOwn(permissions,'warehouse') && !warehouse?.hidden;
+    const warehouseMember=permissions && Object.hasOwn(permissions,'warehouse') && permissions.warehouse!=='none';
     for(const [id,keys] of [
       ['bottomExecutionBtn',['execution:today','execution:shopping']],
       ['bottomReportsBtn',['reports:reports','reports:delay','contracts','planning:timeline']],
@@ -288,7 +288,8 @@ export function installWorkspaceChrome({
   function enterProjectsSurface(){ clearMenuRoot(); closeBottomPages(); renderProjectsSurface(); }
 
   function openWarehouse(projectId,replace=false){
-    if(!projectId || !projectPermissionState(projectId,['warehouse'],windowRef).visible)return;
+    const project=getPresentationState()?.project;
+    if(!projectId || String(project?.id)!==String(projectId) || !warehouseVisible(project,'warehouse',windowRef))return;
     windowRef.KarhaApp?.projectWorkspace?.selectProject?.(projectId,{moduleId:'warehouse',replace});
   }
 
