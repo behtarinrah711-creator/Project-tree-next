@@ -349,3 +349,31 @@ test('warehouse tab, requests header and return follow independent project acces
   h.chrome.applyRoute('reports',getProjectRouteSurface('reports'));
   assert.equal(h.ids.get('warehousePage').classList.contains('hidden'),true);
 });
+
+test('warehouse footer reads current project settings when chrome only supplies id and name',()=>{
+  const h=harness({warehouse:true});
+  const project={id:'A',settings:{warehouse:{enabled:true,managerId:'contact'}}};
+  const calls=[];
+  h.windowRef.KarhaApp={
+    projectRepository:{find:id=>id===project.id?project:null},
+    projectWorkspace:{selectProject:(id,options)=>calls.push([id,options.moduleId])},
+  };
+  const modules={warehouse:'full','warehouse:requests':'full'};
+  h.windowRef.KarhaSaosaWorkspaceAccess={A:{role:'member',permissions:{modules}}};
+  const tab=h.ids.get('bottomWarehouseBtn');
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,false);
+  tab.onclick();
+  assert.deepEqual(calls,[['A','warehouse']]);
+  project.settings.warehouse.enabled=false;
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,true);
+  tab.onclick();
+  assert.equal(calls.length,1);
+  project.settings.warehouse.enabled=true;
+  modules.warehouse='none';
+  h.chrome.updateWorkspaceContextBar();
+  assert.equal(tab.hidden,true);
+  tab.onclick();
+  assert.equal(calls.length,1);
+});
