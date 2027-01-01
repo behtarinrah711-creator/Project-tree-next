@@ -638,6 +638,9 @@ body:has(.wbs-home-root :is(.is-today-view,.is-shopping-view)) .content,
 .buy-grid th,.buy-grid td{border:1px solid #d5dae1;text-align:center;padding:5px;overflow-wrap:anywhere}
 .buy-grid th{background:#f3f5f8}
 .buy-grid :is(th,td):first-child{text-align:start;width:50%}
+.buy-grid.purchase-lines{table-layout:fixed}
+.buy-grid.purchase-lines td.purchase-line-title{text-align:start;white-space:normal;overflow-wrap:anywhere}
+.purchase-lines .purchase-line-title small{display:block;margin-top:3px;color:#555b63;font-size:12px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;text-align:start}
 .buy-grid small{display:block;color:#656c75;white-space:pre-wrap}
 .buy-grid button{float:left}
 .today-detail-overlay.buy-overlay .sheet-head{background:#061757}

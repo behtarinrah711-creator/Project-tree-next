@@ -16,7 +16,7 @@ function element(tag,text){
 }
 export function itemTable(lines,edit,request){
   const table=element('table');
-  table.className='buy-grid';
+  table.className='buy-grid purchase-lines';
   const head=table.createTHead().insertRow();
   const columns=request?['ردیف',...(request.selected?['']:[]),'عنوان','مقدار']:['عنوان','مقدار','واحد'];
   if(request)table.className+=request.selected?' request-grid has-selection':' request-grid';
@@ -34,12 +34,13 @@ export function itemTable(lines,edit,request){
       row.insertCell().append(box);
     }
     const cell=row.insertCell();
+    cell.className='purchase-line-title';
     cell.textContent=line.name;
     const badge=element('span',purchaseKind(line));
     const service=line.kind==='service';
     badge.className=service?'buy-kind is-service':'buy-kind';
     cell.append(badge);
-    if(line.specification)cell.append(element('small',line.specification));
+    if(String(line.specification??'').trim())cell.append(element('small',line.specification));
     row.insertCell().textContent=toPersianDigits(String(line.quantity))+(request?' '+line.unit:'');
     if(!request)row.insertCell().textContent=line.unit;
     if(edit){
