@@ -62,10 +62,12 @@ jobs:
             echo 'KAVENEGAR_API_KEY is missing' >&2
             exit 1
           fi
-          ssh -i ~/.ssh/id_arvan -o BatchMode=yes -o ConnectTimeout=10 root@37.32.30.98 'bash -s' <<'REMOTE'
+          ssh_arvan=(ssh -i ~/.ssh/id_arvan -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 root@37.32.30.98)
+          preflight="$RUNNER_TEMP/saosa-preflight.sh"
+          cat > "$preflight" <<'REMOTE'
+          echo 'Arvan SSH session established; checking PostgreSQL.'
           set -euo pipefail
-          export DEBIAN_FRONTEND=noninteractive
-          if command -v psql >/dev/null 2>&1 && ! runuser -u postgres -- psql -X -d postgres -Atqc 'SELECT 1'; then
+          if command -v psql >/dev/null 2>&1 && ! timeout 30s runuser -u postgres -- psql -X -d postgres -Atqc 'SELECT 1'; then
             echo 'PostgreSQL preflight failed. Inspect filesystem usage and PostgreSQL service logs below.' >&2
             df -hP / /srv /var/lib/postgresql
             df -iP / /srv /var/lib/postgresql
@@ -73,6 +75,24 @@ jobs:
             journalctl -u 'postgresql*' --since '10 minutes ago' -n 40 --no-pager || true
             exit 1
           fi
+          REMOTE
+          for attempt in 1 2 3; do
+            echo "Arvan preflight attempt $attempt/3"
+            if timeout -k 5s 90s "${ssh_arvan[@]}" 'bash -s' < "$preflight"; then
+              break
+            else
+              status=$?
+            fi
+            if [[ "$status" != 255 && "$status" != 124 ]] || [[ "$attempt" == 3 ]]; then
+              echo "::error::Arvan preflight failed (exit $status, attempt $attempt)"
+              exit "$status"
+            fi
+            sleep "$((attempt * 10))"
+          done
+          echo 'Configuring Nginx on Arvan.'
+          timeout -k 10s 5m "${ssh_arvan[@]}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
           if ! command -v nginx >/dev/null 2>&1; then
             apt-get update
             apt-get install -y nginx
@@ -110,7 +130,6 @@ jobs:
           rm -f /etc/nginx/sites-enabled/default
           nginx -t
           REMOTE
-          ssh_arvan=(ssh -i ~/.ssh/id_arvan -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 root@37.32.30.98)
           node_version="$(node -p 'process.version')"
           lock_hash="$(sha256sum server/package-lock.json | cut -d ' ' -f 1)"
           runtime="/srv/saosa/runtimes/linux-x64-$node_version-$lock_hash"
